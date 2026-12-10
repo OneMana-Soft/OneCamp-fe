@@ -323,6 +323,11 @@ for (const view of views) {
       await expect(page.getByText("Fresh from Maya.").and(page.locator(":not([data-announcer])"))).toBeVisible({ timeout: 15_000 })
 
       // Read back up: the place is kept across a tab's visit, and a message that comes meanwhile doesn't move it.
+      // The list lands at its end first. Back on Messages it goes to its end, and virtua's scroll there puts it back
+      // at the end each time rows measure, until 150 ms pass with none; a reader's own wheel or touch stops that, a
+      // script's scroll doesn't, and the rows it brings in measure. Read up inside that window, the place went back
+      // to the end (11 runs in 12 on a quick build).
+      await page.waitForTimeout(1_000)
       await list.evaluate((el) => el.scrollTo({ top: 300 }))
       await page.waitForTimeout(1_000)
       const before = await list.evaluate((el) => el.scrollTop)

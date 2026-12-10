@@ -6,10 +6,10 @@
 // 0.1495 after the title's first frame. Here, from the first frame the title
 // is in the document: it is on screen (the panel has its width in that
 // frame), and every layout-shift entry after it (Chromium's own, the press's
-// hadRecentInput kept) adds up to 0.02 at most, page-level; the notice keeps
-// its 40 px, the list its top, and the note's action stays there to press.
+// hadRecentInput kept) adds up to 0.02 at most, page-level, and the list
+// keeps its top. This edition has no demo, so no demo's note.
 // At 390 with touch (the panel is a drawer there) the shell's own entries
-// stay under the same bar and the notice keeps its height.
+// stay under the same bar.
 import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import { SAM, stubBackend } from "./stubbedApp"
@@ -139,16 +139,13 @@ function watch() {
 }
 
 async function openList(page: Page, testInfo: TestInfo) {
-  // The demo's note shows (a first visit): it is the notice that wrapped.
   await page.addInitScript(() => localStorage.setItem("oc_keys_tip_seen", "1"))
   await page.addInitScript(watch)
   await stubBackend(page, testInfo, answers())
   await page.goto(`/app/project/${P}?tab=list`, { waitUntil: "domcontentloaded", timeout: 120_000 })
 }
 
-const note = (page: Page) => page.locator("[data-notice]").filter({ hasText: "This demo is shared." })
 const listTop = (page: Page) => page.locator('[data-split-view="-1"]').evaluate((el) => Math.round(el.getBoundingClientRect().top))
-const height = async (page: Page) => Math.round((await note(page).boundingBox())?.height ?? -1)
 
 /** Once the panel has settled: the entries after the title's first frame, all of them and those outside the panel. */
 async function shiftsAfterTitle(page: Page, how: string) {
@@ -172,23 +169,15 @@ test.describe("opening a task: the shell holds still", () => {
     test("pressed in the list: the panel has its width in the title's first frame, and nothing moves after it", async ({ page }, testInfo) => {
       await openList(page, testInfo)
       await expect(page.getByText(NAMES[0], { exact: true }).first()).toBeVisible({ timeout: 60_000 })
-      await expect(note(page)).toBeVisible({ timeout: 20_000 })
       await page.waitForTimeout(1000)
-      const before = { height: await height(page), top: await listTop(page) }
-      expect(before.height, "the demo's note, one line").toBe(40)
+      const before = { top: await listTop(page) }
       await page.getByText(NAMES[0], { exact: true }).first().click()
       const r = await shiftsAfterTitle(page, "press")
       expect(r.seen, `the title on screen in its first frame (the panel ${r.width}px wide then)`).toBe(true)
       expect(r.width, "the panel at its width in that frame").toBeGreaterThanOrEqual(360)
       expect(r.page, `page-level layout shift after the title's first frame (at most ${LIMIT}): ${r.said}`).toBeLessThanOrEqual(LIMIT)
-      // The sheet is narrower now; the notice kept its 40px, the list its top, and the note's action is there to press.
-      expect(await height(page), "the demo's note beside the open panel").toBe(before.height)
+      // The sheet is narrower now; the list kept its top.
       expect(await listTop(page), "the list's top beside the open panel").toBe(before.top)
-      const gotIt = note(page).getByRole("button", { name: "Got it" })
-      await expect(gotIt).toBeVisible()
-      await gotIt.click({ trial: true })
-      await gotIt.click()
-      await expect(note(page)).toHaveCount(0)
     })
   })
 
@@ -199,13 +188,11 @@ test.describe("opening a task: the shell holds still", () => {
       const row = page.locator(`[data-task-id="${tasks[0].task_uuid}"][data-phone-task-row]`)
       await expect(row).toBeVisible({ timeout: 60_000 })
       await page.waitForTimeout(1000)
-      const before = (await note(page).count()) ? await height(page) : null
       await row.getByText(NAMES[0]).tap()
       await page.waitForURL(new RegExp(`/app/task/${tasks[0].task_uuid}`), { timeout: 30_000 })
       const r = await shiftsAfterTitle(page, "press")
       // Inside the panel is fluid-18's (e2e/taskPanelSteady.spec.ts); the shell's own entries are this one's.
       expect(r.shell, `layout shift outside the panel after the title's first frame (at most ${LIMIT}): ${r.said}`).toBeLessThanOrEqual(LIMIT)
-      if (before !== null && (await note(page).count())) expect(await height(page), "the demo's note on the task page").toBe(before)
     })
   })
 })

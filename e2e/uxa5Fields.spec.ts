@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request, type TestInfo } from "@playwright/test"
 
-import { AI_ON, SAM, SHOT_THEMES, reviewShot, stubBackend, type Answers } from "./stubbedApp"
+import { SHOT_THEMES, reviewShot, stubBackend, type Answers } from "./stubbedApp"
 import { SCREENS, press, screenUse } from "./screens"
 import { toast } from "./toasts"
 
@@ -8,11 +8,9 @@ import { toast } from "./toasts"
 //   - A15 and MAIN 18:5x 8 Dec: a field that asks for the focus (React's autoFocus) takes it with a mouse, and on a touch
 //     screen the overlay keeps it, so the phone's keyboard never comes up over a sheet before it is read
 //     (components/ui/returnFocus useOpenFocusRef). New channel's name field stands for the app's autoFocus fields.
-//   - A30: Later promised E and the delete key on a row, and nothing listened; and a phone hid every AI activity
-//     row's time, so a record of what the AI did said nowhere when.
+//   - A30: Later promised E and the delete key on a row, and nothing listened.
 
 const ok = (data: unknown) => ({ msg: "ok", data })
-const ADMIN = { ...SAM, user_is_admin: true }
 const NOW = new Date()
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
 
@@ -110,30 +108,6 @@ for (const scheme of SHOT_THEMES) {
         await expect(page.locator("[data-later-row]", { hasText: "Launch sync notes" })).toHaveCount(0)
         await expect(rows).toHaveCount(1)
         await expect(page.locator("[data-later-row]", { hasText: "Venue contract" })).toBeFocused()
-      })
-
-      test("an AI activity row says when, on a phone too", async ({ page }, testInfo) => {
-        test.setTimeout(240_000)
-        const activity = [
-          { kind: "agent", title: "Drafted the launch notes", actor: "Ops agent", summary: "From the #launch thread", status: "succeeded", source: "chat", at: ago(5) },
-          { kind: "agent", title: "Filed three bugs", actor: "Ops agent", summary: "From the support inbox", status: "succeeded", source: "mail", at: ago(90) },
-        ]
-        await signIn(page, testInfo, "/app/admin?tab=ai-models&sub=usage", {
-          ...AI_ON,
-          "/user/profile": ok(ADMIN),
-          "/admin/ai/activity": ok(activity),
-          // The usage tab's other cards, answered (an empty day), so the shot carries no stub's toast.
-          "/admin/ai/config": ok({ enabled: true, providers: [], rate_limit_per_min: 60, workspace_daily_token_budget: 0, user_daily_token_budget: 0 }),
-          "/ai/usage": ok({ day: NOW.toISOString().slice(0, 10), workspace: { used: 0, limit: 0 }, user: { used: 0, limit: 0 } }),
-          "/admin/ai/usage/users": ok({ day: NOW.toISOString().slice(0, 10), users: [] }),
-          "/admin/ai/usage/channels": ok({ day: NOW.toISOString().slice(0, 10), channels: [] }),
-        })
-        const time = page.locator("[data-ai-row] .ai-row-time").first()
-        await expect(time).toBeVisible({ timeout: 60_000 })
-        const box = await time.boundingBox()
-        expect(box && box.width > 0 && box.x + box.width <= screen.width, `the time sits on the screen: ${JSON.stringify(box)}`).toBe(true)
-        await time.scrollIntoViewIfNeeded()
-        await reviewShot(page, "ai-activity-row", await theme(page))
       })
     })
   }

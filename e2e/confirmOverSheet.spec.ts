@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Locator, type Request, type TestInfo } from "@playwright/test"
 
-import { LAUNCH, MAYA, ME, VIEWS, channel, openChannel, type View } from "./channelPage"
+import { MAYA, VIEWS, type View } from "./channelPage"
 import { SAM, SHOT_THEMES, logFailures, reviewShot, stubBackend, tidy } from "./stubbedApp"
 
 // The late tap (UX review 7 Dec, A20; MAIN CR 4930): a confirm asked over a
@@ -8,10 +8,10 @@ import { SAM, SHOT_THEMES, logFailures, reviewShot, stubBackend, tidy } from "./
 // On a phone Radix waits for the click to tell a tap outside, and that click
 // came once the confirm had gone, so the sheet under it took the tap on the
 // confirm's button as one outside and closed too. Fixed once for every overlay
-// (components/ui/returnFocus); here the three asks of UX review A20 that open
-// over a sheet: a project's Stop billing (over Rates, over Time), an AI
-// teammate's switch (in a channel's details) and the team crown (in a team's
-// sheet). Each is answered No, then Yes, at 1280 and at 390 by touch.
+// (components/ui/returnFocus); here the asks of UX review A20 that open over
+// a sheet in this edition: a project's Stop billing (over Rates, over Time)
+// and the team crown (in a team's sheet). Each is answered No, then Yes, at
+// 1280 and at 390 by touch.
 
 const P = "9e0a0000-0000-4000-8000-0000000000c7"
 const TEAM = "0c4a0000-0000-4000-8000-0000000000e2"
@@ -110,49 +110,6 @@ for (const scheme of SHOT_THEMES) {
         // Stopped, Rates closes itself; Time, under it, stays.
         await expect(ratesDialog).toHaveCount(0, { timeout: 15_000 })
         await stillOpen(time)
-      })
-
-      test("an AI teammate's ask, answered, leaves the channel's details open", async ({ browser }, testInfo) => {
-        test.setTimeout(300_000)
-        const writes: Writes = []
-        const tab = await openChannel(browser, testInfo, view, scheme, () => ({
-          [`/ch/channelInfoWithMemberAdminFlag/${LAUNCH}`]: { msg: "ok", channel_info: { ...channel, ch_members: [MAYA, ME] } },
-          // An agent that replies everywhere: turned on here, it is narrowed to this channel, so it asks first.
-          [`/ch/${LAUNCH}/ai-teammates`]: { msg: "ok", data: [{ id: "0c4a0000-0000-4000-8000-0000000000a1", name: "Scout", in_channel: false, global: true }] },
-          [`/ch/${LAUNCH}/ai-budget`]: { msg: "ok", data: { max_daily_tokens: 0, tokens_today: 0 } },
-          "/ch/ai-teammates": kept(writes),
-          "/ai/models": { msg: "ok", data: { models: [] } },
-          "/user/usersListNotBelongToChannelId": { msg: "ok", users: [] },
-          [`/conversations/channel/${LAUNCH}/broadcasts`]: { msg: "ok", data: { members_may: true, own: false, manages: true } },
-          "/guest/links": { msg: "ok", data: [] },
-        }))
-        if (view.phone) {
-          await tab.getByRole("button", { name: "Channel options" }).click()
-          await tab.getByRole("button", { name: "Details and members" }).click()
-        } else {
-          await tab.getByRole("button", { name: "Channel details" }).click()
-        }
-        const details = tab.locator("[data-channel-details]")
-        const add = details.getByRole("switch", { name: "Add Scout to channel" })
-        await expect(add).toBeVisible({ timeout: 30_000 })
-        await add.scrollIntoViewIfNeeded()
-
-        const ask = tab.getByRole("alertdialog", { name: "Reply only in this channel?" })
-        await press(add)
-        await expect(ask).toBeVisible()
-        await press(ask.getByRole("button", { name: "Keep it everywhere" }))
-        await expect(ask).toHaveCount(0)
-        await stillOpen(details)
-        await expect(add).not.toBeChecked()
-        expect(writes).toEqual([])
-        await reviewShot(tab, `confirm-over-sheet-ai-teammate-${view.name}`, scheme)
-
-        await press(add)
-        await press(ask.getByRole("button", { name: "This channel only" }))
-        await expect.poll(() => writes, { timeout: 15_000 }).toEqual(["POST /ch/ai-teammates"])
-        await expect(ask).toHaveCount(0)
-        await stillOpen(details)
-        await expect(details.getByRole("switch", { name: "Remove Scout from channel" })).toBeChecked()
       })
 
       test("the team crown's ask, answered, leaves the team's sheet open", async ({ browser }, testInfo) => {
