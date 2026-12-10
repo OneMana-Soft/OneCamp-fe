@@ -50,7 +50,6 @@ vi.mock("@/lib/celebrateSoon", () => ({ celebrate: () => {} }))
 vi.mock("@/components/admin/ImportInviteDialog", () => ({ ImportInviteDialog: () => null }))
 
 const { NoticeStack } = await import("./NoticeBar")
-const { DemoSharedNote } = await import("./DemoSharedNote")
 const { EmailOffBanner } = await import("./EmailOffBanner")
 const { MembersEditNotice } = await import("./MembersEditNotice")
 const { FeaturesNotice } = await import("./FeaturesNotice")
@@ -83,7 +82,6 @@ afterEach(cleanup)
 // Each notice the shell stacks, in a state that offers its verb (the import
 // notice in all three: stopped, finished with people to invite, and without).
 const CASES: { name: string; notice: () => ReactNode; outcome?: ImportOutcome }[] = [
-  { name: "DemoSharedNote", notice: () => <DemoSharedNote /> },
   { name: "EmailOffBanner", notice: () => <EmailOffBanner isAdmin /> },
   { name: "MembersEditNotice", notice: () => <MembersEditNotice /> },
   { name: "FeaturesNotice", notice: () => <FeaturesNotice /> },
