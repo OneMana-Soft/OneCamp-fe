@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils/helpers/cn"
 import { stuckRoom } from "@/hooks/useTimelineView"
 import { waitingOn } from "@/lib/tasks/waitingOn"
 import { displayNameOf } from "@/lib/personName"
+import { AwayMark } from "@/components/ui/AwayMark"
+import { dueWhileAwayWords } from "@/components/task/dueWhileAwayWords"
 
 /**
  * Whether a bar holds its whole name: a 12.5px name runs about 7px a
@@ -109,11 +111,14 @@ export const TimelineBar = memo(function TimelineBar({
   const dragging = bubble !== undefined
   const who = displayNameOf(task.task_assignee)
   const face = !!who && !milestone && width >= FACE_FROM
-  const icons = (done ? 1 : 0) + (blocked > 0 ? 1 : 0) + (late ? 1 : 0)
+  // The away mark by its name, and in its label, when due while its assignee is
+  // away; the server says so to members alone, so a guest's Timeline shows none.
+  const away = dueWhileAwayWords(task)
+  const icons = (done ? 1 : 0) + (blocked > 0 ? 1 : 0) + (late ? 1 : 0) + (away ? 1 : 0)
   const inside = !milestone && fitsName(task.task_name, width - (face ? 24 : 0), icons)
   const handles = canEdit && !milestone && width >= 18
   const waits = blocked > 0 ? waitingOn(blocked) : ""
-  const tip = [task.task_name, label, who, waits].filter(Boolean).join(" · ")
+  const tip = [task.task_name, label, who, waits, away].filter(Boolean).join(" · ")
   const tail = late && lateTail > 0 && !milestone ? Math.max(6, lateTail) : 0
   // Room after the bar for the dependency handle, then the name of a short bar.
   const after = tail ? tail + 6 : canEdit && onLinkStart ? 26 : 8
@@ -146,7 +151,7 @@ export const TimelineBar = memo(function TimelineBar({
         data-hue={hue}
         data-late={late || undefined}
         data-tip={dragging ? "" : tip}
-        aria-label={`${task.task_name}, ${label}${late ? ", late" : ""}${done ? ", done" : ""}${waits ? `, ${waits.toLowerCase()}` : ""}`}
+        aria-label={`${task.task_name}, ${label}${late ? ", late" : ""}${done ? ", done" : ""}${waits ? `, ${waits.toLowerCase()}` : ""}${away ? `, ${away.charAt(0).toLowerCase()}${away.slice(1)}` : ""}`}
         aria-describedby={canEdit ? helpId : undefined}
         className={cn(
           HUE_CLASS[hue],
@@ -215,6 +220,7 @@ export const TimelineBar = memo(function TimelineBar({
             {done && <Check className="size-3 shrink-0" />}
             {late && <Clock aria-hidden className="size-3 shrink-0" />}
             {blocked > 0 && <Lock aria-hidden className="size-3 shrink-0" />}
+            {away && <AwayMark data-due-away="" className="size-3 shrink-0" />}
             <span className="truncate">{task.task_name}</span>
           </span>
         )}
@@ -265,6 +271,7 @@ export const TimelineBar = memo(function TimelineBar({
         >
           {late && <Clock className="size-3 shrink-0" />}
           {blocked > 0 && <Lock className="size-3 shrink-0" />}
+          {away && <AwayMark data-due-away="" className="size-3 shrink-0 text-camp-sky-ink" />}
           {task.task_name}
         </span>
       )}

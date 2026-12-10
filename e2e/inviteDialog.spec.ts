@@ -30,10 +30,22 @@ async function home(page: Page, testInfo: TestInfo, more: Answers = {}) {
   await expectHomeSettled(page)
 }
 
-/** The invite form, open: an address typed in its field makes Send ready, and Cancel closes it. */
-async function opensAndCloses(page: Page) {
+/**
+ * The invite form, open: an address typed in its field makes Send ready, and Cancel closes it. Its field is 16px on a
+ * touch screen, where a smaller one zoomed the page as it took the focus, and it takes the focus with a mouse only:
+ * on a phone the keyboard came up over the sheet before it was read (UX-REVIEW 7 Dec A15).
+ */
+async function opensAndCloses(page: Page, touch = false) {
   const form = page.getByRole("dialog", { name: "Invite people" })
   await expect(form).toBeVisible({ timeout: 60_000 })
+  const field = form.getByLabel("Email addresses")
+  await expect(field).toHaveCSS("font-size", touch ? "16px" : "14px")
+  if (touch) await expect(field).not.toBeFocused()
+  else await expect(field).toBeFocused()
+  // Home's greeting orbits for minutes on a computer, and a shot waits for a still page: only the orbits are finished
+  // (homeNeedsKeys.spec.ts), so this test keeps its dialog's real motion.
+  await page.evaluate(() => document.getAnimations().forEach((a) => a instanceof CSSAnimation && a.animationName.startsWith("hub-orbit") && a.finish()))
+  await reviewShot(page, "invite-form", await page.evaluate(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")))
   await form.getByLabel("Email addresses").fill("priya@example.com")
   await expect(form.getByRole("button", { name: "Send invitation" })).toBeEnabled()
   await form.getByRole("button", { name: "Cancel" }).click()
@@ -41,7 +53,9 @@ async function opensAndCloses(page: Page) {
 }
 
 test.describe("a computer", () => {
-  test.use({ viewport: { width: 1280, height: 800 } })
+  // A computer with a mouse in every project: the phone project's touch would make it a touch screen, whose field is 16px
+  // and takes no focus (opensAndCloses' touch case, which the phone's test below holds).
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false })
 
   test("the workspace menu's Invite people opens the invite form, and again once it's closed", async ({ page }, testInfo) => {
     test.setTimeout(240_000)
@@ -65,7 +79,7 @@ test.describe("a phone", () => {
     await expect(you).toBeVisible({ timeout: 60_000 })
     await page.getByRole("button", { name: "Invite people" }).click()
     await expect(you).toBeHidden()
-    await opensAndCloses(page)
+    await opensAndCloses(page, true)
     await expect(you).toBeHidden()
   })
 })

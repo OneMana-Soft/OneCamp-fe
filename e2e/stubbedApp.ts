@@ -99,6 +99,9 @@ const SHELL_READS: Array<[RegExp, unknown]> = [
   // The Inbox badge (lib/activity/inboxBadge), read with the nav on every page: nothing new.
   [/\/activity\/unread$/, { msg: "ok", data: { count: 0 } }],
   [/\/task\/time\/running$/, { msg: "ok", data: null }],
+  // A list's saved views (hooks/useListViews), read as a project's list or My Tasks opens (linear-30): none saved.
+  // A spec about views answers it itself.
+  [/\/task\/views$/, { msg: "ok", data: [] }],
   // A project's SLA settings (hooks/useSlaView: a list's filter and Display, the project's tools): SLAs off, as the
   // server answers a project that never turned them on. A spec about SLAs answers it itself (V-1093).
   [/\/project\/[^/]+\/sla$/, { msg: "ok", data: { on: false, rules: [], defaults: false, hours: { days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00", tz: "UTC" }, hours_set: false, can_manage: false } }],
@@ -106,15 +109,37 @@ const SHELL_READS: Array<[RegExp, unknown]> = [
   // project's info draws only while project_triage says on. Off and empty, as the server answers a project that never
   // turned triage on; a spec about triage answers it itself.
   [/\/project\/[^/]+\/triage$/, { msg: "ok", data: { on: false, requests: [], can_decide: false } }],
+  // An outgoing webhook's waiting and failed deliveries (components/admin/WebhookDeliveries), read as its row opens
+  // in Admin › Webhooks: none, as the server answers a webhook all of whose events arrived. A spec about deliveries
+  // (webhookDeliveries.spec.ts) answers them itself.
+  [/\/admin\/webhooks\/[^/]+\/deliveries$/, { data: { items: [] } }],
+  // A project's mailbox (the mail door, components/work/triage/TriageMailbox): read by the triage sheet for its
+  // admins. None connected, as the server answers a project that never connected one; a spec about mail answers it.
+  [/\/project\/[^/]+\/triage\/mailbox$/, { msg: "ok", data: { connected: false } }],
+  // A project's glance line (components/project/ProjectGlanceLine, V-1242 C): its four counts, read with every view of
+  // a project, on the server since it stopped counting the board list. None, as the server answers a project with no
+  // tasks; a spec about the counts answers it itself.
+  [/\/project\/[^/]+\/glance$/, { msg: "ok", data: { open: 0, done: 0, overdue: 0, due_this_week: 0 } }],
+  // A table's automations (#83, hooks/useTableRules) and what they did, read as its Automations dialog opens: none, as
+  // the server answers a table that never had a rule; a spec about them answers them itself.
+  [/\/tables\/[^/]+\/rules$/, { msg: "ok", data: [] }],
+  [/\/tables\/[^/]+\/rules\/runs$/, { msg: "ok", data: [] }],
   // A task's approval request (package 9 R2): none, unless a test sends one.
   [/\/task\/approval\/[^/]+$/, { msg: "ok", data: null }],
   // A task's links to other tasks (jira-01 J-H), read by every task panel: none, unless a test sends some.
   [/\/task\/[^/]+\/links$/, { links: [], count: 0 }],
+  // A task's customer requests (linear-25, components/task/TaskCustomerRequests), read by every member's task panel:
+  // none, as the server answers a task nobody asked for. A spec about requests answers it itself.
+  [/\/task\/[^/]+\/requests$/, { requests: [], demand: { customers: 0, requests: 0 } }],
   // A task's releases (jira-04 Head B, components/task/taskReleaseField), read by every task panel: in none, with none
   // to offer, so the panel draws no Release row. A test about releases answers it itself.
   [/\/task\/release\/[^/]+$/, { msg: "ok", data: { releases: [], options: [], can_edit: false, can_change_released: false } }],
   // Every page's composer drafts (components/conversation/DraftSyncLoader), none kept.
   [/\/drafts$/, { msg: "ok", data: { drafts: [], max: 500 } }],
+  // The workspace's own project roles (jira-14: components/admin/WorkRolesCard on Admin › Permissions, the members
+  // dialog's role picker, a status rule's roles): none made, as the server answers a workspace that never made one.
+  // A spec about roles answers it itself (e2e/customRoles.spec.ts).
+  [/\/workRoles$/, { msg: "ok", data: { roles: [], capabilities: [], most: 30 } }],
   // What a task or a project links to (services/entityLinkService), read by every task page: nothing.
   // A project's links to its tools elsewhere (basecamp-16), read by every project page: none.
   [/\/project\/[^/]+\/links$/, { msg: "ok", data: { links: [], can_manage: false } }],
@@ -130,7 +155,8 @@ const SHELL_READS: Array<[RegExp, unknown]> = [
   [/\/auth\/2fa$/, { msg: "ok", data: { enrolled: false } }],
   [/\/auth\/has-password$/, { has_password: true }],
   [/\/content-io\/capabilities$/, { capabilities: { export: true, export_formats: ["md", "html", "pdf", "docx"], import_extensions: [".md", ".html", ".txt"], max_import_bytes: 10485760, max_direct_bytes: 5242880 } }],
-  [/\/follows$/, { msg: "ok", data: { resource_kind: "doc", resource_uuid: "", mode: "all", chosen: false, default: "all" } }],
+  // Following (business/Follow): a doc follows all by default, a table's row none (gsheets-collab-02).
+  [/\/follows$/, (url: URL) => ({ msg: "ok", data: url.searchParams.get("resource_kind") === "table_row" ? { resource_kind: "table_row", resource_uuid: url.searchParams.get("resource_uuid") || "", mode: "none", chosen: false, default: "none" } : { resource_kind: "doc", resource_uuid: "", mode: "all", chosen: false, default: "all" } })],
   [/\/places$/, { msg: "ok", data: { places: [] } }],
   // What the person opened lately (the sidebar's Recent boards, the phone's More): nothing yet.
   [/\/places\/recent$/, { msg: "ok", data: { places: [] } }],
@@ -145,6 +171,11 @@ const SHELL_READS: Array<[RegExp, unknown]> = [
   [/\/admin\/import-reviews$/, { projects: [], pending: 0 }],
   // And its earlier imports' re-check (components/admin/ImportAccessCard): none.
   [/\/admin\/import-access$/, { imports: [] }],
+  // Admin › Permissions' calendar cards (components/admin/CalendarFeedsCard and its
+  // CalendarSyncCard), read as the tab opens: no published feeds and no sync links.
+  // A test that needs some answers these paths itself, and its answer wins.
+  [/\/admin\/calendar\/feeds$/, { msg: "ok", data: { feeds: [], more: false } }],
+  [/\/admin\/calendar\/sync$/, { msg: "ok", data: { links: [] } }],
   // A conversation page's own reads, as a conversation with no pins, nothing
   // scheduled and no keywords, whose composer offers no commands or voice input.
   [/\/command\/catalog$/, { msg: "ok", data: { commands: [] } }],
@@ -167,6 +198,11 @@ const SHELL_READS: Array<[RegExp, unknown]> = [
   // Calendars panel and the phone's options: off, as on a server whose admin
   // hasn't added a Microsoft app (business/Calendar SyncStatus).
   [/\/calendar\/sync\/microsoft$/, { msg: "ok", data: { provider: "microsoft", state: "none", progress: 0, moved: 0, unchanged: 0, available: false } }],
+  // Bases (airtable-17): the tables list reads them beside its tables, a base's home its snapshots and the grid's
+  // Templates a table's record templates. Answered as a workspace with only the "Tables" base and none of either.
+  [/\/bases$/, { msg: "ok", data: [{ id: "7ab1e5ba-5e00-4000-8000-000000000001", name: "Tables", visibility: "workspace", general_level: "edit", created_at: "", updated_at: "", tables: 0, mine: false, can_add: true, can_change: false, is_default: true }] }],
+  [/\/bases\/[^/]+\/snapshots$/, { msg: "ok", data: [] }],
+  [/\/tables\/[^/]+\/row-templates$/, { msg: "ok", data: [] }],
   [/\/(user\/preferences|user\/notificationPreferences|user\/sidebarNav|user\/botKinds|config\/mqttConfig|config\/client|auth\/providers|me\/capabilities|later|doc\/children)$/, { msg: "ok", data: {} }],
 ]
 
@@ -178,13 +214,23 @@ const SHELL_READS: Array<[RegExp, unknown]> = [
  */
 const SHELL_WRITES: Array<[RegExp, unknown]> = [
   [/\/(doc|board)\/recordView$/, { msg: "ok" }],
+  // How many customers asked for a project's tasks (linear-25, components/customers/demandChip): a read, sent as a POST
+  // with the tasks' ids, made as a project's list, board or table draws its tasks (the task stubs are with the shell's
+  // reads above). Nobody asked for any, as the server answers then; a spec about requests answers it itself.
+  [/\/customers\/demand$/, { demand: {} }],
   // A channel marked seen as it opens.
   [/\/ch\/markSeen\/[^/]+$/, { msg: "ok" }],
+  // A deleted call recording brought back by its Undo (components/recording/RecordingsView), in a
+  // channel, a DM or a group: done, as the server answers whoever may delete it there.
+  [/\/(ch|dm|groupChat)\/restoreRecording\/[^/]+$/, { msg: "ok" }],
   // A composer's draft kept on the server as it is typed, and emptied when it is
   // sent (lib/conversation/draftSync): the composer reads nothing back.
   [/\/drafts$/, { msg: "ok" }],
   // Guests' working hours (calendar A3): nobody keeps any here.
   [/\/event\/hours$/, { msg: "ok", data: {} }],
+  // A press on a command's card (POST /cards/act with its sealed token): an app answers later, over MQTT, so nothing
+  // at once. A spec about a card's answer answers it itself.
+  [/\/cards\/act$/, { data: null }],
   // A theme picked, saved to the profile (components/activeTheme/useThemeBackendSync).
   // The demo's build keeps the theme in the browser only, so a run on it never
   // made this call; every other build does, whenever a test changes the theme.
@@ -453,7 +499,8 @@ export async function stubBackend(page: Page, testInfo: TestInfo, answers: Answe
       }
       if (/\/user\/profile$/.test(path)) return route.fulfill({ status: 200, headers, json: { msg: "ok", data: SAM } })
       const shell = (request.method() === "GET" ? SHELL_READS : SHELL_WRITES).find(([re]) => re.test(path))
-      if (shell) return route.fulfill({ status: 200, headers, json: shell[1] })
+      // A shell read may depend on the query (a follow's kind): a function of the URL.
+      if (shell) return route.fulfill({ status: 200, headers, json: typeof shell[1] === "function" ? (shell[1] as (url: URL) => unknown)(new URL(request.url())) : shell[1] })
       missed.push(`${request.method()} ${path}`)
       return route.fulfill({ status: 404, headers, json: { msg: "Not in this test" } })
     },

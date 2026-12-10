@@ -22,7 +22,7 @@ import { Copy, Check, ExternalLink, Link2, Globe } from "@/lib/icons"
 import { createGuestLink, guestResourceLink, resourceGuestLinksKey, turnOffGuestLink, type GuestCapability, type GuestResourceType, type ResourceGuestLinks } from "@/services/guestService"
 import { changeGuestLink, type GuestLinkChange } from "@/services/guestBoardLinks"
 import { LinkChange as BoardLinkChange, PasswordField as BoardPassword } from "@/components/guest/boardLinkControls"
-import { GhostMenu, NEVER, type Role } from "@/components/guest/guestLinkParts"
+import { GhostMenu, NEVER, capLine, expiryOptions, offered, type Role } from "@/components/guest/guestLinkParts"
 import { PublishSection } from "@/components/guest/PublishSection"
 import { useItemLabel } from "@/components/labels/labelData"
 import { LabelHeldNote } from "@/components/labels/labelHeldNote"
@@ -52,35 +52,6 @@ interface GuestLinkSectionProps {
    * says whether that link has one (a board's, miro-33).
    */
   extra?: (link: string, password: boolean) => React.ReactNode
-}
-
-
-const EXPIRY_OPTIONS = [
-  { label: "7 days", hours: 24 * 7 },
-  { label: "14 days", hours: 24 * 14 },
-  { label: "30 days", hours: 24 * 30 },
-  { label: "90 days", hours: 24 * 90 },
-  { label: "Does not expire", hours: NEVER },
-]
-
-/** The lifetimes allowed under guest.link.max_days (0: no limit). Pure. */
-export function expiryOptions(maxDays: number | undefined): { label: string; hours: number }[] {
-  if (!maxDays || maxDays <= 0) return EXPIRY_OPTIONS
-  const most = maxDays * 24
-  const within = EXPIRY_OPTIONS.filter((o) => o.hours !== NEVER && o.hours <= most)
-  if (!within.some((o) => o.hours === most)) within.push({ label: maxDays === 1 ? "1 day" : maxDays === 365 ? "1 year" : `${maxDays} days`, hours: most })
-  return within
-}
-
-/** The limit in words, or "". Pure. */
-export function capLine(maxDays: number | undefined): string {
-  if (!maxDays || maxDays <= 0) return ""
-  return `Links in this workspace last at most ${maxDays === 1 ? "1 day" : maxDays === 365 ? "1 year" : `${maxDays} days`}.`
-}
-
-/** The chosen lifetime if offered, else the longest. Pure. */
-function offered(hours: number, options: { hours: number }[]): number {
-  return options.some((o) => o.hours === hours) ? hours : options[options.length - 1].hours
 }
 
 // What each kind of shared resource is called and what its guest may do. A
@@ -144,7 +115,7 @@ function GuestLinkPanel({ resourceType, resourceId, canShare, embedded = false }
   const confirm = useConfirm()
   const expiryId = React.useId()
   const permissionId = React.useId()
-  const [ttlHours, setTtlHours] = React.useState(EXPIRY_OPTIONS[1].hours) // 14 days
+  const [ttlHours, setTtlHours] = React.useState(expiryOptions(undefined)[1].hours) // 14 days
   const [capability, setCapability] = React.useState<GuestCapability>(RESOURCE[resourceType].start)
   const [creating, setCreating] = React.useState(false)
   const [link, setLink] = React.useState("")
@@ -474,10 +445,14 @@ function GuestLinkCard({ resourceType, resourceId, canShare, extra }: GuestLinkS
       setLink("")
       return
     }
+    // The switch is "Anyone with the link": off, every live link stops, and it says so. With two links it asked
+    // "Turn off this link?" and turned off both (UX review 7 Dec, A11); a link's own Turn off stops that one alone.
+    const one = live.length === 1
+    const what = live.length === 2 ? "both links" : `all ${live.length} links`
     confirm({
-      title: "Turn off this link?",
-      description: "Anyone using it loses access now.",
-      confirmText: "Turn off",
+      title: one ? "Turn off this link?" : `Turn off ${what}?`,
+      description: one ? "Anyone using it loses access now." : "Everyone using them loses access now.",
+      confirmText: one ? "Turn off" : `Turn off ${what}`,
       destructive: true,
       onConfirm: () => {
         void turnOff(live.map((l) => l.id)).then(() => {

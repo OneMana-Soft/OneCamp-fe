@@ -15,5 +15,17 @@ import { OWN_ERRORS } from "@/lib/http/ownErrors"
  *   vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { get } }))
  */
 export function axiosInstanceModule<M extends object>(exports: M) {
+  const client = (exports as { default?: Record<string, unknown> }).default
+  // useFetch asks through request(config), the method in the config (fluid-13): a test's client that answers
+  // get and post answers it as those, with the arguments they were called with before. Not enumerable, so a
+  // test that walks its client's mocks (to reset them, say) meets only its own.
+  if (client && typeof client === "object" && !("request" in client)) {
+    const request = ({ url, method = "get", data, ...config }: { url: string; method?: string; data?: unknown }) => {
+      const call = client[method.toLowerCase()] as ((...args: unknown[]) => unknown) | undefined
+      if (!call) return Promise.reject(new Error(`the test's axios client has no ${method}`))
+      return /^(post|put|patch)$/i.test(method) ? call(url, data, config) : call(url, config)
+    }
+    Object.defineProperty(client, "request", { value: request, enumerable: false, configurable: true, writable: true })
+  }
   return { ...exports, OWN_ERRORS }
 }

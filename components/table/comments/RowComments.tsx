@@ -29,6 +29,8 @@ import { commentCounts, threadPlace } from "./rowThreads"
 
 export interface RowCommentsProps {
   rowId: string
+  /** The row's table: a thread made into a task links back to the row in it (threadLink). */
+  tableId?: string
   fields: TableField[]
   /** A field whose cell a new comment goes on (its comment button was chosen); null for the row. */
   target: string | null
@@ -42,7 +44,7 @@ export interface RowCommentsProps {
   compose?: number
 }
 
-export default function RowComments({ rowId, fields, target, onTargetDone, focusThread, onCellCounts, compose = 0 }: RowCommentsProps) {
+export default function RowComments({ rowId, tableId, fields, target, onTargetDone, focusThread, onCellCounts, compose = 0 }: RowCommentsProps) {
   const self = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
   const me = self.data?.data
   const t = useRowThreads(rowId, me)
@@ -94,7 +96,7 @@ export default function RowComments({ rowId, fields, target, onTargetDone, focus
   }
 
   const card = (thread: ThreadView) => (
-    <ThreadCard key={thread.id} docId={uiKey} thread={thread} actions={t.actions} placeOf={placeOf} uploads={false} />
+    <ThreadCard key={thread.id} docId={uiKey} thread={thread} actions={t.actions} placeOf={placeOf} uploads={false} tableId={tableId} />
   )
 
   return (

@@ -800,7 +800,9 @@
     font-size: 16px;
     color: var(--ink);
   }
-  @media (min-width: 768px) {
+  /* 14px with a mouse only: from 768px wide it was 14px on an iPad too, which
+     zoomed the page as the field took focus (app/fieldZoomGuard.test.ts). */
+  @media (min-width: 768px) and (pointer: fine) {
     .auth-chipfield input { font-size: 14px; }
   }
   .auth-emailchip {

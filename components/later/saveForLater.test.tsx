@@ -14,6 +14,11 @@ vi.mock("@/hooks/useLater", () => ({
 }))
 
 import { SaveForLaterButton } from "@/components/later/SaveForLater"
+import { loadMenuOnDemand } from "@/components/ui/menuOnDemandLazy"
+
+// The menus' code is in before the first press: a press made earlier is kept
+// and opens the menu when the code lands (components/ui/menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 const target = { itemType: "post" as const, itemId: "p1", link: "/app/channel/c1/p1", title: "rollback steps" }
 const mount = () => render(<TooltipProvider><SaveForLaterButton target={target} /></TooltipProvider>)

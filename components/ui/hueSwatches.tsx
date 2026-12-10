@@ -34,9 +34,11 @@ export function HueSwatches({
 }) {
   const choices: typeof HUE_CHOICES = clearable ? HUE_CHOICES : CAMP_SWATCHES
   const buttons = React.useRef<(HTMLButtonElement | null)[]>([])
-  const at = Math.max(0, choices.findIndex((c) => c.hue === (value ?? null)))
-  const [focus, setFocus] = React.useState(at)
-  React.useEffect(() => setFocus(at), [at])
+  // undefined is several things with no one colour (the phone's sheet for a
+  // selection): none is chosen. It read as None, chosen (UX review 7 Dec, A24).
+  const at = value === undefined ? -1 : choices.findIndex((c) => c.hue === value)
+  const [focus, setFocus] = React.useState(Math.max(0, at))
+  React.useEffect(() => setFocus(Math.max(0, at)), [at])
   const move = (to: number) => {
     const i = (to + choices.length) % choices.length
     setFocus(i)

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { useState } from "react"
 import { Provider } from "react-redux"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import store from "@/store/store"
@@ -25,10 +24,7 @@ vi.mock("@/hooks/useClientConfig", async (importOriginal) => ({
 vi.mock("@/hooks/useSplitView", () => ({ useSplitActions: () => () => {} }))
 vi.mock("@/hooks/usePauseNotifications", () => ({ usePauseNotifications: () => ({ pause: () => {} }) }))
 vi.mock("@/hooks/useSearch", () => ({
-  useSearch: () => {
-    const [inputValue, setInputValue] = useState("")
-    return { inputValue, setInputValue, results: [], isLoading: false, handleResultClick: () => {} }
-  },
+  useSearchAnswer: () => ({ results: [], isLoading: false }),
 }))
 
 import { CommandPalette } from "./CommandPalette"

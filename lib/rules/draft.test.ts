@@ -83,7 +83,7 @@ describe("a rule on arriving work", () => {
     expect(actionKinds("task_arrived")).toContain("triage")
     expect(actionKinds("task_status_changed")).not.toContain("triage")
     // Every door the server lets a rule test: an import runs as bulk work, which rules never hear.
-    expect(ARRIVAL_DOORS).toEqual(["form", "api", "agent", "github", "chat"])
+    expect(ARRIVAL_DOORS).toEqual(["form", "api", "agent", "github", "chat", "mail"])
     expect(newCondition("source")).toEqual({ field: "source", op: "is", value: "form" })
     expect(newAction("triage")).toEqual({ type: "triage", decision: "accept", status: "" })
 

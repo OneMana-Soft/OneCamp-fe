@@ -4,7 +4,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { CONTAINER, PHONE_FOOTER, TOOL_ROW, ZOOM_CLUSTER } from "./excalidrawPart"
-import { SLIDE_COVER, boardTopFoot, canvasInsets, holdFrame, presentFrame, type FrameCamera } from "./presentFrame"
+import { boardTopFoot, canvasInsets } from "@/lib/board/canvasRoom"
+import { SLIDE_COVER, holdFrame, presentFrame, type FrameCamera } from "./presentFrame"
 
 const frame = (id: string, width: number, height: number) => ({ id, type: "frame", x: 40, y: 80, width, height })
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 }

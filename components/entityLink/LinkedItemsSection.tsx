@@ -9,8 +9,9 @@ import { useAppRouter } from "@/lib/navigation/appRouter"
 import { sectionTitle } from "@/lib/ui/fieldRow"
 import { cn } from "@/lib/utils/helpers/cn"
 import { FileText, LayoutDashboard, X, Lock, Loader2 } from "@/lib/icons"
-import { useEntityLinks, type LinkSourceType, type LinkedBoard, type LinkedDoc } from "@/services/entityLinkService"
+import { useEntityLinks, type LinkRefType, type LinkSourceType, type LinkedBoard, type LinkedDoc } from "@/services/entityLinkService"
 import { EntityLinkPicker } from "@/components/entityLink/EntityLinkPicker"
+import { offerUndo } from "@/services/restoreService"
 
 interface LinkedItemsSectionProps {
   sourceType: LinkSourceType
@@ -39,7 +40,7 @@ export function LinkedItemsSection({ sourceType, sourceUUID, canEdit, aside }: L
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <LinkedItemsList docs={docs} boards={boards} canEdit={effectiveCanEdit} onRemove={removeLink} />
+        <LinkedItemsList docs={docs} boards={boards} canEdit={effectiveCanEdit} onRemove={removeLink} onRelink={addLink} />
 
         {total === 0 && !isLoading && !effectiveCanEdit && (
           <p className="text-sm text-muted-foreground">None linked.</p>
@@ -74,13 +75,23 @@ export function LinkedItemsList({
   boards,
   canEdit,
   onRemove,
+  onRelink,
 }: {
   docs: LinkedDoc[]
   boards: LinkedBoard[]
   canEdit: boolean
-  onRemove: (refType: "doc" | "board", refUUID: string) => void
+  /** Unlinks it; true once the server took it (useEntityLinks removeLink). */
+  onRemove: (refType: LinkRefType, refUUID: string) => Promise<boolean>
+  /** Links it again, for Undo; quiet, it throws instead of saying a failure (useEntityLinks addLink). */
+  onRelink: (refType: LinkRefType, refUUID: string, quiet: boolean) => Promise<boolean>
 }) {
   const router = useAppRouter()
+  // A 22 px x unlinked at one tap (UX review A20): an unlink offers Undo,
+  // which links the same doc or board again.
+  const unlink = async (refType: LinkRefType, refUUID: string, title: string) => {
+    if (!(await onRemove(refType, refUUID))) return
+    offerUndo(`Unlinked “${title}”`, () => onRelink(refType, refUUID, true), `The ${refType} itself stays as it is.`)
+  }
   return (
     <>
       {docs.map((d) => {
@@ -94,7 +105,7 @@ export function LinkedItemsList({
             locked={!!locked}
             canEdit={canEdit}
             onOpen={() => !locked && router.push(`/app/doc/${d.doc_uuid}`)}
-            onRemove={() => onRemove("doc", d.doc_uuid)}
+            onUnlink={() => void unlink("doc", d.doc_uuid, d.doc_title || "Untitled doc")}
           />
         )
       })}
@@ -109,7 +120,7 @@ export function LinkedItemsList({
             locked={!!locked}
             canEdit={canEdit}
             onOpen={() => !locked && router.push(`/app/board/${b.board_uuid}`)}
-            onRemove={() => onRemove("board", b.board_uuid)}
+            onUnlink={() => void unlink("board", b.board_uuid, b.board_title || "Untitled board")}
           />
         )
       })}
@@ -124,10 +135,10 @@ interface LinkedChipProps {
   locked: boolean
   canEdit: boolean
   onOpen: () => void
-  onRemove: () => void
+  onUnlink: () => void
 }
 
-function LinkedChip({ icon: Icon, accent, title, locked, canEdit, onOpen, onRemove }: LinkedChipProps) {
+function LinkedChip({ icon: Icon, accent, title, locked, canEdit, onOpen, onUnlink }: LinkedChipProps) {
   const accentClass = accent === "emerald" ? "bg-success/10 text-success-ink" : "bg-sky-500/10 text-sky-600"
   return (
     <div
@@ -151,8 +162,9 @@ function LinkedChip({ icon: Icon, accent, title, locked, canEdit, onOpen, onRemo
       {canEdit && (
         <button
           type="button"
-          onClick={onRemove}
+          onClick={onUnlink}
           aria-label="Unlink"
+          data-touch-target=""
           className="shrink-0 rounded-md p-1 text-muted-foreground opacity-0 pointer-events-none transition-opacity hover:bg-destructive/10 hover:text-danger-ink focus:opacity-100 group-hover:opacity-100 group-hover:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
         >
           <X className="h-3.5 w-3.5" />

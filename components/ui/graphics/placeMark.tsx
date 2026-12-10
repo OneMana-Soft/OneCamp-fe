@@ -53,7 +53,17 @@ export function PlaceMark({ place }: { place: MarkedPlace }) {
     case "doc":
       return <DocIcon id={place.id} icon={docIcon(place)} />
     case "task":
-      return <StatusGlyph status={place.status ?? "todo"} />
+      // A task whose status isn't known says nothing of one: the to-do ring
+      // stood for every recent task, done and cancelled ones too (UX review
+      // 7 Dec, A17). A quiet dot, drawn as the glyphs are, not an icon of its
+      // own: an icon here was one more chunk copy of it on pages with recents.
+      return place.status ? (
+        <StatusGlyph status={place.status} />
+      ) : (
+        <svg data-task-unknown="" viewBox="0 0 16 16" className="size-4 text-ink-3" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.5" fill="currentColor" />
+        </svg>
+      )
     case "team":
     case "board":
     case "message":

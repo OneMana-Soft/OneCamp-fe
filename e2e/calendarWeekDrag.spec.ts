@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Request, type TestInfo } from "@playwright/test"
 
 import { stubBackend } from "./stubbedApp"
-import { actionReach, expectFingerReach, outlineActionReach, toast } from "./toasts"
+import { actionReach, expectFingerReach, outlineActionReach, toast, toastRegion } from "./toasts"
 
 // Calendar B1, with FLUIDITY-LEAD's drag budget: a drag draws only the block
 // it carries. Carried to another day, the block stays the element pressed,
@@ -159,7 +159,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.mouse.move(wednesday.x + wednesday.width / 2, b.y + 68, { steps: 14 })
       await page.mouse.up()
       await expect.poll(() => sent.length, { timeout: 15_000 }).toBe(1)
-      const undo = page.getByRole("region", { name: "Notifications (Alt+T)", exact: true }).getByRole("button", { name: "Undo" })
+      const undo = toastRegion(page).getByRole("button", { name: "Undo" })
       await expect(undo).toBeVisible()
       await page.waitForTimeout(400)
       await shot(page, "v889-undo-look", theme)
@@ -288,7 +288,7 @@ for (const theme of ["light", "dark"] as const) {
       const { sent, block } = await open(page, testInfo, "day", { store: true })
       await carryByFinger(page, block)
       await expect.poll(() => sent.length, { timeout: 15_000 }).toBe(1)
-      const undo = page.getByRole("region", { name: "Notifications (Alt+T)", exact: true }).getByRole("button", { name: "Undo" })
+      const undo = toastRegion(page).getByRole("button", { name: "Undo" })
       await expect(toast(page, "Moved “Design review”")).toBeVisible()
       await expect(undo).toBeVisible()
       await page.waitForTimeout(400) // the toast's entrance (320 ms) is over

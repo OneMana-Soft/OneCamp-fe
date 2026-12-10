@@ -56,3 +56,10 @@ export function reportCSV(
   const tables = parts.map(table).filter((t): t is string[] => t !== null)
   return tables.map((t) => t.join("\n")).join("\n\n") + "\n"
 }
+
+/** The reports view's CSV of a server's report. The server leaves hours out when it couldn't read the time logged:
+ * the CSV keeps its Hours column, blank, so its columns don't depend on whether one read failed. A caller that never
+ * has hours (a dashboard's throughput) uses reportCSV, which writes the column only when hours are given. */
+export function reportAnswerCSV(r: Report, personName: (p: ReportPersonRow) => string, parts: readonly ReportPart[] = REPORT_PARTS): string {
+  return reportCSV({ ...r, hours: r.hours ?? null }, personName, parts)
+}

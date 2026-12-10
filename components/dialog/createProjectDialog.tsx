@@ -16,15 +16,16 @@ import {Label} from "@/components/ui/label";
 import {Input} from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field"
 import {usePost} from "@/hooks/usePost";
-import { PostEndpointUrl } from "@/services/endPoints";
-import { ProjectsGet } from "@/services/endpoints/projects";
+import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList} from "@/components/ui/command";
+import { PartLater, PartRetry } from "@/components/ui/part-retry";
 import {useEffect, useMemo, useState} from "react";
 import {useRouter} from "next/navigation";
 import {openUI} from "@/store/slice/uiSlice";
-import {TeamListResponseInterface} from "@/types/team";
-import {useFetch} from "@/hooks/useFetch";
+import type { UserProfileInterface } from "@/types/user";
+import { useFetchOnlyOnce } from "@/hooks/useFetch";
+import { NO_PROJECT_TEAM, useProjectTeams } from "@/hooks/useProjectTeams";
 import {useDispatch} from "react-redux";
 import {addUserProjectList} from "@/store/slice/userSlice";
 import {ProjectInfoInterface} from "@/types/project";
@@ -93,12 +94,19 @@ const CreateProjectDialog: React.FC<CreateProjectDialogProps> = ({
   const [skipWeekends, setSkipWeekends] = useState(true)
   const { toast } = useToast()
 
-  const teamsInfo = useFetch<TeamListResponseInterface>(ProjectsGet.TeamListUserIsAdmin)
+  // The teams the server lets this person start a project in, by "Who can make
+  // projects" (V-1270: it listed the ones they admin, so a member the rule
+  // allowed had none to pick). The create is checked by the same rule.
+  const { teams: listed, status: teamsStatus, retry: retryTeams } = useProjectTeams()
 
   const dispatch = useDispatch()
   const router = useRouter()
-  const teams = useMemo(() => teamsInfo.data?.data ?? [], [teamsInfo.data])
-  const noTeams = !teamsInfo.isLoading && teams.length === 0
+  const teams = useMemo(() => listed ?? [], [listed])
+  const noTeams = teamsStatus === "ready" && teams.length === 0
+  // Making a team is a workspace admin's (the server's CreateTeam), so only one
+  // is offered to: asked only when there's no team to pick (the shell has it).
+  const self = useFetchOnlyOnce<UserProfileInterface>(noTeams ? GetEndpointUrl.SelfProfile : "")
+  const mayMakeTeam = !!self.data?.data?.user_is_admin
 
   // With one team there is nothing to choose.
   useEffect(() => {
@@ -174,19 +182,34 @@ const CreateProjectDialog: React.FC<CreateProjectDialogProps> = ({
 
               {noTeams && (
                   <div className="rounded-md border border-dashed p-3 text-sm">
-                    <p>Projects belong to a team, and you don&apos;t have one yet.</p>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-2"
-                        onClick={() => {
-                          closeModal()
-                          dispatch(openUI({ key: "createTeam", data: { then: "createProject" } }))
-                        }}
-                    >
-                      Create a team first
-                    </Button>
+                    <p>{NO_PROJECT_TEAM}</p>
+                    {mayMakeTeam ? (
+                      <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2"
+                          onClick={() => {
+                            closeModal()
+                            dispatch(openUI({ key: "createTeam", data: { then: "createProject" } }))
+                          }}
+                      >
+                        Create a team first
+                      </Button>
+                    ) : (
+                      <p className="mt-1 text-ink-2">Projects belong to a team. Ask a team&apos;s admin to make it for you.</p>
+                    )}
+                  </div>
+              )}
+              {/* A read not answered yet, failed, or waiting for the network says so in the Team row: never "no team", and nothing moves when the picker comes. */}
+              {teamsStatus !== "ready" && (
+                  <div className="flex items-center gap-4">
+                    <Label>Team</Label>
+                    {teamsStatus === "failed"
+                      ? <PartRetry what="your teams" retry={retryTeams} />
+                      : teamsStatus === "offline"
+                        ? <PartLater>Your teams load when you&apos;re back online</PartLater>
+                        : <span role="status" className="inline-flex min-h-8 items-center text-meta text-ink-3">Loading your teams…</span>}
                   </div>
               )}
               { teams.length > 0 && (
@@ -199,10 +222,10 @@ const CreateProjectDialog: React.FC<CreateProjectDialogProps> = ({
                           <>
                             <Popover open={teamPopoverOpenState} onOpenChange={setTeamPopoverOpenState}>
                               <PopoverTrigger asChild>
-                                <Button variant="outline" className=" justify-start">
+                                <Button type="button" variant="outline" className=" justify-start">
                                   {field.value ? (
                                       <>
-                                        {teamsInfo.data?.data.find(
+                                        {teams.find(
                                             (team) => team.team_uuid === field.value
                                         )?.team_name || "Unknown Team"}
                                       </>
@@ -222,14 +245,14 @@ const CreateProjectDialog: React.FC<CreateProjectDialogProps> = ({
                                   <CommandList>
                                     <CommandEmpty>No results found.</CommandEmpty>
                                     <CommandGroup>
-                                      {teamsInfo.data?.data.map((team) => (
+                                      {teams.map((team) => (
                                           <CommandItem
                                               key={team.team_uuid}
                                               value={team.team_uuid}
                                               keywords={[team.team_name]}
                                               onSelect={(value) => {
                                                 field.onChange(
-                                                    teamsInfo.data?.data.find(
+                                                    teams.find(
                                                         (t) => t.team_uuid === value
                                                     )?.team_uuid || null
                                                 );

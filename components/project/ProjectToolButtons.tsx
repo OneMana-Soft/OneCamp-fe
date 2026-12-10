@@ -38,31 +38,33 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { NotificationLevelItems, notificationLevelLabel } from "@/components/Notification/notificationLevels"
-import dynamic from "next/dynamic"
+import { lazyDialog } from "@/lib/lazy/lazyDialog"
 import { useRemindMe } from "@/components/later/useRemindMe"
 
 // The project's tools are dialogs nobody needs until they are asked for, so
 // each is its own chunk, fetched on first open (the project route's script
-// grew 80 KB with them in it, 11 Oct). Each waits for its chunk in a Suspense
-// boundary of its own (`loading`): without one, the chunk suspended the whole
-// page into the route's loading skeleton, and the list behind came back empty
-// (components/task/lazyBoundary.test.ts). They start loading as soon as the
-// menu's button or the time button is pointed at, so they open at once.
-const ProjectFormsDialog = dynamic(() => import("@/components/project/ProjectFormsDialog").then((m) => m.ProjectFormsDialog), { loading: () => null })
-const ProjectShareDialog = dynamic(() => import("@/components/project/ProjectShareDialog").then((m) => m.ProjectShareDialog), { loading: () => null })
-const ProjectTimeDialog = dynamic(() => import("@/components/project/ProjectTimeDialog").then((m) => m.ProjectTimeDialog), { loading: () => null })
-const SaveAsTemplateDialog = dynamic(() => import("@/components/projectTemplates/SaveAsTemplateDialog").then((m) => m.SaveAsTemplateDialog), { loading: () => null })
+// grew 80 KB with them in it, 11 Oct). Each comes through lazyDialog, which
+// never suspends (a suspended chunk sent the whole page to the route's loading
+// skeleton, and the list behind came back empty: components/task/lazyBoundary.test.ts),
+// and says "Couldn't open …" when its chunk can't come, where next/dynamic threw
+// to the page's error boundary (lib/lazy/overlayRegistryGuard). They start
+// loading as soon as the menu's button or the time button is pointed at, so
+// they open at once.
+const ProjectFormsDialog = lazyDialog(() => import("@/components/project/ProjectFormsDialog").then((m) => m.ProjectFormsDialog), "the project's forms")
+const ProjectShareDialog = lazyDialog(() => import("@/components/project/ProjectShareDialog").then((m) => m.ProjectShareDialog), "the project's sharing")
+const ProjectTimeDialog = lazyDialog(() => import("@/components/project/ProjectTimeDialog").then((m) => m.ProjectTimeDialog), "the project's time")
+const SaveAsTemplateDialog = lazyDialog(() => import("@/components/projectTemplates/SaveAsTemplateDialog").then((m) => m.SaveAsTemplateDialog), "the template form")
 // The rules, the SLAs and triage come from one module, one lazy group (projectRuleDialogs), through one loader that
 // the warm-up and the Triage tab call too: an import() of it inside a dynamic call and another outside rooted two
 // groups (app/slaLazy.test).
 export const loadRuleDialogs = () => import("@/components/project/projectRuleDialogs")
-const ProjectRulesDialog = dynamic(() => loadRuleDialogs().then((m) => m.ProjectRulesDialog), { loading: () => null })
-const ProjectSlaDialog = dynamic(() => loadRuleDialogs().then((m) => m.ProjectSlaDialog), { loading: () => null })
-const TriageSettings = dynamic(() => loadRuleDialogs().then((m) => m.TriageSettings), { loading: () => null })
-const ProjectAccessDialog = dynamic(() => import("@/components/project/ProjectAccessDialog").then((m) => m.ProjectAccessDialog), { loading: () => null })
-const ProjectKeyTypesDialog = dynamic(() => import("@/components/project/ProjectKeyTypesDialog").then((m) => m.ProjectKeyTypesDialog), { loading: () => null })
-const ProjectLinksDialog = dynamic(() => import("@/components/project/ProjectLinksDialog").then((m) => m.ProjectLinksDialog), { loading: () => null })
-const TemplatesDialog = dynamic(() => import("@/components/task/TaskTemplatesManager"), { loading: () => null })
+const ProjectRulesDialog = lazyDialog(() => loadRuleDialogs().then((m) => m.ProjectRulesDialog), "the project's rules")
+const ProjectSlaDialog = lazyDialog(() => loadRuleDialogs().then((m) => m.ProjectSlaDialog), "the project's SLAs")
+const TriageSettings = lazyDialog(() => loadRuleDialogs().then((m) => m.TriageSettings), "the triage settings")
+const ProjectAccessDialog = lazyDialog(() => import("@/components/project/ProjectAccessDialog").then((m) => m.ProjectAccessDialog), "the project's access")
+const ProjectKeyTypesDialog = lazyDialog(() => import("@/components/project/ProjectKeyTypesDialog").then((m) => m.ProjectKeyTypesDialog), "the project's key and types")
+const ProjectLinksDialog = lazyDialog(() => import("@/components/project/ProjectLinksDialog").then((m) => m.ProjectLinksDialog), "the project's links")
+const TemplatesDialog = lazyDialog(() => import("@/components/task/TaskTemplatesManager").then((m) => m.default), "the task templates")
 
 /** Starts the menu's dialogs loading, so the one chosen opens without a wait. */
 function warmTools() {

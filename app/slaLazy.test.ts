@@ -77,8 +77,8 @@ describe("the project's SLA settings dialog", () => {
     // and a second outside it were two group roots for one file (w2/CANDIDATES-L24W2H.txt, a2).
     expect(host.match(/import\("@\/components\/project\/projectRuleDialogs"\)/g)).toHaveLength(1)
     expect(host).toMatch(/const loadRuleDialogs = \(\) => import\("@\/components\/project\/projectRuleDialogs"\)/)
-    expect(host).toMatch(/dynamic\(\(\) => loadRuleDialogs\(\)\.then\(\(m\) => m\.ProjectSlaDialog\)/)
-    expect(host).toMatch(/dynamic\(\(\) => loadRuleDialogs\(\)\.then\(\(m\) => m\.ProjectRulesDialog\)/)
+    expect(host).toMatch(/lazyDialog\(\(\) => loadRuleDialogs\(\)\.then\(\(m\) => m\.ProjectSlaDialog\)/)
+    expect(host).toMatch(/lazyDialog\(\(\) => loadRuleDialogs\(\)\.then\(\(m\) => m\.ProjectRulesDialog\)/)
     expect(host).toMatch(/void loadRuleDialogs\(\)/)
     expect(reach([RULES], [DIALOGS[0], "components/work/rules/ProjectRulesDialog.tsx"]).length).toBe(2)
   })

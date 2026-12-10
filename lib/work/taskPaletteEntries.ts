@@ -35,6 +35,7 @@ import type { PaletteChoice, PaletteEntry } from "@/lib/ui/paletteEntries"
 import type { StatusLike } from "@/components/task/taskStatusCell"
 import type { ListField } from "@/lib/listKeys"
 import { taskBranchName } from "@/lib/work/taskBranchName"
+import type { WorkCommand, WorkCommandId } from "@/lib/work/workWords"
 
 interface Option {
   value: string
@@ -89,6 +90,12 @@ export interface TaskForPalette<M extends Member = Member> {
   /** The Milestone row's own change; "" takes the task off its milestone. */
   onMilestone(id: string): void
   copy(text: string, message: string): void
+  /** Assigns it to the person themself (I), when they are one of the project's people. */
+  take?(): void
+  /** The panel's own Delete (its confirm), where this person may delete it. */
+  onDelete?(): void
+  /** The Work Commands' words, from the panel's registry. */
+  words: PaletteWords
 }
 
 /**
@@ -97,8 +104,10 @@ export interface TaskForPalette<M extends Member = Member> {
  * person may change, and says how many it did.
  */
 export interface SelectionForPalette<M extends Member = Member> {
-  /** The bar's fields this person may use now, in its order, each with the key the bar shows ("⇧C"). */
-  fields: { field: ListField; key: string }[]
+  /** The Work Commands' words, from the bar's registry. */
+  words: PaletteWords
+  /** The bar's fields this person may use now, in its order; their keys are the Work Commands' (lib/work/workKeys). */
+  fields: ListField[]
   /** The project's statuses, as the bar's Status list offers them. */
   statusOptions: StatusLike[]
   onStatus(value: string): void
@@ -125,26 +134,49 @@ export interface SelectionForPalette<M extends Member = Member> {
   milestones(): Promise<Option[]>
   /** "" takes them off their milestone. */
   onMilestone(id: string): void
+  /** Assigns them to the person themself (I), where they can be (one project's tasks, this person one of its people). */
+  take?(): void
+  /** The tasks they can be marked blocked by or blocking: the list's others of their project. Absent: no relation offered. */
+  relatable?(): Option[]
+  onBlockedBy?(id: string): void
+  onBlocking?(id: string): void
+  /** When a reminder can be set, asked as the page opens (lib/utils/later reminderChoices), each as an ISO time. */
+  remindTimes(): Option[]
+  /** Saves them to the person's own Later, with a reminder. */
+  onRemind(at: string): void
+  /** The tasks a copy is of (all those selected, or the task the keys are on), each as the palette's task reads it. */
+  copied: Pick<TaskForPalette, "taskUUID" | "taskName" | "link">[]
+  /** Copies the text and says so (the bar's clipboard, hooks/useCopyToClipboard). */
+  copy(text: string, message: string): void
+  /** Deletes them, with Undo; absent when this person may delete none. */
+  onDelete?(): void
 }
 
 /** The value the assignee page uses for "No one". */
 export const UNASSIGNED = "__unassigned__"
 
-/** Each field's action as both surfaces list it: the words it is found by, and its mark. */
-const FIELDS: Record<ListField, { label: string; keywords: readonly string[]; mark: NonNullable<PaletteEntry["mark"]> }> = {
-  status: { label: "Change status…", keywords: ["status", "state", "done", "complete", "progress"], mark: { glyph: "status" } },
-  priority: { label: "Set priority…", keywords: ["priority", "urgent", "high", "medium", "low"], mark: { glyph: "priority" } },
-  assignee: { label: "Assign to…", keywords: ["assign", "assignee", "owner", "unassign", "who", "ai", "agent"], mark: { glyph: "people" } },
-  tags: { label: "Add or remove tag…", keywords: ["tag", "tags", "label", "labels"], mark: { glyph: "tag" } },
-  due: { label: "Set due date…", keywords: ["due", "date", "deadline", "today", "tomorrow", "week"], mark: { glyph: "due" } },
-  cycle: { label: "Move to cycle…", keywords: ["cycle", "sprint", "iteration", "move"], mark: { glyph: "cycle" } },
-  milestone: { label: "Move to milestone…", keywords: ["milestone", "release", "target", "move"], mark: { glyph: "milestone" } },
+/**
+ * The Work Commands' words and first keys (lib/work/workWords workCommand and hintCaps), handed in by the surface
+ * that offers these entries, which carries the registry already: this chunk reaches nothing a route has
+ * (app/firstLoad.test.ts), so Turbopack never copies the registry into it.
+ */
+export interface PaletteWords {
+  command(id: WorkCommandId): WorkCommand
+  caps(c: WorkCommand): string[]
 }
 
-/** A field's action: its choices, asked for as its page opens, and what takes the one picked; keys as the palette draws them ("⇧ C"). */
-function fieldEntry(id: ListField, choices: () => PaletteChoice[] | Promise<PaletteChoice[]>, apply: (value: string) => void, key?: string): PaletteEntry {
-  const { label, keywords, mark } = FIELDS[id]
-  return { id, label, keywords: [...keywords], mark, choices, apply, ...(key ? { keys: [...key].join(" ") } : {}) }
+/** The entry makers for one offer, reading the words it was handed. */
+function entryMakers(words: PaletteWords) {
+  /** A Work Command's palette entry: its words, mark and keys, from its one definition (lib/work/workKeys, lib/work/workWords). */
+  const commandEntry = (id: WorkCommandId, does: Pick<PaletteEntry, "run" | "choices" | "apply">): PaletteEntry => {
+    const c = words.command(id)
+    const keys = words.caps(c).join(" ")
+    return { id, label: c.label, keywords: [...c.keywords], mark: { glyph: c.mark }, ...does, ...(keys ? { keys } : {}) }
+  }
+  /** A field's action: its choices, asked for as its page opens, and what takes the one picked. */
+  const fieldEntry = (id: ListField, choices: () => PaletteChoice[] | Promise<PaletteChoice[]>, apply: (value: string) => void): PaletteEntry =>
+    commandEntry(id, { choices, apply })
+  return { commandEntry, fieldEntry }
 }
 
 function choicesOf<O extends Option>(options: O[], current: string | undefined, mark: (o: O) => PaletteChoice["mark"]): PaletteChoice[] {
@@ -179,6 +211,7 @@ const statusMark = (o: StatusLike): PaletteChoice["mark"] => ({ status: o })
 const priorityMark = (o: Option): PaletteChoice["mark"] => ({ priority: o.value })
 
 export function taskPaletteEntries<M extends Member>(t: TaskForPalette<M>): PaletteEntry[] {
+  const { commandEntry, fieldEntry } = entryMakers(t.words)
   const people = [...t.members, ...(t.aiTeammates ?? [])]
   const changes: PaletteEntry[] = !t.canEdit
     ? []
@@ -189,65 +222,75 @@ export function taskPaletteEntries<M extends Member>(t: TaskForPalette<M>): Pale
         fieldEntry("tags", async () => tagChoices(await t.tags()), (value) => t.onTag(value)),
         fieldEntry("cycle", async () => rowChoices(await t.cycles(), "No cycle"), (value) => t.onCycle(value)),
         fieldEntry("milestone", async () => rowChoices(await t.milestones(), "No milestone"), (value) => t.onMilestone(value)),
+        ...(t.take ? [commandEntry("take", { run: t.take })] : []),
       ]
 
   const copies: PaletteEntry[] = [
     ...(t.taskKey
       ? [
-          {
-            id: "copy-key",
-            label: `Copy key ${t.taskKey}`,
-            keywords: ["copy", "key", "id"],
-            mark: { glyph: "key" } as const,
-            run: () => t.copy(t.taskKey!, `Copied ${t.taskKey}`),
-          },
+          { ...commandEntry("copy-key", { run: () => t.copy(t.taskKey!, `Copied ${t.taskKey}`) }), label: `Copy key ${t.taskKey}` },
         ]
       : []),
-    {
-      id: "copy-link",
-      label: "Copy link",
-      keywords: ["copy", "link", "url", "share"],
-      mark: { glyph: "link" },
-      run: () => t.copy(t.link, "Link copied"),
-    },
-    {
-      id: "copy-branch",
-      label: "Copy branch name",
-      keywords: ["copy", "branch", "git", "github"],
-      mark: { glyph: "branch" },
-      run: () => t.copy(taskBranchName(t.taskUUID, t.taskName), "Branch name copied"),
-    },
+    commandEntry("copy-link", { run: () => t.copy(t.link, "Link copied") }),
+    commandEntry("copy-branch", { run: () => t.copy(taskBranchName(t.taskUUID, t.taskName), "Branch name copied") }),
+    ...(t.onDelete ? [commandEntry("delete", { run: t.onDelete })] : []),
   ]
 
   return [...changes, ...copies]
 }
 
 /**
- * The selected tasks' actions: the bar's fields, in its order and with its
- * keys. Nothing is marked current, since the tasks may differ, except a tag
- * every one of them has (picking it takes it off them all, as the bar does).
+ * The selected tasks' actions (or, with none selected, the task the list's
+ * keys are on): the bar's fields, in its order, then the selection's other
+ * Work Commands, each with its keys. Nothing is marked current, since the
+ * tasks may differ, except a tag every one of them has (picking it takes it
+ * off them all, as the bar does).
  */
 export function selectionPaletteEntries<M extends Member>(s: SelectionForPalette<M>): PaletteEntry[] {
-  return s.fields.map(({ field, key }) => {
+  const { commandEntry, fieldEntry } = entryMakers(s.words)
+  const fields = s.fields.map((field) => {
     switch (field) {
       case "status":
-        return fieldEntry(field, () => choicesOf(s.statusOptions, undefined, statusMark), (value) => s.onStatus(value), key)
+        return fieldEntry(field, () => choicesOf(s.statusOptions, undefined, statusMark), (value) => s.onStatus(value))
       case "priority":
-        return fieldEntry(field, () => choicesOf(s.priorityOptions, undefined, priorityMark), (value) => s.onPriority(value), key)
+        return fieldEntry(field, () => choicesOf(s.priorityOptions, undefined, priorityMark), (value) => s.onPriority(value))
       case "assignee": {
         // Who is listed is what the page read as it opened.
         let listed: M[] = []
-        return fieldEntry(field, async () => peopleChoices((listed = await s.people()), s.nameOf), (value) => assign(listed, s.onAssignee, value), key)
+        return fieldEntry(field, async () => peopleChoices((listed = await s.people()), s.nameOf), (value) => assign(listed, s.onAssignee, value))
       }
       case "tags":
-        return fieldEntry(field, async () => tagChoices(await s.tags()), (value) => s.onTag(value), key)
+        return fieldEntry(field, async () => tagChoices(await s.tags()), (value) => s.onTag(value))
       case "due":
         // The date picker's quick days, then none, as it lists Clear after them.
-        return fieldEntry(field, () => [...s.dueDays, { value: "", label: "No due date" }].map((o) => ({ value: o.value, label: o.label })), (value) => s.onDue(value), key)
+        return fieldEntry(field, () => [...s.dueDays, { value: "", label: "No due date" }].map((o) => ({ value: o.value, label: o.label })), (value) => s.onDue(value))
       case "cycle":
-        return fieldEntry(field, () => rowChoices({ options: s.cycles }, "Backlog"), (value) => s.onCycle(value), key)
+        return fieldEntry(field, () => rowChoices({ options: s.cycles }, "Backlog"), (value) => s.onCycle(value))
       case "milestone":
-        return fieldEntry(field, async () => rowChoices({ options: await s.milestones() }, "No milestone"), (value) => s.onMilestone(value), key)
+        return fieldEntry(field, async () => rowChoices({ options: await s.milestones() }, "No milestone"), (value) => s.onMilestone(value))
     }
   })
+  const plain = (options: Option[]): PaletteChoice[] => options.map((o) => ({ value: o.value, label: o.label }))
+  const relatable = s.relatable
+  return [
+    ...fields,
+    ...(s.take ? [commandEntry("take", { run: s.take })] : []),
+    ...(relatable && s.onBlockedBy ? [commandEntry("blocked-by", { choices: () => plain(relatable()), apply: s.onBlockedBy })] : []),
+    ...(relatable && s.onBlocking ? [commandEntry("blocking", { choices: () => plain(relatable()), apply: s.onBlocking })] : []),
+    commandEntry("remind", { choices: () => plain(s.remindTimes()), apply: s.onRemind }),
+    commandEntry("copy-link", { run: () => selectionCopy(s, "copy-link") }),
+    commandEntry("copy-branch", { run: () => selectionCopy(s, "copy-branch") }),
+    ...(s.onDelete ? [commandEntry("delete", { run: s.onDelete })] : []),
+  ]
+}
+
+/**
+ * A copy of the selection: one line a task, their links or their branch names (lib/work/taskBranchName), said with
+ * how many when more than one. The palette's entries and the bar's keys (components/task/BulkTaskBar, which loads
+ * this chunk for it) run this one, so the branch name's rule stays in this chunk alone and the bar's never copies it.
+ */
+export function selectionCopy(s: Pick<SelectionForPalette, "copied" | "copy">, id: "copy-link" | "copy-branch"): void {
+  const n = s.copied.length
+  const said = id === "copy-link" ? "Link copied" : "Branch name copied"
+  s.copy(s.copied.map((t) => (id === "copy-link" ? t.link : taskBranchName(t.taskUUID, t.taskName))).join("\n"), n === 1 ? said : `${said} (${n})`)
 }

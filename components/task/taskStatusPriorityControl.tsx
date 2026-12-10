@@ -13,7 +13,10 @@ import { TaskPriorityCell } from "@/components/task/taskPriorityCell"
 import { PriorityMenuContent, StatusMenuContent, menuSurface } from "@/components/task/StatusMenu"
 
 type StatusPriorityControlsProps = {
+  /** May set its priority (canSetPlan). */
   isAdmin: boolean
+  /** May set its status (canSetStatus); as isAdmin when not said. */
+  canSetStatus?: boolean
   selectedStatus?: StatusOption
   selectedPriority?: prioritiesInterface
   /** The project's statuses, built-in and its own; the built-in ones if left out. */
@@ -31,6 +34,7 @@ type StatusPriorityControlsProps = {
  */
 export function TaskStatusPriorityControl({
   isAdmin,
+  canSetStatus = isAdmin,
   selectedStatus,
   selectedPriority,
   statusOptions = BUILT_IN_STATUSES,
@@ -51,7 +55,7 @@ export function TaskStatusPriorityControl({
         <div className="min-w-0">
           <Popover open={openStatus} onOpenChange={setOpenStatus}>
             <PopoverTrigger asChild>
-              <button type="button" data-touch-target="" className={cn(propertyValue, "w-fit")} disabled={!isAdmin} aria-label={`Status: ${selectedStatus?.label ?? "none"}. Change status`}>
+              <button type="button" data-touch-target="" className={cn(propertyValue, "w-fit")} disabled={!canSetStatus} aria-label={`Status: ${selectedStatus?.label ?? "none"}. Change status`}>
                 {selectedStatus ? (
                   <span key={selectedStatus.value} className={cn("inline-flex", changed.current && "[animation:work-glyph-in_220ms_var(--ease-spring)_both]")}>
                     <TaskStatusCell status={selectedStatus} />

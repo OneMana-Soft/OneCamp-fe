@@ -1,7 +1,7 @@
 import { appMutate } from "@/lib/swrMutate"
-import { inboxFeedKey, INBOX_PAGE_SIZE } from "@/lib/activity/feedPages"
+import { inboxFeedKey, INBOX_PAGE_SIZE } from "@/lib/activity/inboxFeedKey"
 import { GetEndpointUrl } from "@/services/endPoints"
-import { recountInbox } from "@/services/unreadCache"
+import { recountInbox } from "@/lib/activity/inboxRecount"
 
 /**
  * Something the Inbox counts arrived live (an activity item, or an urgent

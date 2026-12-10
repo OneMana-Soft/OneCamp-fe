@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContextOptions, type Locator, type Page } from "@playwright/test"
 
+import { holdChunk } from "../holdChunk"
 import { SAM } from "../stubbedApp"
 import { TableServer } from "./tableServer"
 
@@ -84,10 +85,42 @@ for (const device of devices) {
     await expect(cost).toHaveValue("1200")
     await expect(cell).not.toHaveAttribute("aria-busy", "true")
     await expect(page.getByText("The save failed", { exact: true })).toBeVisible()
+    // Said once (HOUSE-1): the cell went back, so one toast says it, and nothing says it again a moment later.
+    await page.waitForTimeout(800)
+    await expect(page.getByRole("region", { name: /^Notifications/ }).getByRole("listitem").filter({ hasText: "The save failed" })).toHaveCount(1)
     expect(server.valuesOf(0).cost).toBe(1200)
     await close()
   })
 }
+
+// V-1716 (2 Dec): the grid draws its cells at rest before the live cells' code is in, and under a finger a cell's text
+// box takes no tap until it has the focus, so a tap meets the cell's box: one made before that code landed was lost,
+// the cell left at rest, its text box read-only (the first case above, at 390, when the code came late). Held as a
+// slow line holds it: the code is asked for as the grid first draws, so the context holds it before the page opens.
+// Its mark is the live cells' own (gridMoves' "forwardDelete"), never a build's name for the chunk.
+test("at 390, by touch, a cell tapped before the live cells land opens once they do, to type in", async ({ browser }, testInfo) => {
+  const server = new TableServer(fields, [
+    { item: "Booth", cost: 1200 },
+    { item: "Banner", cost: 300 },
+  ])
+  const touch = devices.find((d) => d.touch)!
+  let code: Awaited<ReturnType<typeof holdChunk>> | undefined
+  const { page, close } = await server.open(browser, testInfo, SAM, touch.options, undefined, async (context) => {
+    code = await holdChunk(context, "forwardDelete")
+  })
+  const cost = page.getByRole("textbox", { name: "Cost" }).first()
+  await expect(cost).toHaveValue("1200", { timeout: 30_000 })
+  await expect.poll(() => code!.asked(), { message: "the live cells' code, asked for and held" }).toBe(true)
+  await page.locator('[data-cell-box]:has(> [data-cell="0:1"])').tap()
+  code!.release()
+  await expect(cost).toBeFocused()
+  await expect(cost).toBeEditable()
+  await cost.fill("1207")
+  await page.locator('[data-cell-box]:has(> [data-cell="1:0"])').tap()
+  await expect.poll(() => server.valuesOf(0).cost).toBe(1207)
+  await code!.done()
+  await close()
+})
 
 // REGRESSION-HUNT-2 (26 Oct): past four fields a phone draws the view as a list (listByDefault), and an edit is
 // made in the row's record: the row, and its record opened again, showed the old value until the save answered.
@@ -184,6 +217,9 @@ for (const device of devices) {
     const cell = page.locator('tr[data-row] td[data-field="cost"]').first()
     await expect(cell).toHaveAttribute("data-unsaved", "true")
     await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible()
+    // Said once (HOUSE-1): the Retry offer claims the refusal (useCellCommit's keep), so the shared write toast stays out.
+    await page.waitForTimeout(800)
+    await expect(page.getByRole("region", { name: /^Notifications/ }).getByRole("listitem").filter({ hasText: "couldn't be read or changed" })).toHaveCount(1)
     // A timed offer keeps its × hidden at rest, with or without hover (only one that stays shows it: V-617 F3).
     expect(await page.locator(".toast-root:not([data-stays]) .toast-close").first().evaluate((el) => getComputedStyle(el).opacity)).toBe("0")
     await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0, { timeout: 15_000 })

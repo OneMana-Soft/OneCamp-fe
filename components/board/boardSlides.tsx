@@ -65,7 +65,8 @@ import { SegmentedControl } from "@/components/ui/segmentedControl"
 import { useEscapeClosesPanel } from "@/hooks/useEscapeClosesPanel"
 import { useSceneElements } from "@/hooks/useSceneElements"
 import { BAR_SURFACE } from "@/components/board/facilitationDock"
-import { BOARD_SCREEN, holdOnBoard, type FrameHold } from "@/components/board/presentFrame"
+import { holdOnBoard, type FrameHold } from "@/components/board/presentFrame"
+import { BOARD_SCREEN } from "@/lib/board/canvasRoom"
 import { SlideBar, selectionOn, slideWords, useSlideSteps } from "@/components/board/slideBar"
 import { SlidesDock } from "@/components/board/slidesDock"
 import { SlideNotes, SlideNotesDrawer } from "@/components/board/slideNotes"
@@ -76,10 +77,11 @@ import { slidePollOf } from "@/lib/board/boardPolls"
 import { lazyPiece } from "@/lib/lazy/lazyPiece"
 import { useSlidePolls, type SlidePollsSource } from "@/components/board/useSlidePolls"
 import { slideInPlaceOf, slidePlace, type Slide } from "@/lib/calls/slides"
-import { BarChart3, Hand, LayoutGrid, ListOrdered, Presentation, X } from "@/lib/icons"
+import { BarChart3, Hand, LayoutGrid, ListOrdered, Presentation, X, type LucideIcon } from "@/lib/icons"
 import { onEscape } from "@/lib/keys/onEscape"
 import { isTouchScreen } from "@/lib/ui/touchScreen"
 import { cn } from "@/lib/utils/helpers/cn"
+import { rememberCamera, returnToCamera, type Camera } from "@/lib/board/cameraJump"
 
 // A follower's camera on the slide (usePresenterFollow) takes presentFrame through this chunk, which it loads for the
 // slide bar anyway: one fetch, and presentFrame is never loaded lazily on its own (lib/lazy/lazyStaticGuard).
@@ -92,7 +94,13 @@ const SlidePoll = lazyPiece(() => import("@/components/board/slidePoll"))
 type SlidesApi = Pick<ExcalidrawImperativeAPI, "getSceneElements" | "onChange" | "getAppState" | "scrollToContent" | "updateScene">
 
 /** Where the camera was before the slides: ending them from a slide returns there. */
-type Camera = { scrollX: number; scrollY: number; zoom: number }
+
+/**
+ * The deck's export (claude-boards-09 2): opens the board's export as the deck, its PDF of the frames in this order.
+ * Its icon comes with it from the board page, whose first load already holds it: this piece is also a guest's, loaded
+ * under many parents, and an icon of its own would be one more module some of them lack, so one more copy of the piece.
+ */
+export type DeckExport = { open: () => void; icon: LucideIcon }
 
 /** The board's screen, where the arrow keys move the slides from (slideBar's stage). */
 const SCREEN: React.RefObject<HTMLElement | null> = {
@@ -150,19 +158,17 @@ function useSlideCamera(api: SlidesApi, slide: string, on: boolean) {
     // On the canvas (Go to canvas, or the slides ended): the camera is the presenter's to move.
     if (!slide) return void hold.current?.drop()
     if (slide === FIRST_SLIDE) return
-    if (!before.current) {
-      const s = api.getAppState()
-      before.current = { scrollX: s.scrollX, scrollY: s.scrollY, zoom: s.zoom.value }
-    }
+    // The presentation's start is its one jump (lib/board/cameraJump): Back knows where the board was.
+    if (!before.current) before.current = rememberCamera(api)
     hold.current?.show(slide, true)
   }, [api, slide, on])
-  /** Lets the camera go: back where it was before the slides when `restore`, else where it is. */
+  /** Lets the camera go: back where it was before the slides when `restore` (that step of Back's used up), else where it is. */
   return React.useCallback(
     (restore: boolean) => {
       hold.current?.drop()
       const b = before.current
       before.current = null
-      if (b && restore) api.updateScene({ appState: { scrollX: b.scrollX, scrollY: b.scrollY, zoom: { value: b.zoom } } as never })
+      if (b && restore) returnToCamera(api, b)
     },
     [api],
   )
@@ -294,6 +300,7 @@ export default function BoardSlides({
   onSlide,
   outline,
   onOutline,
+  exportDeck,
   board,
   frameNotes: WithFrameNotes,
   notesOpen = false,
@@ -309,6 +316,8 @@ export default function BoardSlides({
   onSlide?: (to: string) => void
   outline: boolean
   onOutline: (open: boolean) => void
+  /** The deck's export, offered on the outline; none for a share link's guest. */
+  exportDeck?: DeckExport
   /** The board, whose presenter notes the presenter sees. */
   board?: string
   /** Presenter notes' read and write, from the board page's first load (components/board/frameNotesReads); none for a guest. */
@@ -499,7 +508,15 @@ export default function BoardSlides({
         <NoFrames editable={presenting} />
       ) : (
         <>
-          <div className="flex justify-end px-1 pb-1.5">
+          <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
+            {exportDeck ? (
+              <button type="button" data-touch-target="" onClick={exportDeck.open} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-meta font-medium text-ink-2 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-brand">
+                <exportDeck.icon className="size-3.5" aria-hidden="true" />
+                Export deck (PDF)
+              </button>
+            ) : (
+              <span />
+            )}
             <SegmentedControl aria-label="Show the slides as" value={view} onValueChange={setView} options={VIEWS} />
           </div>
           {view === "grid" ? (

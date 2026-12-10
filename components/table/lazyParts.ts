@@ -8,31 +8,36 @@
  * tab switched back and forth never shows its fallback again.
  *
  * The table route carried every view, the record, the trash, the share
- * dialog and the column menu's settings in its first load: about 1.63 MB of
- * source after tables A1, A2, T1 and T2 (T3's trim, 18 Oct 2026). app/
- * firstLoad.test.ts holds the route to its ceiling, and fails if one of these
- * comes back into it.
+ * dialog and the column menu's settings in its first load (1.63 MB of source,
+ * T3's trim, 18 Oct 2026). app/firstLoad.test.ts holds the route to its line.
  */
 
+import { withSvgChart } from "@/components/charts/svgChartCode"
 import { lazyView } from "@/lib/lazy/lazyView"
 
 export const BoardPart = lazyView(() => import("@/components/table/DataTableBoard"))
 export const CalendarPart = lazyView(() => import("@/components/table/DataTableCalendar"))
-export const ChartPart = lazyView(() => import("@/components/table/DataTableChart"))
+export const ChartPart = lazyView(() => withSvgChart(import("@/components/table/DataTableChart")))
 /** B4's gallery: the view's rows as cards, a cover and the fields shown. */
 export const GalleryPart = lazyView(() => import("@/components/table/layouts/TableGallery"))
 /** B4's timeline and Gantt: the view's rows as bars across their days, and what each waits on. */
 export const TimelinePart = lazyView(() => import("@/components/table/layouts/TableTimeline"))
 export const RecordPart = lazyView(() => import("@/components/table/RecordPanel"))
 export const TrashPart = lazyView(() => import("@/components/table/trash/TableTrash"))
+export const CommentsPart = lazyView(() => import("@/components/table/comments/TableComments"))
 export const PublishPart = lazyView(() => import("@/components/marketplace/PublishTemplateDialog"))
 export const SharePart = lazyView(() => import("@/components/table/ShareTableDialog"))
 /** The table's own forms (B5): each answer a row of the table; for its managers. */
 export const FormsPart = lazyView(() => import("@/components/project/ProjectFormsDialog"))
+export const AutomationsPart = lazyView(() => import("@/components/project/projectRuleDialogs"))
 // A view's rules applied to the rows the page holds: the server's windows come ruled.
 export const RulesPart = lazyView(() => import("@/lib/tables/applyRules"))
+// What a table's edit rules lock: only a table with rules asks.
+export const LocksPart = lazyView(() => import("@/lib/tables/editLocks"))
 /** Who else is on the table, and where (tables A7): drawn once the table is open. */
 export const PresencePart = lazyView(() => import("@/components/table/presence/TablePresence"))
+/** What agents and automations changed since you looked (claude-sheets-02): its marks and its list, drawn once the table is open, from the trash part's chunk (TableTrash says why). */
+export const ChangesPart = lazyView(() => import("@/components/table/trash/TableTrash"))
 /**
  * Tables T5c paid for the windows with these. The phone's list (a table with
  * more than four fields, on a phone), warmed as soon as the page knows it's
@@ -47,6 +52,12 @@ export const ViewsPart = lazyView(() => import("@/components/table/views/TableVi
 /** G2b: find and replace over the view (warmed when the page is idle), and the clean-ups' dialogs. */
 export const FindPart = lazyView(() => import("@/components/table/find/FindBar"))
 export const CleanupPart = lazyView(() => import("@/components/table/cleanup/CleanupDialog"))
+/**
+ * Record templates (airtable-17): the grid's New row from a template (and its managers' Manage) and the record's Save as
+ * a template, handed to both by the page. Here, not in the grid, whose embeds in docs and tasks would carry the loader
+ * too (and the chunk's dialog and icons, which their first loads don't hold).
+ */
+export const RowTemplatesPart = lazyView(() => import("@/components/table/rowTemplates/RowTemplates"))
 
 /** Every part's chunk, loaded: what a test of the page waits for first (not FindPart's or CleanupPart's: see tablePage.test). */
 export const loadTablePageParts = () =>
@@ -59,6 +70,7 @@ export const loadTablePageParts = () =>
     TimelinePart.warm(),
     RecordPart.warm(),
     TrashPart.warm(),
+    CommentsPart.warm(),
     PublishPart.warm(),
     SharePart.warm(),
     ListPart.warm(),

@@ -48,6 +48,7 @@ import { ChartGantt } from "@/lib/icons"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { countAddress } from "@/lib/tasks/listAddress"
 import { useState, useEffect, useCallback, useRef, startTransition } from "react"
+import { useLayoutKey } from "@/hooks/useLayoutKey"
 import { KeptTab, useSeenTabs, useTabInAddress } from "@/components/task/keptTabs"
 import { NotificationLevelMenu } from "@/components/Notification/notificationLevels";
 import { useProjectNotification } from "@/hooks/useNotificationLevel";
@@ -99,6 +100,8 @@ export const ProjectTaskDesktop = ({ projectId }: { projectId: string }) => {
     }, [])
 
     useEffect(() => tabInAddress("tab", selectedTab), [selectedTab, tabInAddress])
+    // Ctrl/⌘ + B: the list and the board swap (hooks/useLayoutKey), while one of them is shown.
+    const layoutRoot = useLayoutKey(selectedTab, handleTabChange, selectedTab === "list" || selectedTab === "kanban")
     // ?tab=triage on a project with triage off opens its list, once its info has said so.
     const infoRead = !!projectInfo.data
     useEffect(() => {
@@ -122,7 +125,7 @@ export const ProjectTaskDesktop = ({ projectId }: { projectId: string }) => {
         return () => window.clearTimeout(t)
     }, [])
 
-    // 1 to 5 switch tabs (work.md W17), while nothing else has the keys.
+    // 1 to 9 switch tabs (work.md W17), while nothing else has the keys.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
@@ -144,7 +147,7 @@ export const ProjectTaskDesktop = ({ projectId }: { projectId: string }) => {
         // A container, so the header gives way when a side panel narrows the
         // page: the member stack and the "Projects" crumb go before the
         // project's name is cut or the stack draws over the crumb.
-        <div className="@container flex h-full flex-col overflow-hidden">
+        <div ref={layoutRoot} className="@container flex h-full flex-col overflow-hidden">
             {/* The project's light (work.md W16): a radial of its hue, only in
                 the top band of its own page, from where its tile sits. */}
             <div className={cn(HUE_CLASS[projectHue], "relative isolate")}>
@@ -193,6 +196,7 @@ export const ProjectTaskDesktop = ({ projectId }: { projectId: string }) => {
                                 handleTabChange("list")
                                 router.push(`${pathname}?${countAddress(new URLSearchParams(searchParams.toString()), kind)}`, { scroll: false })
                             }}
+                            triage={{ count: triage.count, onOpen: () => handleTabChange("triage") }}
                         />
                         {/* Its plan (linear-15), in a row that holds its height. */}
                         {projectId && <ProjectPlanStrip projectId={projectId} />}

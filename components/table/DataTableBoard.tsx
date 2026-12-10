@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { TableField, TableRow, optionsOf, parseRowValues, createRow, patchRow, isHiddenRef, isComputed, computedOf } from "@/services/tableService"
 import { formulaText, cardTitle } from "@/lib/tables/formula"
-import { hiddenText, listText, numberFormatOf } from "@/lib/tables/cellFormat"
+import { hiddenText, listText, numberFormatOf, numberString, type NumberFormat } from "@/lib/tables/cellFormat"
 import { formatLocale } from "@/lib/tables/numberFormat"
 import { moveKeyOf } from "@/lib/board/keyMove"
 import { BOARD_AUTO_SCROLL, boardAnnouncements } from "@/lib/board/drag"
@@ -62,8 +62,9 @@ const TOUCH = { activationConstraint: { delay: 180, tolerance: 8 } }
 // formatCardValue renders a row value for a compact board card: arrays (multi
 // select / relation) become a short, comma-joined label list (what the reader
 // can't open as one phrase); objects fall back to their label; scalars are
-// stringified. Empty values return "".
-export function formatCardValue(v: unknown, type?: string): string {
+// stringified. Empty values return "". A number reads in its field's format
+// (fmt: its currency sign, decimals, a percent), as the grid shows it.
+export function formatCardValue(v: unknown, type?: string, fmt?: NumberFormat): string {
   if (v === undefined || v === null || v === "") return ""
   // As the grid shows them: "7 Oct", not "2026-10-07"; "1,580", not "1580".
   if (type === "date" && typeof v === "string") {
@@ -71,8 +72,9 @@ export function formatCardValue(v: unknown, type?: string): string {
     const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(v)
     if (!Number.isNaN(d.getTime())) return shortDate(d)
   }
-  if (type === "number" && (typeof v === "number" || (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))))) {
-    return Number(v).toLocaleString(undefined, { maximumFractionDigits: 6 })
+  if (type === "number") {
+    const n = numberString(v, fmt)
+    if (n) return n
   }
   if (Array.isArray(v)) return listText(v)
   if (isHiddenRef(v)) return hiddenText(1)
@@ -91,7 +93,7 @@ export function rowDetails(fields: TableField[], values: Record<string, unknown>
     .filter((f) => !skip.includes(f.id))
     .map((f) => ({
       f,
-      text: isComputed(f) ? formulaText(values[f.id], computedOf(f).result, numberFormatOf(f)) : (kindText(f, values[f.id]) ?? formatCardValue(values[f.id], f.type)),
+      text: isComputed(f) ? formulaText(values[f.id], computedOf(f).result, numberFormatOf(f)) : (kindText(f, values[f.id]) ?? formatCardValue(values[f.id], f.type, numberFormatOf(f))),
     }))
     .filter((d) => d.text)
     .slice(0, max)

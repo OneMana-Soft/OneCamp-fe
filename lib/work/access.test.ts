@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { NO_ACCESS, accessHeldBack, accessOf, canCommentTask, canEditTask } from "@/lib/work/access"
+import { NO_ACCESS, accessHeldBack, accessOf, canCommentTask, canEditTask, canSetAssignee, canSetContent, canSetDates, canSetFields, canSetPlan, canSetStatus } from "@/lib/work/access"
 import { canDeleteTask } from "@/lib/work/canDelete"
 import type { WorkAccess } from "@/lib/work/types"
 
@@ -73,6 +73,30 @@ describe("whether someone may change or delete a task", () => {
   it("is no for no task", () => {
     expect(canEditTask(undefined, me)).toBe(false)
     expect(canDeleteTask(null, me)).toBe(false)
+  })
+})
+
+// One part of a task (task_access set_*): a role of parts (QA: comment and status) changes those it names and
+// nothing else; a project's field rule keeps one from someone who changes the rest; an older server's edit says all.
+describe("whether someone may change one part of a task", () => {
+  const parts = [canSetStatus, canSetDates, canSetAssignee, canSetFields, canSetPlan, canSetContent]
+  const base = { edit: false, delete: false, comment: true, log_time: false }
+
+  it("is the task's own answer for each part, whatever it says of changing all of it", () => {
+    const qa = { task_access: { ...base, set_status: true, set_dates: false, set_assignee: false, set_fields: false, set_plan: false, set_content: false } }
+    expect(parts.map((can) => can(qa))).toEqual([true, false, false, false, false, false])
+    expect(canEditTask(qa)).toBe(false)
+    const kept = { task_access: { ...base, edit: true, set_status: true, set_dates: true, set_assignee: true, set_fields: true, set_plan: false, set_content: true } }
+    expect(parts.map((can) => can(kept))).toEqual([true, true, true, true, false, true])
+  })
+
+  it("is changing the task where the server says no part", () => {
+    expect(parts.map((can) => can({ task_access: { ...base, edit: true } }))).toEqual(parts.map(() => true))
+    expect(parts.map((can) => can({ task_access: base }))).toEqual(parts.map(() => false))
+    const listed = { task_project: { project_is_admin: 0 } }
+    expect(canSetStatus(listed, "u-me", { project_access: member })).toBe(true)
+    expect(canSetStatus(listed, "u-me", { project_access: { ...member, edit_tasks: "none" } })).toBe(false)
+    expect(canSetStatus(undefined)).toBe(false)
   })
 })
 

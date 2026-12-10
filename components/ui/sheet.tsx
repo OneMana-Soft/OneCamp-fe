@@ -7,7 +7,7 @@ import { X } from "@/lib/icons";
 
 import { cn } from "@/lib/utils/helpers/cn"
 import { ix } from "@/lib/ui/interactive"
-import { useReturnFocus } from "@/components/ui/returnFocus"
+import { openFocus, useOpenFocusRef, useReturnFocus } from "@/components/ui/returnFocus"
 
 const Sheet = SheetPrimitive.Root
 
@@ -77,15 +77,18 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side = "right", wide = false, className, children, onFocusCapture, onCloseAutoFocus, ...props }, ref) => {
+>(({ side = "right", wide = false, className, children, onOpenAutoFocus, onFocusCapture, onCloseAutoFocus, ...props }, ref) => {
   const back = useReturnFocus({ onFocusCapture, onCloseAutoFocus })
+  const open = useOpenFocusRef(ref)
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content
-        ref={ref}
+        ref={open}
         data-side={side ?? "right"}
         className={cn(sheetVariants({ side, wide }), className)}
+        // Every overlay's open focus: on a touch screen the sheet itself.
+        onOpenAutoFocus={openFocus(onOpenAutoFocus)}
         {...back}
         {...props}
       >

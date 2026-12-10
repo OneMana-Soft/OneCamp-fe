@@ -9,7 +9,7 @@
 import * as React from "react"
 import { AudioLines, Check, CircleSlash, ImagePlus, Loader2, Sparkles, Trash2, WandSparkles } from "@/lib/icons"
 import type { Background, BackdropId, CallEffects, NoiseLevel, TouchUp } from "@/lib/calls/processors/effects"
-import { BACKDROPS, NOISE_LEVELS, TOUCH_UPS, backgroundName } from "@/lib/calls/processors/effectsCopy"
+import { BACKDROPS, NOISE_LEVELS, STUDIO_ACTING, STUDIO_SOUND, TOUCH_UPS, backgroundName } from "@/lib/calls/processors/effectsCopy"
 import { Switch } from "@/components/ui/switch"
 import type { PickerControls } from "./pickerControls"
 import { cn } from "@/lib/utils/helpers/cn"
@@ -35,6 +35,9 @@ export interface EffectsPickerProps {
   onNoise: (n: NoiseLevel) => void
   onTouchUp: (t: TouchUp) => void
   onLowLight: (on: boolean) => void
+  /** Studio sound (studio.ts), and whether it is rebuilding this microphone's highs now. */
+  onStudio: (on: boolean) => void
+  studioActing?: boolean
   busy?: "camera" | "noise" | null
   /** Why backgrounds can't run in this browser, or null. */
   unavailable?: string | null
@@ -200,6 +203,31 @@ export function EffectsPicker(p: EffectsPickerProps) {
             </RadioGroupPrimitive.Item>
           ))}
         </RadioGroupPrimitive.Root>
+        {/* Studio sound comes after the noise is gone, so never with Off (for music). */}
+        <label className="mt-1 flex min-h-11 items-center justify-between gap-3 px-2">
+          <span className="flex min-w-0 flex-col">
+            <span className="text-ui-sm text-[#EEEEF0]">{STUDIO_SOUND.name}</span>
+            <span id={`${noiseId}-studio`} className="text-meta text-ink-3">
+              {STUDIO_SOUND.detail}
+            </span>
+            {p.studioActing && p.effects.studio ? (
+              <span className="mt-0.5 flex items-center gap-1.5 text-meta text-[#8FD8B0]" data-studio-acting="">
+                {/* StatusDot's 6px dot as a circle: importing ui/statusWord would copy it into this lazy chunk. */}
+                <svg aria-hidden="true" viewBox="0 0 6 6" className="size-1.5 shrink-0 fill-current">
+                  <circle cx="3" cy="3" r="3" />
+                </svg>
+                {STUDIO_ACTING}
+              </span>
+            ) : null}
+          </span>
+          <Switch
+            aria-label={STUDIO_SOUND.name}
+            aria-describedby={`${noiseId}-studio`}
+            checked={p.effects.studio}
+            onCheckedChange={p.onStudio}
+            disabled={p.effects.noise === "off"}
+          />
+        </label>
       </section>
 
       {p.note ? (

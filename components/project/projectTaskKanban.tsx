@@ -17,7 +17,7 @@ import { GetEndpointUrl } from "@/services/endPoints"
 import { boardQuery, insightsHref } from "@/lib/board/boardQuery"
 import type { TaskInfoInterface } from "@/types/task"
 import { accessOf, canEditTask } from "@/lib/work/access"
-import { mayMoveInto } from "@/lib/board/moveInto"
+import { keepsPlace, mayDrop, mayLift, mayMoveInto } from "@/lib/board/moveInto"
 import { useMyId, useWorkspaceAdmin } from "@/hooks/useMyId"
 import { useMoveTask } from "@/hooks/useMoveTask"
 import { isShown, useBoardColumns } from "@/hooks/useBoardColumns"
@@ -38,6 +38,8 @@ import { useProjectStatusOrder } from "@/hooks/useProjectStatusOrder"
 import { useLiveEntity } from "@/lib/liveEntity"
 import { useMqttTopic } from "@/hooks/useMqttTopic"
 import { CardFieldsContext } from "@/components/task/cardFields"
+import { DemandContext, type DemandView } from "@/components/customers/demandSlot"
+import { DemandRead } from "@/components/customers/demandRead"
 import { useProjectFields, usePeople } from "@/hooks/useProjectFields"
 import { KeyboardList } from "@/components/task/KeyboardList"
 import { usePost } from "@/hooks/usePost"
@@ -52,7 +54,7 @@ import { useProjectTypes } from "@/hooks/useProjectTypes"
 import { setTaskType, typeMade } from "@/lib/work/keysApi"
 import { useToast } from "@/hooks/use-toast"
 import { apiErrorMessage } from "@/lib/utils/apiError"
-import { assigneeLanes, laneToPriority, priorityLanes, type BoardLanes } from "@/lib/board/lanes"
+import { assigneeLanes, laneToPriority, priorityLanes, type BoardLanes, type Cell } from "@/lib/board/lanes"
 import { TaskAssigneeCell } from "@/components/task/taskAssigneeCell"
 import { priorities } from "@/types/table"
 import { cn } from "@/lib/utils/helpers/cn"
@@ -232,6 +234,9 @@ export const ProjectTaskKanban = ({ projectId = "", className }: { projectId?: s
         })
     }, [grouping, laneBy, columns, members, hideEmpty])
     const boardTasks = useMemo(() => Object.values(columns).flat(), [columns])
+    // How many customers asked for each card's task, a page of the board's cards at a time, for a member (linear-25).
+    const demandTasks = useMemo(() => boardTasks.map((t) => t.task_uuid), [boardTasks])
+    const [demand, setDemand] = useState<DemandView | null>(null)
     // The project's column order, which its admins drag (columnDrag): only on
     // a board of status columns, as a board of people has no order to keep.
     // statusOpts are already in the project's order. A move shows at once; if
@@ -250,6 +255,10 @@ export const ProjectTaskKanban = ({ projectId = "", className }: { projectId?: s
         }
     }, [access.manage, grouping, statusOpts, setOrder])
     const canEdit = useCallback((t: TaskInfoInterface) => canEditTask(t, me, p), [me, p])
+    // The board of statuses moves a card by what the drop changes (lib/board/moveInto mayDrop).
+    const lifts = useCallback((t: TaskInfoInterface) => mayLift(t, me, p), [me, p])
+    const drops = useCallback((t: TaskInfoInterface, from: Cell, to: Cell) => mayDrop(t, from, to, laneBy, me, p), [laneBy, me, p])
+    const stays = useCallback((t: TaskInfoInterface) => keepsPlace(t, me, p), [me, p])
     // Each column's total, and which page a column's Show more asks for:
     // done and cancelled the closed page, every other status the open one.
     const totals = useMemo(
@@ -330,6 +339,8 @@ export const ProjectTaskKanban = ({ projectId = "", className }: { projectId?: s
             ) : (
             <KeyboardList tasks={boardTasks} canEdit={canEdit} listProjectId={projectId} statusOptions={statusOpts} placement="overlay" className="flex-1 overflow-hidden">
                 <CardFieldsContext.Provider value={cardFields}>
+                <DemandContext.Provider value={demand}>
+                    <DemandRead tasks={demandTasks} onView={setDemand} />
                     <div className="h-full">
                         {byPerson ? (
                             <TaskBoard
@@ -366,7 +377,9 @@ export const ProjectTaskKanban = ({ projectId = "", className }: { projectId?: s
                             <TaskBoard
                                 columns={columns}
                                 visible={visible}
-                                canDrag={canEdit}
+                                canDrag={lifts}
+                                canDrop={drops}
+                                keepsPlace={stays}
                                 onMove={(task, drop, lane) => {
                                     void moveTask(task.task_uuid, projectId, drop, statusPatch(drop.column, statusOpts))
                                     // Into another row as well: it changes hands, or priority.
@@ -386,6 +399,7 @@ export const ProjectTaskKanban = ({ projectId = "", className }: { projectId?: s
                             />
                         )}
                     </div>
+                </DemandContext.Provider>
                 </CardFieldsContext.Provider>
             </KeyboardList>
             )}

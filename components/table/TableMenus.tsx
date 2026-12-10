@@ -15,6 +15,8 @@ import { useRouter } from "next/navigation"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { AlignLeft, Download, Eraser, Eye, EyeOff, FileSpreadsheet, Globe, LayoutTemplate, List, Lock, Printer, Replace, RotateCcw, Scissors, Trash2, Upload } from "@/lib/icons"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+// Its own copy of the Bookmark icon: lib/icons' original, imported here, moved the app layout's chunk groups (MAIN 02:5x 3 Dec).
+import { Bookmark } from "@/components/table/tableMenuIcons"
 import { cn } from "@/lib/utils/helpers/cn"
 import { fieldKind } from "@/lib/fieldTypes/registry"
 import { TOUCH_ROW } from "@/components/table/TableViewFrame"
@@ -96,6 +98,7 @@ export function TableMoreMenu({
   onShare,
   onExport,
   onTrash,
+  onVersions,
   onFind,
   onClean,
 }: MenuProps & {
@@ -106,6 +109,8 @@ export function TableMoreMenu({
   /** The view as a file: a CSV, an Excel workbook, or the print dialog's PDF. */
   onExport: (format: "csv" | "xlsx" | "pdf") => void
   onTrash: () => void
+  /** The table's named versions: the trash dialog, opened on its Versions part. */
+  onVersions: () => void
   /** Find and replace over the view: none where the view has no find (a board, a chart). */
   onFind?: () => void
   /** A clean-up over the view's rows: none where the view has none. */
@@ -115,7 +120,17 @@ export function TableMoreMenu({
   const confirm = useConfirm()
   const { name } = bundle.table
   const shared = bundle.table.visibility === "workspace"
-  const share = () => (shared ? void onShare("private") : void onShare("workspace"))
+  // Making it private takes it from everyone else at once, so that asks first
+  // (UX review A20); showing it to the workspace is one tap, as before.
+  const makePrivate = () =>
+    confirm({
+      title: `Make “${name}” private?`,
+      description: "Only its owner and admins can open it. Everyone else in the workspace loses it now, the people chosen to edit it too.",
+      confirmText: "Make private",
+      destructive: true,
+      onConfirm: () => onShare("private"),
+    })
+  const share = () => (shared ? makePrivate() : void onShare("workspace"))
   const offerUndo = useUndoToast(React.useCallback(() => {}, []))
   const [publishing, setPublishing] = React.useState(false)
   const [publishSeen, setPublishSeen] = React.useState(false)
@@ -230,6 +245,9 @@ export function TableMoreMenu({
           {onFind || onClean ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem onSelect={onTrash}>
             <RotateCcw /> Trash
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onVersions}>
+            <Bookmark /> Version history
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={remove} className="text-danger-ink focus:text-danger-ink">

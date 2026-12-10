@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { cellKeyDown, gridKeyDown, gridKeyUp, playHeld, pressHeld, typeHeld, type GridKey, type GridKeyHost } from "@/components/table/gridMoves"
+import { cellClick, cellKeyDown, gridKeyDown, gridKeyUp, playHeld, pressHeld, typeHeld, type GridKey, type GridKeyHost } from "@/components/table/gridMoves"
+import { waitsForLiveCells } from "@/lib/tables/gridKeyKinds"
 
 // A selected cell's Space (cellKeyDown) and its keyup (gridKeyUp). Firefox
 // clicks a button on Space's keyup whatever its keydown said, so a Space the
@@ -28,6 +29,7 @@ const host = (): GridKeyHost => ({
   bringToLife: () => true,
   openRecord: () => true,
   setDay: () => false,
+  disabled: () => false,
 })
 
 const spaceDown = (target: HTMLElement): GridKey => ({ key: " ", code: "Space", target, composing: false, preventDefault: vi.fn(), stopPropagation: vi.fn() })
@@ -86,9 +88,10 @@ const gridHost = () => ({
   ...host(),
   openRecord: vi.fn(() => true),
   focusCell: vi.fn((row: number, col: number) => {
-    const el = document.querySelector<HTMLInputElement>(`[data-cell="${row}:${col}"]`)
+    const el = document.querySelector<HTMLElement>(`[data-cell="${row}:${col}"]`)
     el?.focus()
-    if (el && el.selectionStart !== null) el.select()
+    // A link cell's [data-cell] is a div, a select's a button: only a text box has text to select.
+    if (el instanceof HTMLInputElement && el.selectionStart !== null) el.select()
   }),
   bringToLife: vi.fn((td: Element | null) => {
     const box = td?.querySelector("[data-rest]")
@@ -157,14 +160,14 @@ describe("a selected cell's Enter, F2, Space and arrows (V-295)", () => {
   })
 
   it("goes on from a cell selected but shut on Tab, as a sheet's does, never into its own box; Shift+Tab goes back (CR-215 row 2513)", () => {
-    const cells = [1, 2, 3].map((c) => `<td data-field="f${c}" data-kind="text"><div data-cell-box="" tabindex="-1"><input data-cell="1:${c}" value="v${c}"></div></td>`)
+    const cells = [0, 1, 2].map((c) => `<td data-field="f${c}" data-kind="text"><div data-cell-box="" tabindex="-1"><input data-cell="1:${c}" value="v${c}"></div></td>`)
     document.body.innerHTML = `<table><tbody><tr data-row="r1">${cells.join("")}</tr></tbody></table>`
     const box = (c: number) => document.querySelector<HTMLInputElement>(`[data-cell="1:${c}"]`)!
     const shut = (c: number) => box(c).closest<HTMLElement>("[data-cell-box]")!
     const g = gridHost()
-    for (const [mods, to] of [[{}, 3], [{ shiftKey: true }, 1]] as const) {
-      shut(2).focus()
-      const tab = keyOn(shut(2), "Tab", mods)
+    for (const [mods, to] of [[{}, 2], [{ shiftKey: true }, 0]] as const) {
+      shut(1).focus()
+      const tab = keyOn(shut(1), "Tab", mods)
       gridKeyDown(tab, g)
       expect(document.activeElement).toBe(box(to))
       expect(tab.preventDefault).toHaveBeenCalled()
@@ -189,6 +192,258 @@ describe("a selected cell's Enter, F2, Space and arrows (V-295)", () => {
     expect(() => gridKeyDown(keyOn(box, "F2"), g)).not.toThrow()
     expect(g.focusCell).toHaveBeenCalledWith(1, 1)
     expect(document.activeElement).toBe(boxAt())
+  })
+})
+
+// V-1152: Tab walks the grid cell by cell, as Airtable's does: a cell's own chips
+// (a link cell's links, its Unlink and its "+") are never a Tab's stop. They are a
+// cell's inside: Enter or F2 goes in to the first, the arrows walk them (and on to
+// the next cell at their ends), Escape comes back out to the cell.
+describe("Tab across the grid, and a cell's chips (V-1152)", () => {
+  /** Two rows of a text box, a link cell with one chip, a select's button and a link cell; a button before the grid and one after. */
+  function chipRows() {
+    const chips = (r: number, c: number) =>
+      `<td data-field="f${c}" data-kind="button"><div data-cell="${r}:${c}" tabindex="-1"><span data-relation-chip=""><a href="/tasks/${r}${c}">Record ${r}${c}</a><button type="button" aria-label="Unlink Record ${r}${c}">x</button></span><button type="button" aria-label="Add a link">+</button></div></td>`
+    const row = (r: number) =>
+      `<tr data-row="r${r}"><td><button type="button" aria-label="Open row ${r + 1}">Open</button></td><td data-field="f0" data-kind="text"><div data-cell-box="" tabindex="-1"><input data-cell="${r}:0" value="Booth ${r}"></div></td>${chips(r, 1)}<td data-field="f2" data-kind="button"><button type="button" data-cell="${r}:2">To do</button></td>${chips(r, 3)}</tr>`
+    document.body.innerHTML = `<button type="button" id="before">Filter</button><table><tbody>${row(0)}${row(1)}</tbody></table><button type="button" id="after">New row</button>`
+    const at = (r: number, c: number) => document.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`)!
+    const stops = (r: number, c: number) => [...at(r, c).querySelectorAll<HTMLElement>("a, button")]
+    return { at, stops, g: { ...gridHost(), rows: 2, cols: 4 } }
+  }
+  const press = (target: HTMLElement, key: string, mods: Partial<GridKey> = {}, g: GridKeyHost) => {
+    const e = keyOn(target, key, mods)
+    gridKeyDown(e, g)
+    return e
+  }
+
+  it("goes on cell by cell on Tab from a box, a link cell and a button, the row's end to the next row's start, and back on Shift+Tab, never into a cell's chips", () => {
+    const { at, g } = chipRows()
+    at(0, 0).focus()
+    const walk: string[] = []
+    for (let i = 0; i < 4; i++) {
+      const tab = press(document.activeElement as HTMLElement, "Tab", {}, g)
+      expect(tab.preventDefault).toHaveBeenCalled()
+      walk.push((document.activeElement as HTMLElement).dataset.cell ?? "a chip")
+    }
+    for (let i = 0; i < 3; i++) {
+      press(document.activeElement as HTMLElement, "Tab", { shiftKey: true }, g)
+      walk.push((document.activeElement as HTMLElement).dataset.cell ?? "a chip")
+    }
+    expect(walk).toEqual(["0:1", "0:2", "0:3", "1:0", "0:3", "0:2", "0:1"])
+  })
+
+  it("goes on to the next cell on Tab from a chip, and from a box being typed in, which its blur saves as Enter's move does", () => {
+    const { at, stops, g } = chipRows()
+    stops(0, 1)[1].focus()
+    press(stops(0, 1)[1], "Tab", {}, g)
+    expect(document.activeElement).toBe(at(0, 2))
+    const box = at(1, 0) as HTMLInputElement
+    const blurs = vi.fn()
+    box.addEventListener("blur", blurs)
+    box.focus()
+    box.setSelectionRange(2, 2)
+    press(box, "Tab", {}, g)
+    expect([document.activeElement, blurs.mock.calls.length]).toEqual([at(1, 1), 1])
+    // A Tab with Ctrl, Alt or Meta is the browser's or the system's.
+    for (const mod of ["ctrlKey", "altKey", "metaKey"] as const) expect(press(at(1, 1), "Tab", { [mod]: true }, g).preventDefault).not.toHaveBeenCalled()
+  })
+
+  it("lets the focus out of the grid from its last cell on Tab, past that cell's own chips, and from its first on Shift+Tab, past its row's Open row (no keyboard trap)", () => {
+    const { at, stops, g } = chipRows()
+    for (const from of [at(1, 3), stops(1, 3)[0], stops(1, 3)[2]]) {
+      from.focus()
+      const tab = press(from, "Tab", {}, g)
+      expect([from.textContent, document.activeElement?.id]).toEqual([from.textContent, "after"])
+      expect(tab.preventDefault).toHaveBeenCalled()
+    }
+    for (const from of [at(0, 0), at(0, 0).closest<HTMLElement>("[data-cell-box]")!]) {
+      from.focus()
+      press(from, "Tab", { shiftKey: true }, g)
+      expect(document.activeElement?.id).toBe("before")
+    }
+  })
+
+  it("goes into a cell's chips on Enter or F2, walks them on the arrows and on to the next cell at their ends, and comes back out to the cell on Escape", () => {
+    const { at, stops, g } = chipRows()
+    for (const key of ["Enter", "F2"]) {
+      at(0, 1).focus()
+      const into = press(at(0, 1), key, {}, g)
+      expect(document.activeElement).toBe(stops(0, 1)[0])
+      expect(into.preventDefault).toHaveBeenCalled()
+    }
+    expect(g.bringToLife).toHaveBeenCalledWith(at(0, 1).closest("td"))
+    const seen: (string | null)[] = []
+    for (let i = 0; i < 3; i++) {
+      press(document.activeElement as HTMLElement, "ArrowRight", {}, g)
+      seen.push((document.activeElement as HTMLElement).getAttribute("aria-label") ?? (document.activeElement as HTMLElement).dataset.cell ?? null)
+    }
+    expect(seen).toEqual(["Unlink Record 01", "Add a link", "0:2"])
+    stops(0, 1)[1].focus()
+    press(stops(0, 1)[1], "ArrowLeft", {}, g)
+    expect(document.activeElement).toBe(stops(0, 1)[0])
+    press(stops(0, 1)[0], "ArrowLeft", {}, g)
+    expect(document.activeElement).toBe(at(0, 0))
+    stops(0, 1)[2].focus()
+    const out = press(stops(0, 1)[2], "Escape", {}, g)
+    expect([document.activeElement, vi.mocked(out.preventDefault).mock.calls.length]).toEqual([at(0, 1), 1])
+  })
+
+  it("leaves Enter alone on a cell with nothing in it to go to, as a reader's link cell, whose chips are names", () => {
+    const { at, g } = chipRows()
+    at(0, 1).innerHTML = '<span data-relation-chip=""><span>Record 01</span></span>'
+    at(0, 1).focus()
+    const enter = press(at(0, 1), "Enter", {}, g)
+    expect([document.activeElement, vi.mocked(enter.preventDefault).mock.calls.length]).toEqual([at(0, 1), 0])
+    // Escape on the cell itself is not the chips' way out: it goes by.
+    expect(press(at(0, 1), "Escape", {}, g).preventDefault).not.toHaveBeenCalled()
+  })
+})
+
+// V-1368: Enter on a cell at rest that is itself a button (a select's, a
+// multi-select's, a date's: every button kind, one rule) is the grid's, as its
+// click is: the cell comes to life, its live button takes the focus and is
+// clicked, so its picker opens, on that one Enter. The browser's own click went
+// to the button at rest, which the live cell then took from under the focus.
+// Before the live cells land, the grid holds it and plays it once they do.
+describe("Enter on a cell at rest that is itself a button (V-1368)", () => {
+  /** A select's cell (0:0) and a date's (0:1) at rest, each brought to life drawn anew (as React draws the live cell over it), its live button's click opening its picker. */
+  function buttonRow() {
+    const rest = (c: number, text: string) => `<button type="button" data-cell="0:${c}" data-rest="">${text}</button>`
+    document.body.innerHTML = `<table><tbody><tr data-row="r0"><td data-field="stage" data-kind="button">${rest(0, "To do")}</td><td data-field="due" data-kind="button">${rest(1, "1 Dec")}</td></tr></tbody></table>`
+    const opened: string[] = []
+    const bringToLife = vi.fn((td: Element | null) => {
+      const was = td?.querySelector<HTMLElement>("button[data-rest]")
+      if (!was) return false
+      const button = document.createElement("button")
+      button.type = "button"
+      button.dataset.cell = was.dataset.cell
+      button.textContent = was.textContent
+      button.addEventListener("click", () => opened.push(button.dataset.cell!))
+      was.replaceWith(button)
+      return true
+    })
+    const at = (c: number) => document.querySelector<HTMLElement>(`[data-cell="0:${c}"]`)!
+    return { at, opened, table: document.querySelector("table")!, g: { ...gridHost(), rows: 1, cols: 2, bringToLife } }
+  }
+  /** Where the focus is (the live cell's button, the one at rest, or elsewhere) and which pickers opened. */
+  const after = (at: (c: number) => HTMLElement, c: number, opened: string[]) => ({
+    focus: document.activeElement === at(c) ? (at(c).hasAttribute("data-rest") ? "the cell at rest" : "the live cell") : (document.activeElement?.tagName ?? "nothing"),
+    opened,
+  })
+
+  it("opens a select's or a date's cell at rest on one Enter, live: the key taken, the live button focused and its picker opened once", () => {
+    for (const c of [0, 1]) {
+      const { at, opened, g } = buttonRow()
+      at(c).focus()
+      const enter = keyOn(at(c), "Enter")
+      gridKeyDown(enter, g)
+      expect({ taken: vi.mocked(enter.preventDefault).mock.calls.length, ...after(at, c, opened) }).toEqual({ taken: 1, focus: "the live cell", opened: [`0:${c}`] })
+    }
+  })
+
+  it("holds that Enter till the live cells land, then opens the cell's picker once, the focus in it (the held path)", () => {
+    const { at, opened, table, g } = buttonRow()
+    at(0).focus()
+    const couldNot = vi.fn()
+    expect(waitsForLiveCells({ key: "Enter" }, at(0))).toBe(true)
+    playHeld([{ key: "Enter", from: at(0) }], table, g, couldNot)
+    expect({ ...after(at, 0, opened), couldNot: couldNot.mock.calls.length }).toEqual({ focus: "the live cell", opened: ["0:0"], couldNot: 0 })
+  })
+
+  it("leaves Shift+Enter, a live button's own Enter and a control the grid disables as they were", () => {
+    const shift = buttonRow()
+    shift.at(0).focus()
+    const up = keyOn(shift.at(0), "Enter", { shiftKey: true })
+    gridKeyDown(up, shift.g)
+    expect([vi.mocked(up.preventDefault).mock.calls.length, shift.g.bringToLife.mock.calls.length, waitsForLiveCells({ key: "Enter", shiftKey: true }, shift.at(0))]).toEqual([0, 0, false])
+    const own = buttonRow()
+    own.g.bringToLife(own.at(0).closest("td"))
+    own.at(0).focus()
+    const enter = keyOn(own.at(0), "Enter")
+    gridKeyDown(enter, own.g)
+    // Its own: the browser clicks it, which opens its picker.
+    expect([vi.mocked(enter.preventDefault).mock.calls.length, own.opened, waitsForLiveCells({ key: "Enter" }, own.at(0))]).toEqual([0, [], false])
+    const off = buttonRow()
+    off.at(1).focus()
+    const no = keyOn(off.at(1), "Enter")
+    gridKeyDown(no, { ...off.g, disabled: () => true })
+    expect([vi.mocked(no.preventDefault).mock.calls.length, off.opened]).toEqual([0, []])
+  })
+})
+
+// CR-498 LOW-2: Tab passes a cell whose control takes no focus (a reader's
+// checkbox, disabled) by the grid's own word for that cell, so a row the grid
+// hasn't drawn yet is passed as a drawn one is, and a Tab never lands on a box
+// that can't take it.
+describe("Tab past a reader's checkbox, drawn or not (CR-498)", () => {
+  /** A reader's three columns (a checkbox, a text box, a checkbox), only the rows in `drawn` in the page. */
+  function readerRows(drawn: number[]) {
+    const tick = (r: number, c: number) => `<td data-field="f${c}" data-kind="checkbox"><label><input type="checkbox" disabled data-cell="${r}:${c}" aria-label="Paid"></label></td>`
+    const row = (r: number) =>
+      `<tr data-row="r${r}">${tick(r, 0)}<td data-field="f1" data-kind="text"><input data-cell="${r}:1" readonly aria-label="Item"></td>${tick(r, 2)}</tr>`
+    document.body.innerHTML = `<table><tbody>${drawn.map(row).join("")}</tbody></table>`
+    const g = { ...gridHost(), rows: 3, cols: 3, disabled: (_row: number, col: number) => col !== 1 }
+    return { at: (r: number, c: number) => document.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`)!, g }
+  }
+
+  it("goes on Tab from a box past its row's checkbox and the next row's to that row's box, and back so on Shift+Tab, the rows around drawn or not", () => {
+    for (const drawn of [[0, 1, 2], [1]]) {
+      const { at, g } = readerRows(drawn)
+      const tab = keyOn(at(1, 1), "Tab")
+      gridKeyDown(tab, g)
+      gridKeyDown(keyOn(at(1, 1), "Tab", { shiftKey: true }), g)
+      expect({ drawn, to: g.focusCell.mock.calls }).toEqual({
+        drawn,
+        to: [
+          [2, 1],
+          [0, 1],
+        ],
+      })
+      expect(tab.preventDefault).toHaveBeenCalled()
+    }
+  })
+})
+
+// V-1648: a cell's own stops past it in its td (the unsaved mark) are the
+// grid's Tab stops after that cell. From a mark, Tab goes on as from its cell:
+// past a cell the grid skips, and out of the grid after the last (CR-695).
+describe("Tab from a cell's mark (V-1648)", () => {
+  /** One row of three text cells, a mark past each cell in `marked`; the grid skips `disabled`. */
+  function markedRow(marked: number[], disabled: number[] = []) {
+    const td = (c: number) =>
+      `<td data-field="f${c}" data-kind="text"><input data-cell="0:${c}" aria-label="C${c}"${disabled.includes(c) ? " disabled" : ""}>${
+        marked.includes(c) ? `<button type="button" aria-label="Retry saving C${c}"></button>` : ""
+      }</td>`
+    document.body.innerHTML = `<table><tbody><tr data-row="r0">${[0, 1, 2].map(td).join("")}</tr></tbody></table><button id="after">After</button>`
+    const g = { ...gridHost(), rows: 1, cols: 3, disabled: (_row: number, col: number) => disabled.includes(col) }
+    const press = (el: HTMLElement, key: string, mods: Partial<GridKey> = {}) => {
+      el.focus()
+      const k = keyOn(el, key, mods)
+      gridKeyDown(k, g)
+      return { took: vi.mocked(k.preventDefault).mock.calls.length > 0, at: document.activeElement }
+    }
+    return {
+      g,
+      press,
+      cell: (c: number) => document.querySelector<HTMLElement>(`[data-cell="0:${c}"]`)!,
+      mark: (c: number) => document.querySelector<HTMLElement>(`[aria-label="Retry saving C${c}"]`)!,
+    }
+  }
+
+  it("passes a cell the grid skips on Tab from the mark before it, and Shift+Tab over it lands back on the mark", () => {
+    const { g, press, cell, mark } = markedRow([0], [1])
+    expect(press(mark(0), "Tab")).toEqual({ took: true, at: cell(2) })
+    expect(g.focusCell).toHaveBeenLastCalledWith(0, 2)
+    expect(press(cell(2), "Tab", { shiftKey: true })).toEqual({ took: true, at: mark(0) })
+  })
+
+  it("reaches the grid's last cell's mark on Tab, leaves the grid on the mark's Tab, and goes back to its cell on its Shift+Tab", () => {
+    const { g, press, cell, mark } = markedRow([2])
+    expect(press(cell(2), "Tab")).toEqual({ took: true, at: mark(2) })
+    expect(press(mark(2), "Tab")).toEqual({ took: true, at: document.getElementById("after") })
+    expect(g.focusCell).not.toHaveBeenCalled()
+    expect(press(mark(2), "Tab", { shiftKey: true })).toEqual({ took: true, at: cell(2) })
   })
 })
 
@@ -294,7 +549,7 @@ describe("typeHeld", () => {
     const moved = three()
     playHeld([{ key: "ArrowRight", from: moved.box }, ...word("Pr", "1:1", moved.box)], moved.table, gridHost(), couldNot)
     expect(values(moved)).toEqual(["Hall B", "Pr", "Lanyards"])
-    // A held Tab the grid's keys leave to the browser moves on as the browser's own would, before the word.
+    // A held Tab moves on to the next cell (V-1152), before the word.
     const tabbed = three()
     playHeld([{ key: "Tab", from: tabbed.box }, ...word("Pr", "1:1", tabbed.box)], tabbed.table, gridHost(), couldNot)
     expect(values(tabbed)).toEqual(["Hall B", "Pr", "Lanyards"])
@@ -333,5 +588,85 @@ describe("typeHeld", () => {
     pressHeld(box, { key: "Tab" })
     for (const mod of ["ctrlKey", "altKey", "metaKey"] as const) pressHeld(box, { key: "Tab", [mod]: true })
     expect(document.activeElement).toBe(box)
+  })
+})
+
+// V-1716: under a finger a cell's text box takes no tap until it has the focus (table.css), so a tap meets the cell's
+// box. One made before the live cells landed was held (DataTableGrid's onRestClick) and played, or made after its
+// press found them not in yet, and opened nothing: the cell stayed at rest, its text box read-only.
+describe("a finger's tap on a cell's box at rest (V-1716)", () => {
+  /** A text cell at rest in its box; brought to life, drawn anew, its live box's own click opens its text box (cellFaces' textMarkup). */
+  function boxAtRest(extra = "") {
+    const table = document.createElement("table")
+    const box = (rest: boolean) => `<div data-cell-box="" tabindex="-1"><input data-cell="0:1"${rest ? ' data-rest="" readonly' : ""} value="1200">${extra}</div>`
+    table.innerHTML = `<tbody><tr data-row="r1"><td data-field="cost">${box(true)}</td></tr></tbody>`
+    document.body.replaceChildren(table)
+    const td = table.querySelector("td")!
+    const opened: string[] = []
+    const bringToLife = vi.fn((cell: Element | null) => {
+      if (cell !== td || !td.querySelector("[data-rest]")) return false
+      td.innerHTML = box(false)
+      const live = td.querySelector<HTMLElement>("[data-cell-box]")!
+      live.addEventListener("click", (e) => {
+        if (e.target !== live) return
+        live.querySelector("input")!.focus()
+        opened.push("0:1")
+      })
+      return true
+    })
+    return { table, td, box: td.querySelector<HTMLElement>("[data-cell-box]")!, bringToLife, opened }
+  }
+  const tap = (target: Element) => ({ detail: 1, target, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+  const input = () => document.querySelector<HTMLInputElement>('[data-cell="0:1"]')!
+
+  it("held till the live cells land, brings its cell to life and opens its text box", () => {
+    const { table, box, bringToLife, opened } = boxAtRest()
+    const couldNot = vi.fn()
+    playHeld([{ click: tap(box) }], table, { bringToLife } as unknown as GridKeyHost, couldNot)
+    expect([bringToLife.mock.calls.length, opened, couldNot.mock.calls.length]).toEqual([1, ["0:1"], 0])
+    expect(document.activeElement).toBe(input())
+    expect(input().readOnly).toBe(false)
+  })
+
+  it("made once they are in, its press before them, the same", () => {
+    const { box, bringToLife, opened } = boxAtRest()
+    const e = tap(box)
+    cellClick(e, bringToLife)
+    expect([bringToLife.mock.calls.length, opened, e.preventDefault.mock.calls.length]).toEqual([1, ["0:1"], 1])
+    expect(document.activeElement).toBe(input())
+  })
+
+  it("goes by on a live cell's box, which opens by its own click", () => {
+    const { box, bringToLife } = boxAtRest()
+    input().removeAttribute("data-rest")
+    const e = tap(box)
+    cellClick(e, bringToLife)
+    expect([bringToLife.mock.calls.length, e.preventDefault.mock.calls.length]).toEqual([0, 0])
+  })
+
+  it("never takes a tap on a control of the box's own beside its text box", () => {
+    const { table, td, bringToLife, opened } = boxAtRest('<button type="button" data-chip-remove="">Remove</button>')
+    const e = tap(td.querySelector("button")!)
+    playHeld([{ click: e }], table, { bringToLife } as unknown as GridKeyHost, vi.fn())
+    expect([bringToLife.mock.calls.length, opened.length, e.preventDefault.mock.calls.length]).toEqual([0, 0, 0])
+    expect(input().hasAttribute("data-rest")).toBe(true)
+  })
+
+  it("a checkbox's cell at rest, its held tap played, ticks it once", () => {
+    const table = document.createElement("table")
+    const box = (rest: boolean) => `<label><input type="checkbox" data-cell="0:2"${rest ? ' data-rest=""' : ""}></label>`
+    table.innerHTML = `<tbody><tr data-row="r1"><td data-field="done">${box(true)}</td></tr></tbody>`
+    document.body.replaceChildren(table)
+    const td = table.querySelector("td")!
+    const changes: boolean[] = []
+    const bringToLife = vi.fn((cell: Element | null) => {
+      if (cell !== td || !td.querySelector("[data-rest]")) return false
+      td.innerHTML = box(false)
+      const live = td.querySelector<HTMLInputElement>("input")!
+      live.addEventListener("change", () => changes.push(live.checked))
+      return true
+    })
+    playHeld([{ click: tap(td.querySelector("input")!) }], table, { bringToLife } as unknown as GridKeyHost, vi.fn())
+    expect([bringToLife.mock.calls.length, changes]).toEqual([1, [true]])
   })
 })

@@ -472,12 +472,30 @@ html[data-task-sheet] [data-task-body="panel"] {
   .phone-large-title {
     padding: 4px var(--m-gutter) 10px;
   }
-  [data-phone-topbar][data-large="true"] [data-phone-bar] > :nth-child(2) {
+  /* The fade is the scroll's: it waits for the page's observer
+     (data-large-passed set). A page arriving on a large title holds the bar's
+     title at once; on [data-large] alone the new page's title faded OUT from
+     the page left's opacity over 180ms (PHONE-HEADER-1, 7 Dec). */
+  [data-phone-topbar][data-large="true"][data-large-passed] [data-phone-bar] > :nth-child(2) {
     transition: opacity 180ms var(--ease-out), translate 180ms var(--ease-out);
   }
   [data-phone-topbar][data-large="true"]:not([data-large-passed="true"]) [data-phone-bar] > :nth-child(2) {
     opacity: 0;
     translate: 0 4px;
+  }
+  /* Under reduced motion the bar's title never transitions. The global
+     backstop (globals.css) gives everything a hundredth-of-a-millisecond
+     transition-duration, and with transition-property at its initial "all"
+     every change of this one element, which every page shares, became a
+     transition. From Home, the Inbox's title was drawn at the page left's
+     opacity 1 for 1-3 frames (the transition's pending start), then went to
+     its hold (PHONE-HEADER-3, 7 Dec). The scroll's fade has no motion there
+     either, so the title is held or shown from the frame its page draws in.
+     As [data-panel] in globals.css (V-1272). */
+  @media (prefers-reduced-motion: reduce) {
+    [data-phone-bar] > :nth-child(2) {
+      transition-property: none !important;
+    }
   }
 }
 

@@ -125,7 +125,9 @@ describe("the dock's words", () => {
   it("say each control's name under it on a phone and on a stage of 1280 px or more, never between", () => {
     const { container } = dock({ onToggleRecording: () => {} })
     const words = Array.from(container.querySelectorAll("[data-dock-word]"))
-    expect(words.map((w) => w.textContent)).toEqual(["Mic", "Camera", "Share", "Captions", "People", "Chat", "React", "Layout", "Record"])
+    // More's word is the dock's too (DESIGN-REVIEWER-1, 9 Dec: kept in the floating dock it lifted More's tile over
+    // the row); More itself goes from @4xl, so its word is never drawn again at @7xl.
+    expect(words.map((w) => w.textContent)).toEqual(["Mic", "Camera", "Share", "Captions", "People", "Chat", "React", "Layout", "Record", "More"])
     for (const w of words) expect(w.className).toMatch(/@3xl:hidden @7xl:block/)
     // Leave says its name beside its icon from 768 px of stage.
     expect(screen.getByRole("button", { name: "Leave call" }).textContent).toBe("Leave")

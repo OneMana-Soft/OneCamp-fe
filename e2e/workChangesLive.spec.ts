@@ -1,6 +1,6 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test"
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test"
 
-import { SAM, brokerOn, expectEveryCallAnswered, mqttConfig, reviewShot, stubBackend, withStatus } from "./stubbedApp"
+import { SAM, brokerOn, expectEveryCallAnswered, mqttConfig, reviewShot, stubBackend, untilStill, withStatus } from "./stubbedApp"
 
 // A teammate's change reaches a board that is already open (projects WCL-2;
 // ROWS asana-19 and jira-19), through the Work Change Log's one feed
@@ -51,18 +51,30 @@ interface Server {
   reads: string[]
   /** How many times the board's tasks were read. */
   boardReads: number
+  /** How many times the list's tasks were read. */
+  listReads: number
+  /** How many times the glance line's counts were read. */
+  glanceReads: number
   /** While set, the board's reads wait for it: what the board shows meanwhile came from elsewhere. */
   boardHeld?: Promise<void>
   /** Tasks a teammate made since the board opened, in its To do column after the first. */
   made: { uuid: string; name: string }[]
   /** The task's Budget in cents, once set: the project then has that money field, shown on cards. */
   budget?: number
+  /** The topics the member's settings name, when not the project's (as the server's do for every project they are in). */
+  settings?: string[]
+  /** The glance line's four counts, when not the board's own (V-1335: all four at once). */
+  glance?: { open: number; done: number; overdue: number; due_this_week: number }
+  /** Tasks waiting in the project's Triage, when it is on (the info's project_triage, V-1156). */
+  triage?: number
+  /** While set, the glance line's read waits for it: the line holds its 18px place meanwhile. */
+  glanceHeld?: Promise<void>
 }
 
 /** The log as it is when the board opens: 41 entries from before, so its head is "41". */
 function newServer(): Server {
   const log = Array.from({ length: 41 }, (_, i) => renamed(i + 1, BEFORE))
-  return { name: BEFORE, log, gone: [], reads: [], boardReads: 0, made: [] }
+  return { name: BEFORE, log, gone: [], reads: [], boardReads: 0, listReads: 0, glanceReads: 0, made: [] }
 }
 const HEAD = "41"
 
@@ -110,7 +122,7 @@ function task(server: Server, uuid = T, name = server.name) {
 /** The project's board and the log's read, answered from `server`. */
 async function stubBoard(page: Page, testInfo: TestInfo, server: Server) {
   await stubBackend(page, testInfo, {
-    "/config/mqttConfig": mqttConfig([TOPIC]),
+    "/config/mqttConfig": mqttConfig(server.settings ?? [TOPIC]),
     // The log by place: the head's place for "", the entries after a kept one, and a 410 for one it no longer has.
     "/work/changes": (url: URL) => {
       const cursor = url.searchParams.get("cursor") ?? ""
@@ -120,6 +132,12 @@ async function stubBoard(page: Page, testInfo: TestInfo, server: Server) {
       if (cursor === "") return { msg: "ok", data: { entries: [], cursor: head } }
       const entries = server.log.filter((e) => e.sequence > Number(cursor))
       return { msg: "ok", data: { entries, cursor: entries.length > 0 ? String(entries.at(-1)!.sequence) : cursor } }
+    },
+    // The glance line's four counts (V-1242 C): the task and those a teammate made since, all open.
+    [`/project/${P}/glance`]: async () => {
+      server.glanceReads++
+      await server.glanceHeld
+      return { msg: "ok", data: server.glance ?? { open: 1 + server.made.length, done: 0, overdue: 0, due_this_week: 0 } }
     },
     [`/project/taskListForKanban/${P}`]: async () => {
       server.boardReads++
@@ -140,9 +158,16 @@ async function stubBoard(page: Page, testInfo: TestInfo, server: Server) {
         },
       }
     },
-    [`/project/taskList/${P}`]: () => ({ msg: "ok", data: { ...project, project_task_count: 1, project_tasks: [task(server)] }, pageCount: 1 }),
+    [`/project/taskList/${P}`]: () => {
+      server.listReads++
+      return { msg: "ok", data: { ...project, project_task_count: 1, project_tasks: [task(server)] }, pageCount: 1 }
+    },
+    // The timeline's reads and the docs' (V-1242 C: the glance line on a view with no list and no board): none here.
+    [`/project/${P}/timeline`]: { msg: "ok", data: { tasks: [], total: 0, can_edit: true } },
+    [`/project/${P}/milestones`]: { msg: "ok", data: { milestones: [], can_manage: true } },
+    "/doc/children": { msg: "ok", data: { parent: "", nodes: [], hidden: 0, count: 0 } },
     "/task/info/": () => ({ msg: "ok", data: task(server) }),
-    [`/project/info/${P}`]: { msg: "ok", data: project },
+    [`/project/info/${P}`]: () => ({ msg: "ok", data: server.triage === undefined ? project : { ...project, project_triage: { on: true, waiting: server.triage } } }),
     [`/project/membersInfo/${P}`]: { msg: "ok", data: project },
     [`/project/${P}/updates`]: { msg: "ok", data: { updates: [], can_post: true } },
     [`/project/${P}/cycles`]: { msg: "ok", data: { cycles: [], can_edit: true } },
@@ -196,19 +221,22 @@ function keptOnDevice(page: Page, key: string) {
 }
 
 /**
- * The board open, then live: the app connects only once the board shows and
- * the device's store is the member's, so the first catch-up (on the
- * connection's subscriptions) reads the log's head and keeps its place.
+ * The board (or another view, `tab`) open, then live: the app connects only
+ * once the view shows and the device's store is the member's, so the first
+ * catch-up (on the connection's subscriptions) reads the log's head and keeps
+ * its place. The member's settings name the project's topic, as the server's
+ * do (every project they are in), so the connection holds it on any view.
  */
-async function openBoard(page: Page, testInfo: TestInfo, server: Server) {
+async function openBoard(page: Page, testInfo: TestInfo, server: Server, tab: "kanban" | "list" | "timeline" | "docs" = "kanban") {
   await page.addInitScript(() => localStorage.setItem("oc_keys_tip_seen", "1"))
   await stubBoard(page, testInfo, server)
   const { broker, release } = await brokerOn(page, { held: true })
-  await page.goto(`/app/project/${P}?tab=kanban`, { waitUntil: "domcontentloaded", timeout: 120_000 })
-  await expect(card(page, BEFORE)).toBeVisible({ timeout: 60_000 })
+  await page.goto(`/app/project/${P}?tab=${tab}`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+  if (tab === "kanban") await expect(card(page, BEFORE)).toBeVisible({ timeout: 60_000 })
+  else await expect(page.locator("[data-glance]").first()).toContainText("1 open", { timeout: 60_000 })
   await expect.poll(() => keptOnDevice(page, "member"), { timeout: 30_000 }).toBe(SAM.user_uuid)
   release()
-  await expect.poll(() => broker.subscriptions(), { timeout: 60_000 }).toContain(TOPIC)
+  if (!server.settings) await expect.poll(() => broker.subscriptions(), { timeout: 60_000 }).toContain(TOPIC)
   await expect.poll(() => keptOnDevice(page, "work-cursor"), { timeout: 30_000 }).toBe(HEAD)
   expect(server.reads[0], "nothing kept on a new device: the first catch-up reads the head").toBe("")
   return broker
@@ -237,6 +265,89 @@ for (const [where, use] of [
       expect(took, "a teammate's change on an open board, within a second (asana-19)").toBeLessThan(1_000)
       await expect(card(page, BEFORE)).toHaveCount(0)
       expect(server.boardReads, "changed in place: the board isn't read again").toBe(boardReads)
+      await expectEveryCallAnswered(page)
+    })
+
+    // V-1242 C: the realtime engine tells the glance line of its project's task changes, so it is live on every view
+    // of the project: on the board, a teammate's new task reads its counts again, once.
+    test("on the open board, a teammate's new task reads the glance's counts again, once", async ({ page }, testInfo) => {
+      const server = newServer()
+      const broker = await openBoard(page, testInfo, server)
+      const glance = page.locator("[data-glance]").first()
+      await expect(glance).toContainText("1 open")
+      const reads = server.glanceReads
+
+      server.made.push({ uuid: NEW, name: MADE })
+      const created = changed(42, "task.created", NEW, { task_name: MADE })
+      server.log.push(created)
+      expect(broker.publish(TOPIC, message(created)), "the app is live on the project's topic").toBe(1)
+      await expect(glance).toContainText("2 open", { timeout: 15_000 })
+      expect(server.glanceReads, "one read for the change").toBe(reads + 1)
+      await expectEveryCallAnswered(page)
+    })
+
+    // V-1242 C, on a view with no list and no board: nothing of the page hears the project's topic, the connection
+    // holds it (the member's settings name it), the engine hears the teammate's change on it and tells the glance
+    // line, which reads its counts again, once.
+    for (const tab of ["timeline", "docs"] as const) {
+      test(`on the ${tab}, with no list or board, a teammate's new task reads the glance's counts again, once`, async ({ page }, testInfo) => {
+        const server = newServer()
+        const broker = await openBoard(page, testInfo, server, tab)
+        const glance = page.locator("[data-glance]").first()
+        await expect(glance).toContainText("1 open")
+        const reads = server.glanceReads
+
+        server.made.push({ uuid: NEW, name: MADE })
+        const created = changed(42, "task.created", NEW, { task_name: MADE })
+        server.log.push(created)
+        expect(broker.publish(TOPIC, message(created)), "the app is live on the project's topic").toBe(1)
+        await expect(glance).toContainText("2 open", { timeout: 15_000 })
+        expect(server.glanceReads, "one read for the change").toBe(reads + 1)
+        expect([server.listReads, server.boardReads], "[list, board] reads: neither is on this view").toEqual([0, 0])
+        await expectEveryCallAnswered(page)
+      })
+    }
+
+    // V-1242 C, for the look (CR-474): the glance line's exact counts on the list and on the timeline, shot into the folder
+    // REVIEW_SHOTS names (the laptop light, the phone dark). Without REVIEW_SHOTS the case is skipped.
+    for (const tab of ["list", "timeline"] as const) {
+      test(`on the ${tab}, the glance line's exact counts, for the look`, async ({ page }, testInfo) => {
+        const dir = process.env.REVIEW_SHOTS
+        test.skip(!dir, "REVIEW_SHOTS names the folder for the look's shots")
+        const scheme = use.viewport.width < 640 ? "dark" : "light"
+        await page.addInitScript((t) => localStorage.setItem("ui-theme", t), scheme)
+        await page.emulateMedia({ colorScheme: scheme })
+        await openBoard(page, testInfo, newServer(), tab)
+        const glance = page.locator("[data-glance]").first()
+        await expect(glance).toContainText("1 open")
+        await untilStill(page)
+        const name = `glance-${tab}-${use.viewport.width}-${scheme}`
+        await glance.screenshot({ path: `${dir}/${name}.png` })
+        await page.screenshot({ path: `${dir}/${name}-page.png` })
+        await expectEveryCallAnswered(page)
+      })
+    }
+
+    // V-1242 C, a member whose settings don't name the project's topic yet (added to the project after the connection
+    // read them; the next connection's settings do): nothing tells the glance line live, and a teammate's change is
+    // caught up from the work log when the tab is shown again, which tells the line: it reads its counts again, once.
+    test("on the timeline, unnamed in the member's settings, a teammate's new task is caught up when the tab is shown again", async ({ page }, testInfo) => {
+      const server = newServer()
+      server.settings = []
+      const broker = await openBoard(page, testInfo, server, "timeline")
+      const glance = page.locator("[data-glance]").first()
+      await expect(glance).toContainText("1 open")
+      const reads = server.glanceReads
+
+      server.made.push({ uuid: NEW, name: MADE })
+      const created = changed(42, "task.created", NEW, { task_name: MADE })
+      server.log.push(created)
+      expect(broker.publish(TOPIC, message(created)), "nobody on the page holds the project's topic").toBe(0)
+      await page.waitForTimeout(1_000)
+      expect(server.glanceReads, "nothing heard, nothing read").toBe(reads)
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await expect(glance).toContainText("2 open", { timeout: 15_000 })
+      expect(server.glanceReads, "one read for what was caught up").toBe(reads + 1)
       await expectEveryCallAnswered(page)
     })
 
@@ -396,3 +507,197 @@ for (const theme of ["light", "dark"] as const) {
     })
   }
 }
+
+// V-1337 + V-1335 (CR-509 F1): the glance line by touch. Its buttons are a line of text, 18px tall: on a coarse pointer
+// each answers a thumb over a box at least 44px tall (phone.css F3, data-touch-target), with nothing moved; and the
+// four counts wrap where the width runs out, so on a phone the last never hides under the header's "..." button. The
+// phone's line has no count buttons (its page passes no onPick): its one tap target is "N waiting in Triage". The count
+// buttons are the tablet's and the laptop's (the desktop header from 640). At a fine pointer nothing changes.
+const FOUR = { open: 2, overdue: 1, due_this_week: 1, done: 2 }
+const EMPTY = { open: 0, overdue: 0, due_this_week: 0, done: 0 }
+
+async function openGlance(page: Page, testInfo: TestInfo, server: Server, scheme: "light" | "dark") {
+  await page.addInitScript((t) => {
+    localStorage.setItem("oc_keys_tip_seen", "1")
+    localStorage.setItem("ui-theme", t)
+  }, scheme)
+  await page.emulateMedia({ colorScheme: scheme })
+  await stubBoard(page, testInfo, server)
+  await brokerOn(page)
+  await page.goto(`/app/project/${P}?tab=list`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+}
+
+/** A button's hit area: its own box plus what its coarse-pointer ::before (phone.css F3) lays over it, and whether a thumb 1px inside
+ * the area's top and bottom edges still lands on it (nothing clips the area or lies over it): for a line of text 18px
+ * tall, 12px above and below the text. */
+function hitBox(button: Locator) {
+  return button.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const after = getComputedStyle(el, "::before")
+    const laid = after.content !== "none" && after.position === "absolute"
+    const top = laid ? parseFloat(after.top) : 0
+    const bottom = laid ? parseFloat(after.bottom) : 0
+    const x = r.left + r.width / 2
+    const lands = (y: number) => {
+      const at = document.elementFromPoint(x, y)
+      return !!at && (at === el || el.contains(at))
+    }
+    return { text: Math.round(r.height), hit: Math.round(r.height - top - bottom), above: lands(r.top + top + 1), below: lands(r.bottom - bottom - 1), position: getComputedStyle(el).position }
+  })
+}
+
+const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+
+for (const scheme of ["light", "dark"] as const) {
+  for (const [where, use] of [
+    ["on a phone, by touch", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
+    ["at a tablet's width, by touch", { viewport: { width: 768, height: 1024 }, hasTouch: true }],
+  ] as const) {
+    test.describe(`the glance line ${where}, ${scheme}`, () => {
+      test.use(use)
+      const phone = use.viewport.width < 640
+
+      test("the 'N waiting in Triage' button answers a thumb over 44px, with nothing moved", async ({ page }, testInfo) => {
+        await openGlance(page, testInfo, { ...newServer(), glance: EMPTY, triage: 3 }, scheme)
+        const button = page.getByRole("button", { name: "3 waiting in Triage" })
+        await expect(button).toBeVisible({ timeout: 60_000 })
+        await untilStill(page)
+        const box = await hitBox(button)
+        expect(box.text, "the text's line is as it was").toBe(18)
+        expect(box.hit, "the hit area's height").toBeGreaterThanOrEqual(44)
+        expect([box.above, box.below], "a thumb 12px above and below the text lands on the button").toEqual([true, true])
+        if (phone) {
+          // The "..." at the row's end: its area is 44px too.
+          const menu = await hitBox(button.locator("xpath=ancestor::p[1]/..").getByRole("button", { name: "Project actions" }))
+          expect(menu.hit, "the ... trigger's hit area").toBeGreaterThanOrEqual(44)
+          expect([menu.above, menu.below], "a thumb at the ... trigger's area's edges lands on it").toEqual([true, true])
+        }
+        expect(await noSidewaysScroll(page), "no sideways scroll").toBe(true)
+        await reviewShot(page, "v1337-glance-triage", scheme)
+        await expectEveryCallAnswered(page)
+      })
+
+      test("all four counts read whole inside the header, each count button a 44px hit area, with no sideways scroll", async ({ page }, testInfo) => {
+        await openGlance(page, testInfo, { ...newServer(), glance: FOUR }, scheme)
+        const glance = page.locator("[data-glance]").first()
+        await expect(glance).toContainText("2 done", { timeout: 60_000 })
+        await untilStill(page)
+        const parts = glance.locator(":scope > span")
+        await expect(parts).toHaveCount(4)
+        const last = (await parts.last().boundingBox())!
+        // Where the line must end: the phone's "..." button beside it; the desktop header's own edge.
+        const edge = phone
+          ? (await glance.locator("xpath=..").getByRole("button", { name: "Project actions" }).boundingBox())!.x
+          : await glance.evaluate((el) => el.closest("header")!.getBoundingClientRect().right)
+        expect(last.x + last.width, `"2 done" ends before ${phone ? "the ... button" : "the header's edge"}`).toBeLessThanOrEqual(edge)
+        // Each count inside the line's box (the hit areas reach past it by design, so not its scrollWidth).
+        const inside = await glance.evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          return [...el.children].every((c) => {
+            const r = c.getBoundingClientRect()
+            return r.left >= box.left - 0.5 && r.right <= box.right + 0.5
+          })
+        })
+        expect(inside, "every count lies inside the line's box").toBe(true)
+        expect(await noSidewaysScroll(page), "no sideways scroll").toBe(true)
+        const counts = glance.locator("[data-glance-count]")
+        if (phone) {
+          await expect(counts, "the phone's counts are words, not buttons").toHaveCount(0)
+          // FIX-1 (CR-534) at 390: the phone header passes no onPick, so 3px past each count's text a tap lands on the
+          // line itself, never on a control's reach (the "..." trigger's, a chip's).
+          const taken = await glance.evaluate((el) =>
+            [...el.querySelectorAll<HTMLElement>(":scope > span > span:not([aria-hidden])")].map((w) => {
+              const r = w.getBoundingClientRect()
+              const at = document.elementFromPoint(r.right + 3, r.top + r.height / 2)
+              return at?.closest("button, a, [role='button']")?.textContent?.trim() ?? "none"
+            }),
+          )
+          expect(taken, "3px past each phone count's text, no control takes the tap").toEqual(["none", "none", "none", "none"])
+        } else {
+          await expect(counts).toHaveCount(4)
+          for (const kind of ["open", "overdue", "week", "done"]) {
+            const box = await hitBox(glance.locator(`[data-glance-count="${kind}"]`))
+            expect(box.hit, `the ${kind} count's hit area`).toBeGreaterThanOrEqual(44)
+            expect([box.above, box.below], `a thumb 12px above and below the ${kind} count lands on it`).toEqual([true, true])
+          }
+          // FIX-1 (CR-534): no count takes the taps meant for the one before it. 3px past each count's text (inside its
+          // own 4px padding) answers that count, not the next one's reach.
+          const owners = await glance.evaluate((el) =>
+            [...el.querySelectorAll<HTMLElement>("[data-glance-count]")].map((b) => {
+              const r = b.getBoundingClientRect()
+              const end = r.right - parseFloat(getComputedStyle(b).paddingRight)
+              const at = document.elementFromPoint(end + 3, r.top + r.height / 2)
+              return at?.closest("[data-glance-count]")?.getAttribute("data-glance-count") ?? "none"
+            }),
+          )
+          expect(owners, "3px past each count's text answers that count").toEqual(["open", "overdue", "week", "done"])
+        }
+        // The trade (V-1335): on a phone the four counts may take two rows where the 18px placeholder held one.
+        const height = Math.round((await glance.boundingBox())!.height)
+        console.log(`V1337 glance-height ${where} ${scheme}: ${height}px`)
+        if (phone) {
+          // No dots on a phone, so a second row (for longer numbers) never starts with one; four short counts fit one row.
+          for (const dot of await glance.locator(":scope > span > [aria-hidden='true']").all()) await expect(dot).toBeHidden()
+          expect(height, "four short counts on one row at 390").toBe(18)
+        }
+        await reviewShot(page, "v1337-glance-four", scheme)
+        await expectEveryCallAnswered(page)
+      })
+
+      // The trade, for the design look (V-1335): what lies under the line moves down by the second row when four
+      // counts that don't fit arrive after the 18px placeholder. Shot before and after, and the shift reported.
+      test("what the four counts' arrival moves under the line, for the look", async ({ page }, testInfo) => {
+        let release = () => {}
+        const held = new Promise<void>((resolve) => (release = resolve))
+        await openGlance(page, testInfo, { ...newServer(), glance: FOUR, glanceHeld: held }, scheme)
+        const holder = page.locator("p[aria-hidden].h-\\[18px\\]").first()
+        await expect(holder).toBeAttached({ timeout: 60_000 })
+        await untilStill(page)
+        const under = () => holder.page().evaluate(() => {
+          const line = document.querySelector("[data-glance], p[aria-hidden].h-\\[18px\\]")!
+          const row = line.closest("header") ?? line.parentElement!
+          const next = (row.tagName === "HEADER" ? row : row.nextElementSibling) as HTMLElement | null
+          return next ? Math.round(row.tagName === "HEADER" ? next.getBoundingClientRect().bottom : next.getBoundingClientRect().top) : -1
+        })
+        const before = await under()
+        await reviewShot(page, "v1337-glance-loading", scheme)
+        release()
+        await expect(page.locator("[data-glance]").first()).toContainText("2 done", { timeout: 15_000 })
+        await untilStill(page)
+        const after = await under()
+        console.log(`V1337 glance-shift ${where} ${scheme}: ${after - before}px (${before} -> ${after})`)
+        await reviewShot(page, "v1337-glance-loaded", scheme)
+        expect(await noSidewaysScroll(page), "no sideways scroll").toBe(true)
+        await expectEveryCallAnswered(page)
+      })
+    })
+  }
+}
+
+for (const scheme of ["light", "dark"] as const) test.describe(`the glance line on a laptop, with a mouse, ${scheme}`, () => {
+  test.use({ viewport: { width: 1280, height: 860 } })
+  test("'N waiting in Triage' is as it was: 18px, with nothing laid over it", async ({ page }, testInfo) => {
+    await openGlance(page, testInfo, { ...newServer(), glance: EMPTY, triage: 3 }, scheme)
+    const button = page.getByRole("button", { name: "3 waiting in Triage" })
+    await expect(button).toBeVisible({ timeout: 60_000 })
+    await untilStill(page)
+    const box = await hitBox(button)
+    expect([box.text, box.hit, box.position], "[text, hit area, position]").toEqual([18, 18, "static"])
+    await reviewShot(page, "v1337-glance-triage", scheme)
+    await expectEveryCallAnswered(page)
+  })
+
+  test("is as it was: one 18px row, its count buttons 18px with nothing laid over them", async ({ page }, testInfo) => {
+    await openGlance(page, testInfo, { ...newServer(), glance: FOUR }, scheme)
+    const glance = page.locator("[data-glance]").first()
+    await expect(glance).toContainText("2 done", { timeout: 60_000 })
+    await untilStill(page)
+    expect(Math.round((await glance.boundingBox())!.height), "one row").toBe(18)
+    for (const kind of ["open", "overdue", "week", "done"]) {
+      const box = await hitBox(glance.locator(`[data-glance-count="${kind}"]`))
+      expect([box.text, box.hit, box.position], `the ${kind} count: [text, hit area, position]`).toEqual([18, 18, "static"])
+    }
+    await reviewShot(page, "v1337-glance-four", scheme)
+    await expectEveryCallAnswered(page)
+  })
+})

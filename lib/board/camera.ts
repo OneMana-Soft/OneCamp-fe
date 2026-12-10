@@ -9,6 +9,7 @@
  */
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
+import { moveToContent } from "@/lib/board/cameraJump"
 
 const VIEWPORT_STORAGE_PREFIX = "onecamp:board:viewport:"
 
@@ -48,6 +49,7 @@ export function saveBoardViewport(boardId: string, v: BoardViewport) {
 export function frameDrawing(api: Pick<ExcalidrawImperativeAPI, "getSceneElements" | "scrollToContent">): boolean {
   const els = api.getSceneElements()
   if (els.length === 0) return false
-  api.scrollToContent(els, { fitToContent: true, animate: false })
+  // No jump: what a board opens on (lib/board/cameraJump).
+  moveToContent(api, els, { fitToContent: true, animate: false })
   return true
 }

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import vendored from "./vendored.json"
-import { RNNOISE, SEGMENTER_MODEL, SEGMENTER_MODEL_SHA256, VISION_FILESET } from "./assets"
+import { RNNOISE, STUDIO, SEGMENTER_MODEL, SEGMENTER_MODEL_SHA256, VISION_FILESET } from "./assets"
 
 // The files the call effects load are served by this server, never fetched
 // from anyone else's (MediaPipe's defaults are a CDN and Google's storage),
@@ -16,6 +16,7 @@ const pkg = JSON.parse(read("package.json")) as { dependencies: Record<string, s
 describe("the call effects' files", () => {
   it("are the installed packages' own, at the versions package.json pins", () => {
     for (const p of vendored.packages) {
+      if ("source" in p) continue // built here (tools/opus-bwe), not installed
       expect(pkg.dependencies[p.pkg], p.pkg).toBe(p.version)
       const installed = JSON.parse(read(`node_modules/${p.pkg}/package.json`)) as { version: string }
       expect(installed.version, p.pkg).toBe(p.version)
@@ -77,5 +78,35 @@ describe("the call effects' files", () => {
       expect(src, file).not.toMatch(/https?:\/\//)
     }
     expect(read("lib/calls/processors/background.ts")).toContain("assetPaths: { tasksVisionFileSet: VISION_FILESET, modelAssetPath: SEGMENTER_MODEL }")
+  })
+})
+
+describe("Opus's bandwidth extension (studio sound)", () => {
+  const bwe = vendored.packages.find((p) => p.pkg === "opus-bwe") as { version: string; licence: string; source: string; dir: string; files: string[][] } | undefined
+
+  it("is built here from Xiph's release, kept in git, and carries its BSD licence", () => {
+    expect(bwe, "opus-bwe in vendored.json").toBeDefined()
+    expect(bwe!.version).toBe("1.6.1")
+    expect(bwe!.licence).toBe("BSD-3-Clause")
+    expect(bwe!.source).toBe("vendor/opus-bwe@1.6.1")
+    expect(bwe!.dir).toBe("calls/vendor/opus-bwe@1.6.1")
+    // Xiph's COPYING, unchanged (opus-1.6.1/COPYING).
+    expect(bwe!.files).toContainEqual(["COPYING", "COPYING", "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"])
+    for (const [from, to, sha256] of bwe!.files) {
+      const file = join(root, bwe!.source, from)
+      expect(existsSync(file), from).toBe(true)
+      expect(createHash("sha256").update(readFileSync(file)).digest("hex"), from).toBe(sha256)
+      // Served for good (immutable): a changed build is a new name.
+      if (to !== "COPYING") expect(to, from).toContain(sha256.slice(0, 8))
+    }
+    for (const url of Object.values(STUDIO)) expect(bwe!.files.map(([, to]) => `/${bwe!.dir}/${to}`)).toContain(url)
+  })
+
+  it("is built by a script that pins Xiph's tarball and the compiler image", () => {
+    const build = read("tools/opus-bwe/build.sh")
+    expect(build).toContain("6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1")
+    expect(build).toMatch(/emscripten\/emsdk:[0-9.]+@sha256:[0-9a-f]{64}/)
+    expect(build).toContain("--network=none")
+    expect(read("scripts/vendor-assets.mjs")).toContain("p.source")
   })
 })

@@ -35,6 +35,9 @@ vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosIns
   },
 }))
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }))
+// Stopping billing asks first (UX review A20): answered yes unless a test says no.
+const confirmed = vi.hoisted(() => ({ yes: true, asked: [] as { title: string; description: string; confirmText?: string; destructive?: boolean; onConfirm: () => unknown }[] }))
+vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => (o: (typeof confirmed.asked)[number]) => { confirmed.asked.push(o); if (confirmed.yes) o.onConfirm() } }))
 // As the server sends them: admins as bare ids, members by user name.
 const members = {
   data: {
@@ -157,6 +160,21 @@ describe("a project's rates", () => {
     render(<ProjectRatesDialog projectId="p1" open onOpenChange={() => {}} onSaved={() => {}} />)
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop billing this project" })))
     expect(posted[0].url).toBe("/project/p1/rates/delete")
+  })
+
+  // UX review A20: one press deleted every rate.
+  it("asks, in red, before it deletes every rate, and Keep billing sends nothing", async () => {
+    confirmed.yes = false
+    confirmed.asked.length = 0
+    try {
+      render(<ProjectRatesDialog projectId="p1" open onOpenChange={() => {}} onSaved={() => {}} />)
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop billing this project" })))
+      expect(posted).toHaveLength(0)
+      expect(confirmed.asked[0]).toMatchObject({ title: "Stop billing this project?", confirmText: "Stop billing", destructive: true })
+      expect(confirmed.asked[0].description).toMatch(/each person's/)
+    } finally {
+      confirmed.yes = true
+    }
   })
 })
 

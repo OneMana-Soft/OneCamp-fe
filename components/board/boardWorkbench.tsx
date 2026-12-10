@@ -23,6 +23,7 @@ import { BOARD_KIT } from "@/components/board/boardKit"
 import { BOARD_TEMPLATES, lockedBackground } from "@/lib/board/templates"
 import { STYLE_FONT, STYLE_ROUGHNESS, isStickyNote, type BoardStyle, type SelectedNote } from "@/lib/board/notes"
 import { isFoldedNode, mindNodeOf } from "@/lib/board/mindMapTree"
+import { useBranchFollow, useSceneAny } from "@/components/board/foldFollow"
 import { findFromSearch, linkedFromSearch } from "@/lib/board/frames"
 import { selectedIn, whenSceneReady } from "@/lib/board/scene"
 import { frameDrawing, loadBoardViewport } from "@/lib/board/camera"
@@ -42,6 +43,7 @@ import { useTagHues } from "@/components/board/tagHues"
 import { useBoardVoting } from "@/components/board/useBoardVoting"
 import { BoardHereNow } from "@/components/board/boardHereNow"
 import { BoardMap } from "@/components/board/boardMap"
+import BoardCamera from "@/components/board/boardCamera"
 import { useBottomRow } from "@/components/board/bottomRow"
 import { SIDE_PANELS } from "@/components/board/boardSidePanel"
 import { BoardSideFrame, SidePanelShape } from "@/components/board/boardSideFrame"
@@ -53,6 +55,7 @@ import { lazyChunk } from "@/lib/loadChunk"
 import { useMedia } from "@/context/MediaQueryContext"
 import type { Dispatch } from "@reduxjs/toolkit"
 import { star, starOf, unstar } from "@/lib/places/starring"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 const TemplatePicker = dynamic(() => import("@/components/board/templatePicker"), { ssr: false })
 const SaveBoardTemplate = dynamic(() => import("@/components/board/saveBoardTemplate"), { ssr: false })
@@ -97,7 +100,7 @@ const NO_TAGS: readonly string[] = []
  * (miro-46), here so the star's code stays off the route's first load.
  */
 export interface BoardCommand {
-  kind: "note" | "mindMap" | "templates" | "frames" | "layers" | "tagFilter" | "addWork" | "find" | "saveTemplate" | "export" | "openFile" | "warm" | "code" | "star" | "unstar"
+  kind: "note" | "mindMap" | "templates" | "frames" | "layers" | "tagFilter" | "addWork" | "find" | "saveTemplate" | "export" | "deck" | "openFile" | "warm" | "code" | "star" | "unstar"
   at: number
   id?: string
 }
@@ -197,20 +200,9 @@ export function useBoardSelection(api: ExcalidrawImperativeAPI | null): BoardSel
 }
 
 /** Whether any mind map node is folded on the board: its badge's piece loads only then (miro-15). */
+const liveFold = (e: { isDeleted?: boolean; customData?: Record<string, unknown> | null }) => !e.isDeleted && isFoldedNode(e)
 export function useAnyFolded(api: ExcalidrawImperativeAPI | null): boolean {
-  const [any, setAny] = React.useState(false)
-  React.useEffect(() => {
-    if (!api) return
-    let last: readonly unknown[] | null = null
-    const read = (elements: readonly unknown[]) => {
-      if (elements === last) return
-      last = elements
-      setAny((elements as SceneElement[]).some((e) => !e.isDeleted && isFoldedNode(e)))
-    }
-    read(api.getSceneElements())
-    return api.onChange((els) => read(els))
-  }, [api])
-  return any
+  return useSceneAny(api, liveFold)
 }
 
 /**
@@ -330,6 +322,7 @@ export default function BoardWorkbench({
 }) {
   const selection = useBoardSelection(api)
   const anyFolded = useAnyFolded(api)
+  useBranchFollow(api, editable, provider.document)
   const [mindTasks, setMindTasks] = React.useState<SelectedNote[] | null>(null)
   // What's protected (miro-44): a protected selection gets no notes or frame bar (the server puts back any change to
   // it), only who protected it, and Lift protection for those who may.
@@ -410,7 +403,8 @@ export default function BoardWorkbench({
   const [saving, setSaving] = React.useState(false)
   // A code block being made (id null) or edited (miro-17).
   const [coding, setCoding] = React.useState<{ id: string | null } | null>(null)
-  const [exporting, setExporting] = React.useState(false)
+  // The export, opened from More › Export… (any format) or as the deck from the slides' outline (its PDF).
+  const [exporting, setExporting] = React.useState<null | "any" | "deck">(null)
   const [noteNow, setNoteNow] = React.useState(0)
   const fileRef = React.useRef<HTMLInputElement>(null)
 
@@ -437,7 +431,8 @@ export default function BoardWorkbench({
       const kind = command.kind
       setSide((open) => (open === kind ? null : kind))
     } else if (command.kind === "saveTemplate") setSaving(true)
-    else if (command.kind === "export") setExporting(true)
+    else if (command.kind === "export") setExporting("any")
+    else if (command.kind === "deck") setExporting("deck")
     else if (command.kind === "openFile") fileRef.current?.click()
     else if (command.kind === "note") setNoteNow(command.at)
     else if (command.kind === "code") setCoding({ id: command.id ?? null })
@@ -539,7 +534,7 @@ export default function BoardWorkbench({
         () => !here() && ++frames < 60,
         () => {
           if (here()) {
-            api.scrollToContent(place, { fitToContent: true, animate: true })
+            jumpToContent(api, place, { fitToContent: true, animate: true })
             return
           }
           // News, not a success: without a tone the toaster drew a green check for something gone.
@@ -616,6 +611,8 @@ export default function BoardWorkbench({
       <BoardHereNow provider={provider} api={api} boardId={boardId} host={host} editable={editable} synced={synced} />
       {/* The board's map, on a computer: a phone's board is small enough to cross with a finger. */}
       {!isMobile && <BoardMap api={api} host={host} />}
+      {/* Fit board, Fit selection, Back (miro-01 2, 3); its keys and Scroll back to content on a phone too. */}
+      <BoardCamera api={api} host={host} />
       <NoteTagChips api={api} tagHues={tagHues} filter={found ? NO_TAGS : filterTags} lit={found} selected={selection.ids} />
       {notesBar && <NotesBar api={api} ids={selection.notes} tagHues={tagHues} votes={votes} extra={protect && protect(true)} />}
       {editable && selection.editingNote && <HideExcalidrawPanel />}
@@ -625,7 +622,7 @@ export default function BoardWorkbench({
           <React.Suspense fallback={null}>
             {/* Keyed by its node: More and its state go with the node, so a bar that moves on (Delete branch selects
                 the parent) never keeps the last node's More open over the board. */}
-            <MindMapActions key={selection.mind!} api={api} node={selection.mind!} boardId={boardId} onTasks={setMindTasks} kit={BOARD_KIT} />
+            <MindMapActions key={selection.mind!} api={api} node={selection.mind!} boardId={boardId} onTasks={setMindTasks} kit={BOARD_KIT} presence={provider.awareness} />
           </React.Suspense>
           {protect && protect(true)}
         </Floating>
@@ -660,7 +657,7 @@ export default function BoardWorkbench({
       )}
       {saving && editable && <SaveBoardTemplate api={api} title={title} onClose={() => setSaving(false)} />}
       {coding && editable && api && <CodeBlockEditor api={api} id={coding.id} onClose={() => setCoding(null)} />}
-      {exporting && <BoardExport api={api} provider={provider} title={title} boardId={boardId} onClose={() => setExporting(false)} />}
+      {exporting && <BoardExport api={api} provider={provider} title={title} boardId={boardId} onClose={() => setExporting(null)} {...(exporting === "deck" ? { format: "pdf" as const, deck: true } : {})} />}
       {editable && (
         <input
           ref={fileRef}

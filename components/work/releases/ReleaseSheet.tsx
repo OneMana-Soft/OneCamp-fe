@@ -37,8 +37,11 @@ import { NAME_MOST, NOTES_MOST, doneWords, releasePath, targetWords, type Releas
 import { deletedTitle, offerUndo, restore } from "@/services/restoreService"
 import { StageChip, StatePill, useKeptRead } from "./releaseParts"
 import { ReleaseTaskWords, ShipRelease } from "./ShipRelease"
+import { withSvgChart } from "@/components/charts/svgChartCode"
+import { useUnsavedClose } from "@/components/ui/unsavedClose"
 
-const BurndownView = lazyView(() => import("./ReleaseBurndown"))
+// The burndown's chart code (components/charts/svgChartCode, V-1320) is asked for beside the view's, so it lands drawn.
+const BurndownView = lazyView(() => withSvgChart(import("./ReleaseBurndown")))
 const VIEWS = [
   { value: "overview", label: "Overview" },
   { value: "burndown", label: "Burndown" },
@@ -86,6 +89,9 @@ export function ReleaseSheet({
     ...(notes !== null && notes !== r.notes ? { notes } : {}),
   }
   const dirty = !!edits && Object.keys(edits).length > 0
+  // Edits not saved are lost on close: Escape, the scrim, a swipe or the x ask first (UX review A19).
+  const guard = useUnsavedClose(dirty ? "changes to this release" : null)
+  const close = () => guard(onClose)
 
   /** Runs a change, named, then reads the release and the list again; a refusal is said above the actions. */
   const act = async (what: string, run: () => Promise<unknown>, after?: () => void) => {
@@ -201,13 +207,13 @@ export function ReleaseSheet({
 
   if (sheet) {
     return (
-      <ResponsiveDialog title={title} description={r ? sheetLine(r) : undefined} footer={footer} onClose={onClose}>
+      <ResponsiveDialog title={title} description={r ? sheetLine(r) : undefined} footer={footer} onClose={close}>
         {body}
       </ResponsiveDialog>
     )
   }
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()}>
+    <Sheet open onOpenChange={(o) => !o && close()}>
       <SheetContent wide data-release-panel="" className="flex w-full flex-col">
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>

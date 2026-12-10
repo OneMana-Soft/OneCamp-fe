@@ -34,6 +34,14 @@ describe("the call's settings in the room's metadata", () => {
     expect(readCallMetadata(JSON.stringify({ board: { uuid: "b-1", by: "0x2" } })).board).toEqual({ uuid: "b-1", by: "0x2", draw: "everyone", guests: false })
   })
 
+  // CR 4990: a board a recording leaves out (its label keeps its exports in) is marked kept_from_recordings (CallControl
+  // stageBoard), so the recorder's page draws the people for it; only a true marks it.
+  it("reads whether a recording leaves the board out", () => {
+    const board = (kept: unknown) => readCallMetadata(JSON.stringify({ board: { uuid: "b-1", by: "0x2", draw: "everyone", kept_from_recordings: kept } })).board
+    expect(board(true)).toEqual({ uuid: "b-1", by: "0x2", draw: "everyone", guests: false, kept_from_recordings: true })
+    for (const kept of [false, "true", 1, null, undefined]) expect(board(kept), String(kept)).toEqual({ uuid: "b-1", by: "0x2", draw: "everyone", guests: false })
+  })
+
   // Slides control (meet-14): the frame everyone is shown rides as board.slide (CallControl tellBoard).
   it("reads the slide everyone is shown, and none for the whole board or one the server wouldn't have written", () => {
     const board = (slide: unknown) => readCallMetadata(JSON.stringify({ board: { uuid: "b-1", by: "0x2", draw: "everyone", slide } })).board

@@ -12,7 +12,8 @@
  */
 import * as React from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
+import { goBack } from "@/lib/navigation/back"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { Button } from "@/components/ui/button"
@@ -109,6 +110,7 @@ export function DocMobileThread({ docId, threadId }: { docId: string; threadId: 
 export function DocMobileNewThread({ docId }: { docId: string }) {
     const t = useDocThreads(docId)
     const router = useRouter()
+    const pathname = usePathname() || ""
     const pending = useUi(docId, (ui) => ui.pending)
 
     if (!pending) {
@@ -147,7 +149,8 @@ export function DocMobileNewThread({ docId }: { docId: string }) {
                     }}
                     onCancel={() => {
                         setUi(docId, { pending: null })
-                        router.back()
+                        // Back to the doc, also when the comment was opened from a link.
+                        goBack(router, pathname)
                     }}
                 />
             </CommentFoot>

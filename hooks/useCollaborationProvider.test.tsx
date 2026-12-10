@@ -135,7 +135,7 @@ describe("the collaboration connection", () => {
     await waitFor(() => expect(result.current.synced).toBe(true))
     // The fresh copy holds none of it: it was not merged.
     expect(text(result.current.provider!.document)).not.toContain("typed offline")
-    act(() => result.current.dismissRecovered())
+    act(() => result.current.dismissRecovered(result.current.recovered!.at))
     expect(result.current.recovered).toBeNull()
   })
 

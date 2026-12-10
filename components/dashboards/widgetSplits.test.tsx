@@ -114,7 +114,7 @@ describe("a breakdown widget (L32)", () => {
 // SLA state its reader doesn't read (SLAs off, a guest).
 describe("a breakdown by SLA (V-1062)", () => {
   const widget = { id: "w1", kind: "breakdown" as const, title: "", query: { by: "sla" as const, measure: "count" as const }, x: 0, y: 0, w: 6, h: 4 }
-  const sla = (key: string, name: string, open: number, done: number): InsightSlice => ({ ...slice(key, name, { open, done, overdue: 0 }), by: "sla" })
+  const sla = (key: string, name: string, open: number, done: number, rank?: number): InsightSlice => ({ ...slice(key, name, { open, done, overdue: 0 }), by: "sla", rank })
 
   it("is offered as By SLA, and saved under that name", async () => {
     fields.mockReturnValue({ fields: [], canEdit: false })
@@ -137,9 +137,19 @@ describe("a breakdown by SLA (V-1062)", () => {
     expect([...names].sort()).toEqual(["At risk", "Breached", "Met", "No SLA", "On track"])
   })
 
+  it("lists its states in the server's urgency rank, the busiest Met no higher than its place: Breached, At risk, On track, Met, No SLA (V-1180)", () => {
+    const slices = [sla("met", "Met", 0, 40, 4), sla("", "", 9, 0, 6), sla("on_track", "On track", 2, 0, 3), sla("breached", "Breached", 1, 0, 1), sla("at_risk", "At risk", 3, 0, 2)]
+    render(<DashboardWidget widget={widget} result={{ id: "w1", kind: "breakdown", data: { by: "sla", measure: "count", slices } }} loading={false} now={0} />)
+    const names = within(screen.getByRole("table")).getAllByRole("row").slice(1).map((r) => r.querySelector("td,th")?.textContent)
+    expect(names).toEqual(["Breached", "At risk", "On track", "Met", "No SLA"])
+  })
+
   it("says why it has nothing when no project it reads keeps SLA state (a list written as null)", () => {
     render(<DashboardWidget widget={widget} result={{ id: "w1", kind: "breakdown", data: { by: "sla", measure: "count", slices: null as unknown as InsightSlice[] } }} loading={false} now={0} />)
     expect(screen.queryByRole("table")).toBeNull()
     expect(screen.getByText(/No SLA state to count/i)).toBeTruthy()
+    // The same nothing comes for SLAs off and for a reader who can't read SLA state (V-1180):
+    // the line claims neither.
+    expect(screen.getByText(/No SLA state to count/i).textContent).toBe("No SLA state to count.")
   })
 })

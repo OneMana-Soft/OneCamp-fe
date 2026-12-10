@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import { existsSync, readFileSync } from "fs"
 import path from "path"
 
+import { chainOf, walk } from "../scripts/fluidity/reach.mjs"
+
 // What opening Admin downloads. The page imported all thirty-six of its cards
 // up front, the AI tab's 2,761-line models card and the GitHub, apps, webhooks
 // and MCP cards among them, so opening Members (the default section) fetched
@@ -73,5 +75,30 @@ describe("opening Admin", () => {
 
   it("would see one: the walk follows a static import", () => {
     expect(staticReach("components/admin/userCard.tsx").has("components/admin/AdminUserList.tsx")).toBe(true)
+  })
+})
+
+// Admin › Webhooks: an outgoing webhook's waiting and failed list comes when its row first opens (WebhooksCard's
+// lazyPart), and a try's sheet when a try is first opened (its lazyDialog). A new chunk that reaches the shared core
+// re-cuts every route's chunks (LEAD-RULES, 30 Oct 00:13), so the card hands the list its client, its toast and its
+// error row (whose lib/http/loadFailure toasts).
+describe("Admin › Webhooks' chunks of their own", () => {
+  const PIECES = ["components/admin/WebhookDeliveries.tsx", "components/admin/WebhookDeliverySheet.tsx"]
+  const CORE = ["lib/axiosInstance.ts", "hooks/useFetch.ts", "hooks/use-toast.ts", "hooks/usePost.ts"]
+
+  it("come with no static import of the card", () => {
+    const reach = staticReach("components/admin/WebhooksCard.tsx")
+    expect([...PIECES, "components/admin/webhookDeliveries.ts"].filter((f) => reach.has(f))).toEqual([])
+    const card = readFileSync(path.join(ROOT, "components/admin/WebhooksCard.tsx"), "utf8")
+    expect(card).toMatch(/lazyPart<WebhookDeliveriesProps>\(\(\) => import\("@\/components\/admin\/WebhookDeliveries"\)/)
+    expect(card).toMatch(/lazyDialog\(\(\) => import\("@\/components\/admin\/WebhookDeliverySheet"\)/)
+  })
+
+  it("reach no shared core", () => {
+    for (const piece of PIECES) {
+      const { files, packages } = walk([piece]) as { files: Map<string, string | null>; packages: Array<[string, string]> }
+      expect(CORE.filter((f) => files.has(f)).map((f) => chainOf(files, f)), piece).toEqual([])
+      expect(packages.map(([spec]) => spec).filter((spec) => /^(swr|react-redux|@reduxjs\/)/.test(spec)), piece).toEqual([])
+    }
   })
 })

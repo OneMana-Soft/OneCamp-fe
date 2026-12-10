@@ -1,5 +1,5 @@
 // The functions a formula's editor lists, and the editing helpers it uses.
-// The server defines and runs the functions (business/Formula, 94 of them);
+// The server defines and runs the functions (business/Formula, 155 of them);
 // formula.test.ts keeps this list the same as its own. The editor's alone
 // (FormulaEditor, a chunk of its own): no table's first screen carries it.
 
@@ -9,7 +9,7 @@ export interface FormulaFunction {
   about: string
 }
 
-export const FORMULA_FUNCTIONS: { group: string; items: FormulaFunction[] }[] = [
+export const FORMULA_FUNCTIONS: { group: string; items: FormulaFunction[]; otherRows?: boolean }[] = [
   {
     group: "Logic",
     items: [
@@ -26,6 +26,10 @@ export const FORMULA_FUNCTIONS: { group: string; items: FormulaFunction[] }[] = 
       { name: "IFS", syntax: "IFS(test, value, test, value, …, otherwise)", about: "The value after the first test that holds; IF without the nesting" },
       { name: "XOR", syntax: "XOR(a, b, …)", about: "Whether an odd number of them are true" },
       { name: "ERROR", syntax: "ERROR(why)", about: "Marks the row as wrong, saying why; ISERROR finds it" },
+      { name: "ISNUMBER", syntax: "ISNUMBER(value)", about: "Whether it's a number" },
+      { name: "ISTEXT", syntax: "ISTEXT(value)", about: "Whether it's text" },
+      { name: "ISLOGICAL", syntax: "ISLOGICAL(value)", about: "Whether it's TRUE or FALSE" },
+      { name: "ISDATE", syntax: "ISDATE(value)", about: "Whether it's a date" },
     ],
   },
   {
@@ -35,6 +39,7 @@ export const FORMULA_FUNCTIONS: { group: string; items: FormulaFunction[] }[] = 
       { name: "AVERAGE", syntax: "AVERAGE(a, b, …)", about: "The average, leaving out blanks" },
       { name: "MIN", syntax: "MIN(a, b, …)", about: "The smallest" },
       { name: "MAX", syntax: "MAX(a, b, …)", about: "The largest" },
+      { name: "MEDIAN", syntax: "MEDIAN(a, b, …)", about: "The middle one, a list's items included" },
       { name: "ROUND", syntax: "ROUND(number, places)", about: "Rounded to a number of decimal places" },
       { name: "ROUNDUP", syntax: "ROUNDUP(number, places)", about: "Rounded away from zero" },
       { name: "ROUNDDOWN", syntax: "ROUNDDOWN(number, places)", about: "Rounded toward zero" },
@@ -56,6 +61,46 @@ export const FORMULA_FUNCTIONS: { group: string; items: FormulaFunction[] }[] = 
       { name: "COUNT", syntax: "COUNT(a, b, …)", about: "How many are numbers, a list's items included" },
       { name: "COUNTA", syntax: "COUNTA(a, b, …)", about: "How many aren't empty, a list's items included" },
       { name: "COUNTALL", syntax: "COUNTALL(a, b, …)", about: "How many there are, empty ones included" },
+      { name: "TRUNC", syntax: "TRUNC(number, places)", about: "Cut off past the places given, toward zero" },
+      { name: "QUOTIENT", syntax: "QUOTIENT(a, b)", about: "How many whole times b goes into a" },
+      { name: "MROUND", syntax: "MROUND(number, multiple)", about: "To the nearest multiple, like MROUND(10, 3) is 9" },
+      { name: "GCD", syntax: "GCD(a, b, …)", about: "The largest whole number that divides them all" },
+      { name: "LCM", syntax: "LCM(a, b, …)", about: "The smallest whole number they all divide" },
+      { name: "FACT", syntax: "FACT(n)", about: "1 × 2 × … × n" },
+      { name: "ISEVEN", syntax: "ISEVEN(number)", about: "Whether its whole part is even" },
+      { name: "ISODD", syntax: "ISODD(number)", about: "Whether its whole part is odd" },
+      { name: "LOG10", syntax: "LOG10(number)", about: "The logarithm in base 10" },
+      { name: "SIN", syntax: "SIN(angle)", about: "The sine of an angle in radians" },
+      { name: "COS", syntax: "COS(angle)", about: "The cosine of an angle in radians" },
+      { name: "TAN", syntax: "TAN(angle)", about: "The tangent of an angle in radians" },
+      { name: "ASIN", syntax: "ASIN(number)", about: "The angle whose sine it is, in radians" },
+      { name: "ACOS", syntax: "ACOS(number)", about: "The angle whose cosine it is, in radians" },
+      { name: "ATAN", syntax: "ATAN(number)", about: "The angle whose tangent it is, in radians" },
+      { name: "ATAN2", syntax: "ATAN2(x, y)", about: "The angle from the x axis to the point (x, y), in radians" },
+      { name: "SINH", syntax: "SINH(number)", about: "The hyperbolic sine" },
+      { name: "COSH", syntax: "COSH(number)", about: "The hyperbolic cosine" },
+      { name: "TANH", syntax: "TANH(number)", about: "The hyperbolic tangent" },
+      { name: "DEGREES", syntax: "DEGREES(angle)", about: "Radians in degrees" },
+      { name: "RADIANS", syntax: "RADIANS(angle)", about: "Degrees in radians" },
+    ],
+  },
+  {
+    group: "Statistics",
+    items: [
+      { name: "PRODUCT", syntax: "PRODUCT(a, b, …)", about: "Multiplied together" },
+      { name: "SUMSQ", syntax: "SUMSQ(a, b, …)", about: "Their squares added up" },
+      { name: "SUMPRODUCT", syntax: "SUMPRODUCT(list, list)", about: "Two lists multiplied item by item, then added up" },
+      { name: "MODE", syntax: "MODE(a, b, …)", about: "The number that comes most often" },
+      { name: "STDEV", syntax: "STDEV(a, b, …)", about: "How spread out a sample is (standard deviation)" },
+      { name: "STDEVP", syntax: "STDEVP(a, b, …)", about: "How spread out all of them are" },
+      { name: "VAR", syntax: "VAR(a, b, …)", about: "A sample's variance" },
+      { name: "VARP", syntax: "VARP(a, b, …)", about: "The variance of all of them" },
+      { name: "LARGE", syntax: "LARGE(list, 2)", about: "The second largest, or whichever you ask" },
+      { name: "SMALL", syntax: "SMALL(list, 2)", about: "The second smallest, or whichever you ask" },
+      { name: "PERCENTILE", syntax: "PERCENTILE(list, 0.9)", about: "The value 90% of the way up" },
+      { name: "QUARTILE", syntax: "QUARTILE(list, 1)", about: "A quarter mark, 0 to 4; 2 is the median" },
+      { name: "RANK", syntax: "RANK(value, list)", about: "Its place, the largest first; TRUE after the list puts the smallest first" },
+      { name: "COUNTUNIQUE", syntax: "COUNTUNIQUE(a, b, …)", about: "How many different values" },
     ],
   },
   {
@@ -80,6 +125,13 @@ export const FORMULA_FUNCTIONS: { group: string; items: FormulaFunction[] }[] = 
       { name: "REGEX_MATCH", syntax: "REGEX_MATCH(text, \"pattern\")", about: "Whether a regular expression matches" },
       { name: "REGEX_EXTRACT", syntax: "REGEX_EXTRACT(text, \"pattern\")", about: "The first match, or its first group" },
       { name: "REGEX_REPLACE", syntax: "REGEX_REPLACE(text, \"pattern\", with)", about: "Every match swapped; $1 is a group" },
+      { name: "PROPER", syntax: "PROPER(text)", about: "Each word starting with a capital" },
+      { name: "TEXTJOIN", syntax: "TEXTJOIN(\", \", TRUE, a, b, …)", about: "Joined with a separator; TRUE leaves out empty ones" },
+      { name: "SPLIT", syntax: "SPLIT(text, \",\")", about: "The parts between the separators, as a list" },
+      { name: "EXACT", syntax: "EXACT(a, b)", about: "Whether two texts are the same, capitals and all" },
+      { name: "CHAR", syntax: "CHAR(65)", about: "The character with that number: A" },
+      { name: "CODE", syntax: "CODE(text)", about: "The first character's number" },
+      { name: "CLEAN", syntax: "CLEAN(text)", about: "Without tabs, line breaks and other characters that don't print" },
     ],
   },
   {
@@ -110,6 +162,12 @@ export const FORMULA_FUNCTIONS: { group: string; items: FormulaFunction[] }[] = 
       { name: "IS_AFTER", syntax: "IS_AFTER(date, date)", about: "Whether the first comes after the second" },
       { name: "TONOW", syntax: "TONOW(date)", about: "Whole days between the date and today" },
       { name: "FROMNOW", syntax: "FROMNOW(date)", about: "Whole days between today and the date" },
+      { name: "DATE", syntax: "DATE(2026, 12, 31)", about: "The day of a year, month and day" },
+      { name: "EDATE", syntax: "EDATE(date, 3)", about: "The same day, months on (or back, below 0)" },
+      { name: "EOMONTH", syntax: "EOMONTH(date, 0)", about: "The last day of the month, months on" },
+      { name: "DAYS", syntax: "DAYS(end, start)", about: "Whole days from start to end" },
+      { name: "QUARTER", syntax: "QUARTER(date)", about: "Its quarter of the year, 1 to 4" },
+      { name: "ISOWEEKNUM", syntax: "ISOWEEKNUM(date)", about: "Its week of the year, as ISO counts them (Monday first)" },
     ],
   },
   {
@@ -123,6 +181,22 @@ export const FORMULA_FUNCTIONS: { group: string; items: FormulaFunction[] }[] = 
       { name: "FILTER", syntax: "FILTER(list, CURRENT() > 100)", about: "The items a test holds for; CURRENT() is each one" },
       { name: "MAP", syntax: "MAP(list, UPPER(CURRENT()))", about: "A value worked out for each item" },
       { name: "CURRENT", syntax: "CURRENT()", about: "The item FILTER or MAP is looking at" },
+      { name: "INDEX", syntax: "INDEX(list, 2)", about: "The list's item at a place, counting from 1" },
+      { name: "MATCH", syntax: "MATCH(\"Acme\", list)", about: "The place of the first item equal to it" },
+      { name: "XLOOKUP", syntax: "XLOOKUP(\"Acme\", {Vendor}.{Name}, {Vendor}.{Amount}, 0)", about: "The item of one list at the place another has the key; then what to give when none has" },
+    ],
+  },
+  {
+    // A table's whole columns (business/Formula columns.go): a task's
+    // formula reads its own task, so its editor leaves these out.
+    group: "Other rows",
+    otherRows: true,
+    items: [
+      { name: "ALL", syntax: "ALL({Field})", about: "A field's whole column, for a total: every row of the table you can open, even those a view filters out. {Price} / SUM(ALL({Price})) is a share" },
+      { name: "SUMIF", syntax: "SUMIF(ALL({Status}), \"Done\", ALL({Price}))", about: "A column added up over the rows that meet a condition, like \"Done\" or \">100\"" },
+      { name: "AVERAGEIF", syntax: "AVERAGEIF(ALL({Status}), \"Done\", ALL({Price}))", about: "A column's average over the rows that meet a condition" },
+      { name: "COUNTIF", syntax: "COUNTIF(ALL({Status}), \"Done\")", about: "How many rows meet a condition" },
+      { name: "LOOKUP", syntax: "LOOKUP(\"Acme\", ALL({Name}), ALL({Price}))", about: "Another row's cell: the Price of the first row whose Name is \"Acme\"" },
     ],
   },
   {

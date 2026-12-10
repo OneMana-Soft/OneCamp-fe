@@ -12,7 +12,7 @@ import { Provider } from "react-redux"
 // drawer had no Follow thread (V-724), and a DM reply's offered Edit to
 // anyone and Delete to no one. Each is now the list's sheet.
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => null }))
 vi.mock("@/hooks/useCopyToClipboard", () => ({ useCopyToClipboard: () => ({ copy: vi.fn() }) }))
 vi.mock("@/hooks/useLater", () => ({ useSavedEntry: () => undefined, useLaterActions: () => ({ save: vi.fn(async () => {}), remove: vi.fn(async () => {}) }) }))
 vi.mock("@/components/message/chatFace", () => ({ ChatFace: () => <span data-face="" /> }))

@@ -6,6 +6,7 @@ import { installPointerEvent } from "@/lib/testing/pointerEvent"
 import { FEEDBACK } from "@/lib/ui/feedback"
 import type { TableField, TableRow } from "@/services/tableService"
 import type { CellsRecord, CellsWrite } from "@/lib/tables/cellsWrite"
+import { wasSaid } from "@/lib/http/writeSaid"
 
 // The grid's one edit path, as a stand-in: the batch sent, nothing taken by an Undo.
 vi.mock("@/lib/tables/cellsWrite", () => ({ writeCells: async (_record: unknown, c: CellsWrite) => ({ answer: await c.send(), undone: false }) }))
@@ -25,6 +26,9 @@ vi.mock("@/components/table/rangePiece", async (real) => {
 })
 const ledger = vi.hoisted(() => ({ batchRows: vi.fn(async () => ({ change_set: "c1", created: [], updated: [], deleted: [] })), undoChange: vi.fn() }))
 vi.mock("@/lib/tables/ledger", () => ledger)
+// What the range says, through its shell's toast.
+const toast = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/use-toast", async (real) => ({ ...(await real<typeof import("@/hooks/use-toast")>()), toast: (...a: unknown[]) => toast(...a) }))
 
 import { useGridRange } from "@/components/table/gridRange"
 
@@ -51,7 +55,7 @@ function Grid() {
       onChange: () => undefined,
       select: (b) => range.select(b),
       // The grid's one edit path (useCellCommit), as a stand-in: the batch sent, nothing taken by an Undo.
-      cells: {} as CellsRecord,
+      cells: { said: wasSaid } as unknown as CellsRecord,
       // The toasts' one Undo path (useCellCommit's undo), as a stand-in.
       undo: (set) => ledger.undoChange(set),
     }),
@@ -168,5 +172,34 @@ describe("a grid's range before its piece lands, then after", () => {
     expect(screen.getByRole("status").textContent).toBe("2 cells selected, 2 rows by 1 column")
     expect(fireEvent.keyDown(cell("0:0"), { key: "Escape" })).toBe(false)
     expect(screen.getByRole("status").textContent).toBe("")
+  })
+})
+
+// CR-617 F1: a paste over a cell a table's edit rule locks for its writer goes
+// to the server, which refuses the batch in the rule's own words (403 with
+// locked). The shell reads the refusal for the piece (its kit's failure): a
+// member who edits the table is told the rule's words, never that they may
+// only view it. A viewer's refusal (403 with read_only) still says that.
+describe("a range's write the server refuses (403)", () => {
+  const WHY = "This row is locked: only the person who added it edits it. The table's owner or an admin can change that."
+  const VIEWER = "You can view this table, not change it"
+  const pasteRefused = async (data: Record<string, unknown>) => {
+    await act(async () => gate.open())
+    ledger.batchRows.mockClear()
+    toast.mockClear()
+    ledger.batchRows.mockRejectedValueOnce({ response: { status: 403, data } })
+    render(<Grid />)
+    fireEvent.paste(cell("1:1"), { clipboardData: { getData: (type: string) => (type === "text/plain" ? "x" : "") } })
+    await waitFor(() => expect(toast).toHaveBeenCalled())
+    expect(ledger.batchRows).toHaveBeenCalledTimes(1)
+    return toast.mock.calls.map(([t]) => (t as { title?: string }).title)
+  }
+
+  it("by an edit rule, says the rule's words, never that the reader may only view", async () => {
+    expect(await pasteRefused({ msg: WHY, locked: true })).toEqual([WHY])
+  })
+
+  it("for a reader who may only view the table, still says so", async () => {
+    expect(await pasteRefused({ msg: "You can view this table. Its owner chooses who edits it.", read_only: true })).toEqual([VIEWER])
   })
 })

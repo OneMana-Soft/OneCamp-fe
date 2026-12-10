@@ -84,6 +84,13 @@ describe("the forecast chip", () => {
     }
   })
 
+  it("holds its place only while it's read: an answer with no forecast in it draws nothing, not a grey slot for ever (V-1156)", () => {
+    read.data = { msg: "ok", data: null }
+    const { container } = render(<ForecastChip projectId="p1" />)
+    expect(container.querySelector("[data-forecast='loading']")).toBeNull()
+    expect(container.innerHTML).toBe("")
+  })
+
   it("says when the work lands at its pace, and its card the range and the pace", async () => {
     read.data = forecast()
     render(<ForecastChip projectId="p1" />)

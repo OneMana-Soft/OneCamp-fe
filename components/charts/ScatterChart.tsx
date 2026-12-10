@@ -68,11 +68,14 @@ export function niceCeil(v: number): number {
 export function ScatterChart({ title, subtitle, points, guides = [], band, xDomain, xTicks, yFormat, summary, empty, color = "var(--camp-sky)", linkLabel = "Open", actions, className }: ScatterChartProps) {
   const [tip, setTip] = React.useState<ScatterPoint | null>(null)
   const top = niceCeil(Math.max(0, ...points.map((p) => p.y), ...guides.map((g) => g.y), band?.to ?? 0))
-  const yPx = (v: number) => PAD_Y + (H - 2 * PAD_Y) * (1 - Math.min(v, top) / top)
+  // Below zero (a table's scatter of any two numbers), the axis reaches as far down, round.
+  const low = Math.min(0, ...points.map((p) => p.y))
+  const bottom = low < 0 ? -niceCeil(-low) : 0
+  const yPx = (v: number) => PAD_Y + (H - 2 * PAD_Y) * (1 - (Math.min(v, top) - bottom) / (top - bottom))
   const [x0, x1] = xDomain
   // A 3% margin each side, so a point on the first or last day isn't cut in half.
-  const xPct = (x: number) => 3 + (94 * (x - x0)) / Math.max(x1 - x0, 1)
-  const ticks = [0, top / 2, top]
+  const xPct = (x: number) => 3 + (94 * (x - x0)) / (x1 - x0 || 1)
+  const ticks = bottom < 0 ? [bottom, 0, top] : [0, top / 2, top]
   const drawn = [...points.filter((p) => p.muted), ...points.filter((p) => !p.muted)]
   return (
     <figure

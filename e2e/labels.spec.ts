@@ -109,11 +109,13 @@ test.describe("a board's sensitivity label (miro-44 L)", () => {
     await expect(chip).toBeVisible()
     await page.screenshot({ path: test.info().outputPath("board-cluster-1280-light.png") })
 
-    // Share: the external link says the label and can't be turned on.
+    // Share: the external link says the label and can't be turned on, and the Guests section under it (an invite is a
+    // guest link too, boardGuestInvite.tsx) says the label in place of its form.
     await page.getByRole("button", { name: "Share", exact: true }).click()
     const share = page.getByRole("dialog").filter({ has: page.locator("[data-guest-link-card]") })
     await expect(share.getByText("Off · Labelled Confidential")).toBeVisible()
-    await expect(share.locator("[data-label-held='no_guest_links']")).toContainText("Labelled Confidential · No guest links")
+    await expect(share.locator("[data-guest-link-card] [data-label-held='no_guest_links']")).toContainText("Labelled Confidential · No guest links")
+    await expect(share.locator("[data-guest-invites] [data-label-held='no_guest_links']")).toContainText("Labelled Confidential · No guest links")
     await expect(share.getByRole("switch", { name: "Anyone with the link" })).toBeDisabled()
     await page.keyboard.press("Escape")
     await expect(share).toHaveCount(0)

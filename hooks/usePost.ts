@@ -652,9 +652,16 @@ export const usePost = () => {
         }
         // When this hook says what went wrong, the global error toast stands
         // down for the request: there is one toast on screen at a time, and
-        // the two used to replace each other, the vaguer one last.
+        // the two used to replace each other, the vaguer one last. Left to the
+        // global toast, a failure still leads with the caller's failureTitle,
+        // carried on the request (DESIGN-REVIEWER-10, HOUSE-2).
         const ownsErrorToast = !options.quiet && !!(showToast || options.showErrorToast)
-        const config = ownsErrorToast || options.quiet || options.showErrorToast === false ? { suppressErrorToast: true } : undefined
+        const config =
+            ownsErrorToast || options.quiet || options.showErrorToast === false
+                ? { suppressErrorToast: true }
+                : options.failureTitle
+                  ? { failureTitle: options.failureTitle }
+                  : undefined
 
         busy.current = true
         setIsSubmitting(true)

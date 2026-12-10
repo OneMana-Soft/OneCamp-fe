@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { SearchInput } from "@/components/ui/search-input"
 import { PostEndpointUrl } from "@/services/endPoints"
 import { AdminGet } from "@/services/endpoints/admin"
+import { loadEveryMember, type MembersPage } from "@/components/admin/everyMember"
 import { UserProfileDataInterface } from "@/types/user"
 import axiosInstance from "@/lib/axiosInstance"
 import { usePost } from "@/hooks/usePost"
@@ -37,28 +38,8 @@ interface AddAdminDialogProps {
   onSuccess: () => void
 }
 
-type Page = { data?: UserProfileDataInterface[]; has_more?: boolean }
-
-/** Members are read 100 at a time; the server pages, and sets no cap. */
-const PAGE_SIZE = 100
 /** Rows drawn at once. More than this, and the search box narrows them. */
 const SHOWN = 50
-
-/**
- * Every member, page by page. The picker used to read the first 50 and stop,
- * so in a bigger workspace most people could never be made an admin from here.
- */
-export async function loadEveryMember(get: (url: string) => Promise<Page>): Promise<UserProfileDataInterface[]> {
-  const out: UserProfileDataInterface[] = []
-  // 100 pages of 100 is far past any workspace this runs; the bound only stops
-  // a server that always says "more" from looping forever.
-  for (let page = 0; page < 100; page++) {
-    const res = await get(`${AdminGet.GetAdminUserList}?pageIndex=${page}&pageSize=${PAGE_SIZE}`)
-    out.push(...(res.data ?? []))
-    if (!res.has_more) break
-  }
-  return out
-}
 
 /**
  * Who can be made an admin: active members who aren't one already. The member
@@ -146,7 +127,7 @@ export const AddAdminDialog: React.FC<AddAdminDialogProps> = ({
     if (!open) return
     let cancelled = false
     setLoaded({ state: "loading" })
-    const get = (url: string) => axiosInstance.get(url).then((r) => r.data as Page)
+    const get = (url: string) => axiosInstance.get(url).then((r) => r.data as MembersPage)
     Promise.all([loadEveryMember(get), get(`${AdminGet.GetAdminAdminList}?pageIndex=0&pageSize=500`)])
       .then(([members, admins]) => {
         if (!cancelled) setLoaded({ state: "ready", candidates: adminCandidates(members, admins.data ?? []) })

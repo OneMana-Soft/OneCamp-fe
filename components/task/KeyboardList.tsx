@@ -15,20 +15,32 @@ import { createSelectionStore, type SelectionStore } from "@/lib/listSelection"
 import type { RootState } from "@/store/store"
 import { cn } from "@/lib/utils/helpers/cn"
 import { LIST_FIELDS, PROJECT_FIELDS, type ListField } from "@/lib/listKeys"
+import type { WorkCommandId } from "@/lib/work/workKeys"
+import { loadWorkWords } from "@/lib/work/workCode"
 import type { CycleChoice } from "@/lib/work/backlog"
 import type { StatusOption } from "@/lib/taskStatus"
 import type { TaskInfoInterface } from "@/types/task"
 
 // The bar for a selection, with its pickers, is a chunk of its own: nothing
 // shows it until a task is selected, and it was 13 KB of the project route's
-// first screen (app/firstLoad.test.ts).
-const BulkTaskBar = dynamic(() => import("@/components/task/BulkTaskBar").then((m) => m.BulkTaskBar), { loading: () => null })
+// first screen (app/firstLoad.test.ts). The Work Commands' words it shows (its
+// buttons', its palette actions') are handed in with it, from their one chunk.
+const BulkTaskBar = dynamic(
+  () =>
+    Promise.all([import("@/components/task/BulkTaskBar"), loadWorkWords()]).then(([m, words]) => {
+      const Bar = (props: Omit<React.ComponentProps<typeof m.BulkTaskBar>, "words">) => <m.BulkTaskBar {...props} words={words} />
+      return Bar
+    }),
+  { loading: () => null },
+)
 
 /**
  * A list or board of tasks worked from the keyboard (lib/listKeys): J and K
  * move, X selects, Enter opens, S, A, T and P change what is selected, with
  * the selection's toolbar at the foot; on a project's backlog, Shift+C moves
- * it into a cycle. Rows and cards inside mark themselves with data-task-id
+ * it into a cycle. The other Work Commands' keys (I, H, M then B or X, the
+ * copies, Delete: lib/work/workKeys) run through the bar too, and Space
+ * peeks at a task beside the list (hooks/useListKeyboard). Rows and cards inside mark themselves with data-task-id
  * and read their selection with useRowSelected (the keys' place is painted).
  * On a phone the list is as it was.
  */
@@ -60,10 +72,12 @@ export function KeyboardList({
   const [store] = React.useState(createSelectionStore)
   const ref = React.useRef<HTMLDivElement>(null)
   const [picker, setPicker] = React.useState<ListField | null>(null)
+  // A key's other Work Command (I, H, M then B, the copies, Delete), run by the bar for the selection.
+  const [command, setCommand] = React.useState<WorkCommandId | null>(null)
   const { isMobile } = useMedia()
   // A project's lists offer its milestones (Shift+M); its backlog, its cycles too (Shift+C).
   const fields = cycles ? (listProjectId ? PROJECT_WITH_CYCLE : WITH_CYCLE) : listProjectId ? PROJECT_FIELDS : LIST_FIELDS
-  useListKeyboard({ containerRef: ref, store, enabled: !isMobile && !paused, onEdit: setPicker, fields })
+  useListKeyboard({ containerRef: ref, store, enabled: !isMobile && !paused, onEdit: setPicker, onCommand: setCommand, fields })
   // Another page, a filter or a change that moved a task off the list: what
   // went is no longer selected, so nothing out of sight is changed.
   React.useEffect(() => store.keepOnly(new Set(tasks.map((t) => t.task_uuid))), [store, tasks])
@@ -82,6 +96,8 @@ export function KeyboardList({
             cycles={cycles}
             picker={picker}
             onPicker={setPicker}
+            command={command}
+            onCommand={setCommand}
             placement={placement}
           />
         )}

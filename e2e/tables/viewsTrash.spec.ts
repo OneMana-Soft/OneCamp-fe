@@ -3,6 +3,7 @@ import { expect, test, type Locator } from "@playwright/test"
 import { SAM, reviewShot } from "../stubbedApp"
 import { TableServer } from "./tableServer"
 import { expectTouchSize } from "../touchTarget"
+import { toast } from "../toasts"
 
 // H2b-3: a deleted view went for good in the app, while the API's trash kept it
 // and brought it back (tables.trash.restore). The app's trash now lists a
@@ -62,7 +63,7 @@ for (const device of [
 
     await press(restore)
     await expect.poll(() => server.restores, { timeout: 15_000 }).toEqual([{ views: [PIPELINE] }])
-    await expect(page.getByText("Restored the view “Pipeline”", { exact: true })).toBeVisible()
+    await expect(toast(page, "Restored the view “Pipeline”")).toBeVisible()
     await expect(page.getByText("The trash is empty")).toBeVisible()
     await press(page.getByRole("button", { name: "Done", exact: true }))
 

@@ -39,3 +39,8 @@ export function backgroundName(b: Background): string {
       return "Your scene"
   }
 }
+
+/** Studio sound's switch: its name and its line. */
+export const STUDIO_SOUND = { name: "Studio sound", detail: "Fuller voice from Bluetooth headsets, on this device" } as const
+/** Said under it while it is rebuilding this microphone's highs (the microphone is narrowband). */
+export const STUDIO_ACTING = "Filling out your headset's voice now"

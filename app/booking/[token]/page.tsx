@@ -3,7 +3,7 @@
 // A guest's own booking, from the link they were given (content.md K06,
 // manage): the ticket in the public frame, and ways to move or cancel it.
 
-import { use, useEffect, useState } from "react"
+import { Suspense, use, useEffect, useState } from "react"
 import { Loader2 } from "@/lib/icons"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -17,7 +17,7 @@ import { BookingSpot, longDay, slotTime, zoneLabel } from "@/components/booking/
 import { CalendarLinks, MovePicker } from "@/components/booking/MoveBooking"
 // The card takes the booking page's widths, so this page reaches BookingFlow as /book/[slug] does and the two
 // pages keep one chunk pool (release-1011/logs/cal-43/g7h2w/HANDBACK-1118b.txt).
-import { STEP_WIDTH } from "@/components/booking/BookingFlow"
+import { BookingAnswers, STEP_WIDTH } from "@/components/booking/BookingFlow"
 
 export default function ManageBooking({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params)
@@ -138,6 +138,12 @@ export default function ManageBooking({ params }: { params: Promise<{ token: str
                 <CalendarLinks id={booking.booking_id} title={`${booking.title} with ${booking.owner_name}`} start={booking.start} end={booking.end} />
               ) : null}
             </div>
+            {/* What they answered when they booked (gcal-7 H3), from the questions' chunk: only a booking with answers loads it. */}
+            {booking.answers?.length ? (
+              <Suspense fallback={null}>
+                <BookingAnswers answers={booking.answers} />
+              </Suspense>
+            ) : null}
             {movedHere && booking.owner_told && !booking.cancelled ? (
               <p className="mt-4 text-ui-sm text-ink-2" data-moved-line="">
                 {owner} has been told.

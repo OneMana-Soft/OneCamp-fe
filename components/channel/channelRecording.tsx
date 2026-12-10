@@ -5,6 +5,7 @@ import { usePost } from "@/hooks/usePost"
 import { useWorkspaceAdmin } from "@/hooks/useMyId"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { ChatGet, ChatPost } from "@/services/endpoints/chat"
+import { ChatRecordingPost } from "@/services/endpoints/chat.recordings"
 import type { ChannelInfoInterfaceResp } from "@/types/channel"
 import type { RecordingPaginationResRaw } from "@/types/recording"
 import { RecordingsView } from "@/components/recording/RecordingsView"
@@ -30,6 +31,7 @@ export const ChannelRecording = ({ channelId }: { channelId: string }) => {
             pick={fromChannel}
             call={{ kind: "channel", id: channelId }}
             subtitle={name ? `Calls recorded in #${name}.` : "Calls recorded in this channel."}
+            onRestore={(egressId) => post.makeRequest({ apiEndpoint: ChatRecordingPost.RestoreChannelRecording, appendToUrl: `/${egressId}`, quiet: true })}
             onDelete={
                 isAdmin
                     ? (egressId) => post.makeRequest({ apiEndpoint: ChatPost.DeleteChannelRecording, appendToUrl: `/${egressId}`, showToast: true }).then((answer) => { if (!answer) throw new Error("not deleted") })

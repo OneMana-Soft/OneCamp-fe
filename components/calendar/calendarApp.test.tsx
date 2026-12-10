@@ -31,8 +31,17 @@ let taskList: unknown[] = []
 const now = TEST_TODAY
 const iso = (d: number, h: number) => new Date(now.getFullYear(), now.getMonth(), d, h).toISOString()
 const standup = () => ({ event_uuid: "e1", event_title: "Standup", event_start_time: iso(now.getDate(), 9), event_end_time: iso(now.getDate(), 10), event_created_by: { user_uuid: "me", user_name: "Sam" } })
-// Asking the events and the tasks again (and patching the events' copy).
+// Asking the events and the tasks again (and patching the events' copy). The
+// events are kept by month: refetch is the month of the clock's today, where
+// the events here are; each other month's key has a mutate of its own.
 const refetch = vi.fn()
+const otherMonths = new Map<string, ReturnType<typeof vi.fn>>()
+const thisMonth = () => {
+  const at = new Date()
+  return `startDate=${new Date(at.getFullYear(), at.getMonth(), 1).toISOString()}&`
+}
+const eventsMutate = (url: string) =>
+  url.includes(thisMonth()) ? refetch : otherMonths.get(url) ?? otherMonths.set(url, vi.fn()).get(url)!
 // The server's optional features (useClientConfig), asked of nothing here:
 // repeats are off, as on a server whose calendar isn't in its one store,
 // unless a test says they're on.
@@ -42,14 +51,34 @@ vi.mock("@/hooks/useClientConfig", async (importOriginal) => ({
   useFeature: (name: string) => repeatsOn && name === "calendar_repeats",
 }))
 const NO_REPEATS = { data: undefined, isLoading: false, mutate: vi.fn() }
+// The calendar's own reads through axiosInstance (hooks/useCalendarRange.ts). The view read again (R, Try again, a
+// change that asks to read again) is ONE read over its months, answered with the events served here as the months'
+// useFetch answers them (a test may hold it); the month read ahead when idle is never answered here. The view here
+// holds today: a read whose span holds today is the view's, one past it is the read ahead.
+const axiosGet = vi.hoisted(() => vi.fn<(url: string, config?: unknown) => Promise<unknown>>())
+vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { get: axiosGet } }))
+const holdsToday = (url: string) => {
+  const q = new URLSearchParams(url.slice(url.indexOf("?") + 1))
+  return new Date(q.get("startDate")!) <= now && now <= new Date(q.get("endDate")!)
+}
+const viewReads = () => axiosGet.mock.calls.filter(([url]) => holdsToday(url))
+// The view's one read: /event/getEvents over its grid's months (the hook's own errors beside it).
+const spanRead = [expect.stringMatching(/^\/event\/getEvents\?startDate=[^&]+&endDate=[^&]+$/), expect.anything()]
+const answerRead = (url: string) =>
+  !holdsToday(url) || loading
+    ? new Promise(() => {})
+    : failing
+      ? Promise.reject(new Error("502"))
+      : Promise.resolve({ data: { data: events ?? (free ? [] : [standup()]) } })
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) => {
     asked.push(url)
-    if (loading && (url.includes("/event/getEvents") || url.includes("assignedTaskList"))) return { data: undefined, isLoading: true, mutate: refetch }
+    if (loading && url.includes("/event/getEvents")) return { data: undefined, isLoading: true, mutate: eventsMutate(url) }
+    if (loading && url.includes("assignedTaskList")) return { data: undefined, isLoading: true, mutate: refetch }
     if (othersFailing && url === "/calendar/calendars") return othersListed
     if (othersFailing && url.startsWith("/calendar/calendars/events")) return othersDown
-    if (failing && url.includes("/event/getEvents")) return { data: undefined, isLoading: false, isError: new Error("502"), mutate: refetch }
-    if (url.includes("/event/getEvents")) return { data: { data: events ?? (free ? [] : [standup()]) }, isLoading: false, mutate: refetch }
+    if (failing && url.includes("/event/getEvents")) return { data: undefined, isLoading: false, isError: new Error("502"), mutate: eventsMutate(url) }
+    if (url.includes("/event/getEvents")) return { data: { data: events ?? (free ? [] : [standup()]) }, isLoading: false, mutate: eventsMutate(url) }
     if (url.includes("assignedTaskList")) return { data: { data: { user_tasks: taskList } }, isLoading: false, mutate: refetch }
     // What repeats (head 9) has its own spec (e2e/calendarRepeats): nothing here, kept like SWR keeps it.
     if (url.startsWith("/calendar/repeats")) return NO_REPEATS
@@ -115,6 +144,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   window.history.replaceState({}, "", "/app/calendar")
+  axiosGet.mockImplementation(answerRead)
 })
 
 afterEach(() => {
@@ -122,6 +152,8 @@ afterEach(() => {
   dispatch.mockReset()
   push.mockReset()
   refetch.mockReset()
+  axiosGet.mockReset()
+  otherMonths.clear()
   copy.mockReset()
   dialog = { open: false }
   panel = { isOpen: false, data: { eventUUID: "" } }
@@ -199,14 +231,19 @@ describe("the calendar", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Disconnect Google Calendar" }))
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Disconnect Google Calendar?", destructive: true }))
     expect(makeRequest).not.toHaveBeenCalled()
+    expect(viewReads()).toHaveLength(0)
     await act(async () => {
       await confirm.mock.calls[0][0].onConfirm()
     })
     expect(makeRequest).toHaveBeenCalledWith(expect.objectContaining({ apiEndpoint: "/integration/google-calendar/unlink" }))
-    // Google's events leave the calendar's copy before it is read again.
+    // Google's events leave the calendar's copy before it is read again: the month's copy is changed without a read
+    // of its own, and then the view is read again ONCE, over its months.
     const drop = refetch.mock.calls.find((c) => typeof c[0] === "function")
     expect(drop?.[0]({ data: [{ event_uuid: "gcal-1" }, { event_uuid: "e1" }] })).toEqual({ data: [{ event_uuid: "e1" }] })
-    expect(drop?.[1]).toEqual({ revalidate: true })
+    expect(drop?.[1]).toEqual({ revalidate: false })
+    expect(viewReads()).toEqual([spanRead])
+    const dropAt = refetch.mock.invocationCallOrder[refetch.mock.calls.indexOf(drop!)]
+    expect(axiosGet.mock.invocationCallOrder[axiosGet.mock.calls.indexOf(viewReads()[0])]).toBeGreaterThan(dropAt)
   })
 
   // B7: the confirm a panel row asks (Disconnect Google or Outlook, Remove calendar) is an alertdialog in a portal of
@@ -268,12 +305,91 @@ describe("the calendar", () => {
     expect(ranges()).toEqual(first)
   })
 
-  it("takes D, W, M, A, T, J and K from the keyboard, but not while typing", () => {
+  const pressedView = () => document.querySelector("[data-calendar-views] button[aria-pressed=true]")?.textContent?.trim()
+  const pressView = (label: string) => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>("[data-calendar-views] button")].find((x) => x.textContent?.trim() === label)!
+    act(() => void fireEvent.click(b))
+  }
+  // A press is drawn before its view; once the view is another, the button
+  // pressed follows the view shown, whichever way it came (CR-569 F1).
+  it("after a press, a key back to the first view moves the pressed button back too", async () => {
     render(<CalendarApp />)
+    const start = pressedView()
+    const key = start === "Week" ? "w" : start === "Day" ? "d" : "a"
+    pressView("Month")
+    await waitFor(() => expect(document.querySelector("[data-month-grid]")).toBeTruthy(), { timeout: 5000 })
+    expect(pressedView(), "after the Month press").toBe("Month")
+    act(() => void fireEvent.keyDown(window, { key }))
+    await waitFor(() => expect(document.querySelector("[data-month-grid]")).toBeNull(), { timeout: 5000 })
+    await new Promise((r) => setTimeout(r, 300))
+    expect(pressedView(), `the month left for ${start} by its key; the pressed button`).toBe(start)
+  })
+  // A view's code lands after a later press: the later press wins (CR-569 F2).
+  it("a press while a view's code loads, then another press: the last press wins", async () => {
+    render(<CalendarApp />)
+    pressView("Year")
+    pressView("Day")
+    // The year's code lands after the Day press.
+    await act(async () => {
+      await import("./yearView")
+      await new Promise((r) => setTimeout(r, 200))
+    })
+    expect(pressedView(), "pressed after Year then Day").toBe("Day")
+    expect(document.querySelector("[data-year-day]"), "a year grid on screen after Year then Day").toBeNull()
+  })
+  // A way back to the view shown, taken while a press's code loads, ends the
+  // press too (CR-572 F6).
+  it("Year pressed, then the Week key: pressed is Week", async () => {
+    render(<CalendarApp />)
+    expect(pressedView(), "the view shown first").toBe("Week")
+    pressView("Year")
+    act(() => void fireEvent.keyDown(window, { key: "w" }))
+    await act(async () => {
+      await import("./yearView")
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(document.querySelector("[data-year-day]"), "a year grid after the Week key").toBeNull()
+    expect(pressedView(), "Year pressed, then the Week key; the pressed button").toBe("Week")
+  })
+  it("a phone on Day, Year tapped, then a week strip day: pressed is Day", async () => {
+    mobile = true
+    render(<CalendarApp />)
+    await waitFor(() => expect(document.querySelector("[data-agenda]")).toBeTruthy())
+    pressView("Day")
+    await waitFor(() => expect(pressedView()).toBe("Day"))
+    const day = document.querySelector<HTMLButtonElement>("[data-week-strip] button")
+    expect(day, "a week strip day").toBeTruthy()
+    pressView("Year")
+    expect(pressedView(), "Year pressed at once").toBe("Year")
+    act(() => void fireEvent.click(day!))
+    await act(async () => {
+      await import("./yearView")
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(document.querySelector("[data-year-day]"), "a year grid after the day tap").toBeNull()
+    expect(pressedView(), "Year pressed, then a day tapped; the pressed button").toBe("Day")
+  })
+  // The phone's bar switches as the desk's does: the press at once, the old
+  // view kept until the new one's code is in, then the view (CR-569 F4).
+  it("a phone's view bar draws its press at once and keeps the old view until the new one's code is in", async () => {
+    mobile = true
+    render(<CalendarApp />)
+    await waitFor(() => expect(document.querySelector("[data-agenda]")).toBeTruthy())
+    pressView("Year")
+    expect(pressedView(), "pressed at once").toBe("Year")
+    expect(document.querySelector("[data-agenda]"), "the agenda kept while the year's code comes").toBeTruthy()
+    await waitFor(() => expect(document.querySelector("[data-year-day]")).toBeTruthy(), { timeout: 5000 })
+    expect(pressedView()).toBe("Year")
+    expect(document.querySelector("[data-agenda]")).toBeNull()
+  })
+
+  it("takes D, W, M, A, T, J and K from the keyboard, but not while typing", async () => {
+    render(<CalendarApp />)
+    // The month and the agenda show once their code is in (C3 S1: no fallback between).
     act(() => void fireEvent.keyDown(window, { key: "m" }))
-    expect(screen.getByRole("button", { name: "Month", pressed: true })).toBeTruthy()
+    expect(await screen.findByRole("button", { name: "Month", pressed: true })).toBeTruthy()
     act(() => void fireEvent.keyDown(window, { key: "a" }))
-    expect(screen.getByRole("button", { name: "Agenda", pressed: true })).toBeTruthy()
+    expect(await screen.findByRole("button", { name: "Agenda", pressed: true })).toBeTruthy()
     act(() => void fireEvent.keyDown(window, { key: "d" }))
     const title = () => document.querySelector("[aria-live]")?.textContent
     const today = title()
@@ -360,28 +476,30 @@ describe("the calendar", () => {
 
   // The week strip carries the arrows on a phone, and the month view hides
   // the strip: a month on a phone had no way to the next one.
-  it("pages a phone's month view by month", () => {
+  it("pages a phone's month view by month", async () => {
     mobile = true
     render(<CalendarApp />)
     fireEvent.click(screen.getByRole("button", { name: "Month" }))
+    const next = await screen.findByRole("button", { name: "Next month" })
     const title = () => document.querySelector("[data-period-title]")?.textContent ?? ""
     const before = title()
-    fireEvent.click(screen.getByRole("button", { name: "Next month" }))
+    fireEvent.click(next)
     expect(title()).not.toBe(before)
     fireEvent.click(screen.getByRole("button", { name: "Previous month" }))
     expect(title()).toBe(before)
     fireEvent.click(screen.getByRole("button", { name: "Agenda" }))
-    expect(screen.queryByRole("button", { name: "Next month" })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Next month" })).toBeNull())
   })
 
   // Under a finger each arrow reaches 8px past its 28px box (app/phone.css F3),
   // and the later one is on top. Side by side, Next month's reach covered the
   // right 8px of Previous month: a tap there (Chromium, touch emulation) went
   // to the next month. 16px apart, the two reaches only meet.
-  it("keeps a phone's month arrows' reaches apart", () => {
+  it("keeps a phone's month arrows' reaches apart", async () => {
     mobile = true
     render(<CalendarApp />)
     fireEvent.click(screen.getByRole("button", { name: "Month" }))
+    await screen.findByRole("button", { name: "Next month" })
     const pair = document.querySelector("[data-month-step]") as HTMLElement
     expect(pair.contains(screen.getByRole("button", { name: "Previous month" }))).toBe(true)
     // The one rule for a row of small controls: a touch group stands them 44px
@@ -637,7 +755,7 @@ describe("the calendar's address", () => {
     expect(title()).toContain("November 2026")
   })
 
-  it("says the day, and then the view, once each has settled, and nothing on opening", () => {
+  it("says the day, and then the view, once each has settled, and nothing on opening", async () => {
     on13Oct()
     render(<CalendarApp />)
     settle()
@@ -649,6 +767,8 @@ describe("the calendar's address", () => {
     settle()
     expect(window.location.search).toBe("?date=2026-10-27")
     fireEvent.click(screen.getByRole("button", { name: "Month" }))
+    // The month is shown once its code is in, a microtask on.
+    await act(async () => {})
     settle()
     expect(window.location.search).toBe("?date=2026-10-27&view=month")
     expect(window.location.pathname).toBe("/app/calendar")
@@ -790,17 +910,18 @@ describe("the calendar's keys", () => {
       press(k)
       expect(pressed("Week")).toBeTruthy()
     },
-    month: (k) => {
+    // A view with code of its own is shown once its code is in (C3).
+    month: async (k) => {
       press(k)
-      expect(pressed("Month")).toBeTruthy()
+      expect(await screen.findByRole("button", { name: "Month", pressed: true })).toBeTruthy()
     },
-    agenda: (k) => {
+    agenda: async (k) => {
       press(k)
-      expect(pressed("Agenda")).toBeTruthy()
+      expect(await screen.findByRole("button", { name: "Agenda", pressed: true })).toBeTruthy()
     },
-    year: (k) => {
+    year: async (k) => {
       press(k)
-      expect(pressed("Year")).toBeTruthy()
+      expect(await screen.findByRole("button", { name: "Year", pressed: true })).toBeTruthy()
     },
     newEvent: async (k) => {
       press(k)
@@ -823,9 +944,11 @@ describe("the calendar's keys", () => {
       press(k)
       await waitFor(() => expect(makeRequest).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ startTime: nineOClock() }) })))
     },
+    // The tasks are asked again, and the view's events in ONE read over its months: no month asks on its own.
     refresh: (k) => {
       press(k)
-      expect(refetch).toHaveBeenCalledTimes(2)
+      expect(refetch).toHaveBeenCalledTimes(1)
+      expect(viewReads()).toEqual([spanRead])
     },
     search: (k) => {
       press(k)
@@ -934,14 +1057,23 @@ describe("the calendar's keys", () => {
     expect(makeRequest).not.toHaveBeenCalled()
   })
 
-  it("shows the dot by the period while R asks again, and asks once till it answers", () => {
-    refetch.mockReturnValue(new Promise(() => {}))
+  it("shows the dot by the period while R asks again, and asks once till it answers", async () => {
+    // The view's one read again is held till the test answers it.
+    let answer = () => {}
+    axiosGet.mockImplementation((url) =>
+      holdsToday(url) ? new Promise((done) => (answer = () => done({ data: { data: [standup()] } }))) : new Promise(() => {}),
+    )
     render(<CalendarApp />)
     expect(screen.queryByRole("status")).toBeNull()
     press("r")
     expect(screen.getByRole("status").textContent).toBe("Loading…")
     press("r")
-    expect(refetch).toHaveBeenCalledTimes(2)
+    expect(viewReads()).toHaveLength(1)
+    expect(refetch).toHaveBeenCalledTimes(1)
+    await act(async () => answer())
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+    press("r")
+    expect(viewReads()).toHaveLength(2)
   })
 
   it("stays out of the delete question and other dialogs over the calendar", () => {
@@ -1238,9 +1370,9 @@ describe("the view options", () => {
 
 // B1's Year (Google's, Y or 6): the year's twelve months, from its own key and
 // its switch's segment; a day there opens its day, a month's name its month,
-// and the year asks for itself once.
+// and the year asks for each of its months once (read by month, gcal-10).
 describe("the year", () => {
-  it("opens on Y, asks for its year, and a day there opens its day", async () => {
+  it("opens on Y, asks for its year's months, and a day there opens its day", async () => {
     render(<CalendarApp />)
     act(() => void fireEvent.keyDown(window, { key: "y" }))
     await waitFor(() => expect(document.querySelector("[data-year]")).toBeTruthy())
@@ -1248,7 +1380,8 @@ describe("the year", () => {
     expect(screen.getByRole("button", { name: "Year", pressed: true })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Next year" })).toBeTruthy()
     const year = TEST_TODAY.getFullYear()
-    await waitFor(() => expect([...ranges()].some((u) => u.includes(`startDate=${new Date(year, 0, 1).toISOString()}`) && u.includes(`endDate=${new Date(year, 11, 31, 23, 59, 59, 999).toISOString()}`))).toBe(true))
+    const months = Array.from({ length: 12 }, (_, m) => `startDate=${new Date(year, m, 1).toISOString()}&endDate=${new Date(year, m + 1, 0, 23, 59, 59, 999).toISOString()}`)
+    await waitFor(() => expect(months.filter((q) => ![...ranges()].some((u) => u.includes(q)))).toEqual([]))
     fireEvent.click(document.querySelector(`[data-year-day="${year}-03-04"]`) as HTMLElement)
     await waitFor(() => expect(document.querySelector("[data-period]")?.getAttribute("data-period")).toBe(`day:${year}-03-04`))
   })

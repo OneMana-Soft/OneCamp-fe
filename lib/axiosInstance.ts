@@ -1,4 +1,4 @@
-import { errorToastCopy } from "@/lib/utils/errorToast";
+import { refusedWriteCopy } from "@/lib/utils/errorToast";
 import { endSession } from "@/lib/sessionEnd";
 import axios from 'axios'
 import {loadingBus} from "@/lib/utils/loadingBus";
@@ -18,10 +18,15 @@ declare module "axios" {
         csrfRetried?: boolean
         /** Answered or refused by lib/offline, never sent: no news of the network or session. */
         offlineAnswered?: boolean
+        /** Statuses its caller waits out (a search box's 429): no toast. */
+        quietStatuses?: readonly number[]
+        /** What didn't happen, in its caller's words (usePost's failureTitle): the title of a refused write's toast here. */
+        failureTitle?: string
     }
 }
 
 export { OWN_ERRORS } from "@/lib/http/ownErrors"
+export { tellWriteFailure } from "@/lib/http/writeFailure"
 
 // --- Auth-token lifecycle ---
 //
@@ -220,7 +225,7 @@ axiosInstance.interceptors.response.use(
             if (method === "get" || method === "head") {
                 tellReadFailure(error);
             } else {
-                tellWriteFailure(error, errorToastCopy(error.response.status, error.response.data?.msg, error.response.data?.code));
+                tellWriteFailure(error, refusedWriteCopy(error.response.status, error.response.data?.msg, error.response.data?.code, error.config?.failureTitle));
             }
         }
 

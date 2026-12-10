@@ -88,7 +88,8 @@ interface DocSession {
   /** Signed in, but the doc hasn't come (lib/collabSession.ts's join watchdog): retry() tries a new connection. */
   stalled: boolean
   recovered: RecoveredEdits | null
-  dismissRecovered(): void
+  /** Drops the recovered edits with this `at` only (lib/collabSession's dismissRecovered). */
+  dismissRecovered(at: number): void
   retry(): void
 }
 

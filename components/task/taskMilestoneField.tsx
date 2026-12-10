@@ -9,7 +9,8 @@
 
 import * as React from "react"
 import type { ScopedMutator } from "swr"
-import { TaskPickRow } from "@/components/task/taskPickRow"
+import { PickRowShell, TaskPickRow } from "@/components/task/taskPickRow"
+import { PartRetry } from "@/components/ui/part-retry"
 import { useFetch } from "@/hooks/useFetch"
 import { useProjectMilestones } from "@/hooks/useProjectMilestones"
 import { toast } from "@/hooks/use-toast"
@@ -77,11 +78,20 @@ export function pickMilestoneFor(mutate: ScopedMutator, taskUUID: string, projec
 
 export function TaskMilestoneField({ taskUUID, projectId, canEdit }: { taskUUID: string; projectId?: string; canEdit: boolean }) {
   const { read, milestones } = useProjectMilestones(projectId)
-  const { data, mutate } = useFetch<{ data: TaskMilestone | null }>(taskUUID ? taskMilestonePath(taskUUID) : "", undefined, undefined, OWN_ERRORS)
+  const { data, isError, mutate } = useFetch<{ data: TaskMilestone | null }>(taskUUID ? taskMilestonePath(taskUUID) : "", undefined, undefined, OWN_ERRORS)
   const [busy, setBusy] = React.useState(false)
   const current = data?.data ?? null
 
   if (!projectId || ((milestones?.length ?? 0) === 0 && !current)) return null
+  // The task's own milestone is read quietly (OWN_ERRORS): when that read failed, "No milestone" would be a value the
+  // task may not have, so the row says the failure in its place, with Try again (UX review A27).
+  if (isError && !data) {
+    return (
+      <PickRowShell label="Milestone" property="milestone" empty>
+        <PartRetry what="this task's milestone" retry={() => void mutate()} />
+      </PickRowShell>
+    )
+  }
 
   const pick = async (id: string) => {
     setBusy(true)

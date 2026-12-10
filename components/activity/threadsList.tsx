@@ -31,7 +31,7 @@ import {
     type FollowedThread,
     type ThreadsPage,
 } from "@/lib/conversation/threads"
-import { setThreadRead } from "@/lib/conversation/threadFollow"
+import { markedUnreadHere, setThreadRead } from "@/lib/conversation/threadFollow"
 import { appMutate } from "@/lib/swrMutate"
 import { apiErrorMessage } from "@/lib/utils/apiError"
 import { avatarSeed } from "@/lib/utils/getAvatarColor"
@@ -111,8 +111,9 @@ export default function ThreadsList({ unreadOnly, onShowAll, pane }: { unreadOnl
     const box = useRef<HTMLDivElement>(null)
     useInboxListKeys({ box, entries: visible, keyOf: rootOf, pane, targetOf, isUnread: (t) => t.unread, setRead: (t, read) => void setRead(t, read) })
 
-    // The panel shows a thread that has since had replies: it's being read.
-    const shownRoot = pane ? visible.find((t) => showsTarget(pane.panel, targetOf(t)) && t.unread)?.root : undefined
+    // The panel shows a thread that has since had replies: it's being read. Not one marked unread on this page
+    // (from the panel itself, or anywhere else here): it waits in Threads until it is opened again.
+    const shownRoot = pane ? visible.find((t) => showsTarget(pane.panel, targetOf(t)) && t.unread && !markedUnreadHere(t.root))?.root : undefined
     useEffect(() => {
         if (!shownRoot) return
         const t = visible.find((x) => x.root === shownRoot)

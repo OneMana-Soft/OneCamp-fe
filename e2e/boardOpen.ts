@@ -8,7 +8,6 @@ import type { Box } from "./boxes"
 /** The board Sam, an editor, opens in the phone and touch-target specs. */
 export const BOARD = "b0a4d000-0000-4000-8000-0000000000f2"
 const NAME = boardDocName(BOARD)
-const LEVELS = { sam: "edit" }
 
 /** Two notes and a box, the board the phone specs draw on. */
 export const NOTES_AND_BOX = () =>
@@ -22,16 +21,37 @@ export type OpenBoard = {
   elements?: unknown[]
   /** Comment threads on the board, by id (the collaboration doc's "comments" map). */
   comments?: Record<string, unknown>[]
+  /** Sam's level: an editor of his own board by default, or one who may only comment on Ann's (no tools). */
+  level?: "edit" | "comment"
+  /** Boards made from this one (a version restored into a copy), served beside it with its drawing and levels, by the names the server gives them. */
+  copies?: { uuid: string; title: string }[]
+}
+
+/** An element as the collaboration server holds it. */
+export type SyncedElement = { id: string; type: string; isDeleted?: boolean; text?: string; x?: number; y?: number; width?: number; height?: number }
+
+/** The camera the board keeps for itself (lib/board/camera.ts writes it 400 ms after the view settles); openBoard starts it at the origin. */
+export const cameraOf = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null") as { scrollX: number; scrollY: number; zoom: number } | null, `onecamp:board:viewport:${BOARD}`)
+
+/** Where the board draws `el` now, as a box on the page: its scene box through the kept camera, from the canvas's corner (openBoard's box). */
+export async function drawnBox(page: Page, canvas: Box, el: SyncedElement): Promise<Box | null> {
+  const camera = await cameraOf(page)
+  if (!camera) return null
+  const { x = 0, y = 0, width = 0, height = 0 } = el
+  return { x: canvas.x + (x + camera.scrollX) * camera.zoom, y: canvas.y + (y + camera.scrollY) * camera.zoom, width: width * camera.zoom, height: height * camera.zoom }
 }
 
 /**
- * Sam, an editor, opens the board, its camera at the origin, with three saved versions and no viewers yet. Resolves
- * to the canvas's box once the board has synced and its chrome is drawn.
+ * Sam, an editor (or a commenter: level), opens the board, its camera at the origin, with three saved versions and no viewers yet. Resolves
+ * to the canvas's box once the board has synced and its chrome is drawn, with `synced`: every element the collaboration server holds
+ * now, a deleted one too (what reached everyone else).
  */
-export async function openBoard(page: Page, { theme = "light", voting = false, elements = NOTES_AND_BOX(), comments = [] }: OpenBoard = {}): Promise<Box> {
+export async function openBoard(page: Page, { theme = "light", voting = false, elements = NOTES_AND_BOX(), comments = [], level = "edit", copies = [] }: OpenBoard = {}): Promise<Box & { synced: () => SyncedElement[] }> {
   await page.emulateMedia({ colorScheme: theme })
+  const LEVELS = { sam: level }
   const board = { uuid: BOARD, title: "Phone bar", levels: LEVELS, update: boardDoc(elements) }
-  const collab = collabFor([{ id: NAME, update: board.update, levels: LEVELS }])
+  const made = copies.map((c) => ({ ...c, levels: LEVELS, update: board.update }))
+  const collab = collabFor([{ id: NAME, update: board.update, levels: LEVELS }, ...made.map((c) => ({ id: boardDocName(c.uuid), update: c.update, levels: LEVELS }))])
   if (voting) collab.doc(NAME).getMap("facilitation").set("voting", { id: "r1", perPerson: 3, byId: "lee", byName: "Lee" })
   for (const c of comments) collab.doc(NAME).getMap("comments").set(String(c.id), c)
   await page.context().addInitScript((key: string) => {
@@ -49,12 +69,12 @@ export async function openBoard(page: Page, { theme = "light", voting = false, e
     user: USERS.sam,
     docs: [],
     collab,
-    fixtures: [[/\/board\/getBoardSnapshots/, { msg: "ok", data: [snapshot("s1", 5), snapshot("s2", 90), snapshot("s3", 600)] }], [/\/board\/getViewers/, { msg: "ok", data: [], count: 0 }], ...boardFixtures([board], USERS.sam, USERS.sam)],
+    fixtures: [[/\/board\/getBoardSnapshots/, { msg: "ok", data: [snapshot("s1", 5), snapshot("s2", 90), snapshot("s3", 600)] }], [/\/board\/getViewers/, { msg: "ok", data: [], count: 0 }], ...boardFixtures([board, ...made], USERS.sam, level === "edit" ? USERS.sam : USERS.ann)],
   })
   await page.goto(`/app/board/${BOARD}`)
   await expect(page.locator('[data-board-canvas][data-board-synced="true"]')).toBeAttached({ timeout: 30_000 })
   await expect(page.locator("[data-board-phone-actions], [data-board-chrome]").first()).toBeVisible()
   const canvas = await page.locator(".excalidraw").first().boundingBox()
   if (!canvas) throw new Error("the canvas isn't on the page")
-  return canvas
+  return Object.assign(canvas, { synced: () => [...(collab.doc(NAME).getMap("elements").values() as Iterable<SyncedElement>)] })
 }

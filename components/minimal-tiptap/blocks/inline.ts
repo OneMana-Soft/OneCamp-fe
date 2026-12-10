@@ -34,7 +34,8 @@ registerBlock({
 })
 
 // ":" and two letters offers a row of emoji (design v3 chat, C43).
-registerBlock({ id: "emoji", editors: EVERY_EDITOR, edition: "both", order: ORDER.emoji, extensions: [EmojiSuggest], schema: [] })
+// Its `:` suggestions read the workspace's own emoji with the API's get the editor's host hands in (chat B25b).
+registerBlock({ id: "emoji", editors: EVERY_EDITOR, edition: "both", order: ORDER.emoji, create: (ctx) => [EmojiSuggest.configure({ customFrom: ctx.customFrom })], schema: [] })
 
 // Distinct plugin keys so the #-channel and +-work-item suggestion plugins
 // don't collide with each other or with the @-user mention plugin.

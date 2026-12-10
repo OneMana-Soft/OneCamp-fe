@@ -192,7 +192,7 @@ export default function TaskApprovalCard({ taskUUID, members, status }: { taskUU
               <Button type="button" size="sm" variant="outline" className="h-11 md:h-8" disabled={busy} onClick={() => void answer("changes")}>
                 Ask for changes
               </Button>
-              <Button type="button" size="sm" variant="ghost" className="h-11 text-danger md:h-8" disabled={busy} onClick={() => void answer("reject")}>
+              <Button type="button" size="sm" variant="ghost" className="h-11 text-danger-ink md:h-8" disabled={busy} onClick={() => void answer("reject")}>
                 Reject
               </Button>
             </div>

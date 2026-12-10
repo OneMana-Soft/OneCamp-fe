@@ -10,7 +10,7 @@ import { shownValues, type RowEdits } from "@/lib/tables/useCellCommit"
 import { optionChip, tintedFields } from "@/components/table/optionChip"
 import { useKeptRows, useViewWindow } from "@/components/table/viewWindow"
 import { placeOfRow } from "@/lib/tables/viewPlaces"
-import { dayOf, formatNumber, listText, numberFormatOf } from "@/lib/tables/cellFormat"
+import { dayOf, listText, numberFormatOf, numberString } from "@/lib/tables/cellFormat"
 import { shortDate } from "@/lib/utils/date/shortDate"
 import { showFormulaValue } from "@/lib/tables/formula"
 import { fieldOrder } from "@/lib/tables/fieldOrder"
@@ -23,16 +23,14 @@ import { HUE_CLASS } from "@/components/ui/graphics/hues"
 import { cn } from "@/lib/utils/helpers/cn"
 import { matchesByRow, type FindMarks } from "@/lib/tables/findMarks"
 import type { TransformMatch } from "@/lib/tables/transform"
-import { UnsavedMark } from "@/components/table/UnsavedMark"
+import { Unsaved } from "@/components/table/unsavedPart"
 
 /** A value as one short line of plain markup, for a list row's meta. */
 export function brief(f: TableField, v: unknown, tinted: boolean): React.ReactNode {
   if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return null
   switch (f.type) {
-    case "number": {
-      const n = formatNumber(v, numberFormatOf(f))
-      return n ? `${n.prefix}${n.text}${n.suffix}` : null
-    }
+    case "number":
+      return numberString(v, numberFormatOf(f))
     case "date": {
       const d = dayOf(v)
       return d ? shortDate(d) : null
@@ -380,7 +378,7 @@ function ListRow({ row, place, count, look, onOpen, edits, onRetry, hue, found, 
         </span>
         {iconMarkup(ChevronRight, { className: "size-4 shrink-0 text-ink-4", "aria-hidden": true })}
       </button>
-      {unsaved && onRetry ? <UnsavedMark names={keptNames(look, kept, edits?.named)} onRetry={() => kept.forEach((f) => void onRetry(row, f))} /> : null}
+      {unsaved && onRetry ? <Unsaved names={keptNames(look, kept, edits?.named)} onRetry={() => kept.forEach((f) => void onRetry(row, f))} /> : null}
     </li>
   )
 }

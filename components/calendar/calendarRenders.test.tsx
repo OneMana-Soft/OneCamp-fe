@@ -52,6 +52,8 @@ const counts = vi.hoisted(() => {
 // focus block, an all-day event a week, and tasks due through it. Answers
 // keep their identity for the same address, as SWR's do.
 const answers = vi.hoisted(() => new Map<string, unknown>())
+// The month read ahead when idle (hooks/useCalendarRange.ts, through axiosInstance): never answered here.
+vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { get: () => new Promise(() => {}) } }))
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) => {
     if (!answers.has(url)) {
@@ -103,7 +105,7 @@ vi.mock("react-redux", () => ({ useDispatch: () => store.dispatch, useSelector: 
 // address that Next follows is a new layout router context (writeAddress).
 vi.mock("next/navigation", async (actual) => ({ ...(await actual<object>()), useSearchParams: () => new URLSearchParams(window.location.search) }))
 
-import { useState, type ReactNode } from "react"
+import { Profiler, useState, type ReactNode } from "react"
 import { AppRouterContext, LayoutRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime"
 import { AppRouterProvider } from "@/lib/navigation/appRouter"
 import { CalendarApp } from "./calendarApp"
@@ -429,5 +431,63 @@ describe("what a switch of view draws", () => {
     await waitFor(() => expect(document.querySelector(view), `the view ${view}`).toBeTruthy(), { timeout: 10_000 })
     await quiet()
     expect(counts.fibers, `renders for ${key} from ${from}: ${counts.fibers} (${top()})`).toBeLessThanOrEqual(most)
+  })
+})
+
+// C3 S1 (gcal-10, fluid-10): a press of a view button commits its pressed
+// state, then the new view once (a transition), counted by React's own
+// Profiler (five on LIVE for the month); what the old view and the new one share (the toolbar's popovers,
+// its marks) draws not again. The harness presses the
+// switcher the same way (scripts/fluidity/content.mjs "switch to").
+describe("what a press of a view button commits", () => {
+  const press = (label: string) => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>("[data-calendar-views] button")].find((x) => x.textContent?.trim() === label)!
+    act(() => {
+      fireEvent.pointerDown(b)
+      fireEvent.click(b)
+    })
+  }
+  const PATH: Array<[string, string]> = [
+    ["Month", "[data-month-grid]"],
+    ["Day", "[data-time-grid-scroll]"],
+    ["Week", "[data-time-grid-scroll]"],
+  ]
+  it("Week, Month, Day, Week: two commits that draw a switch at most, the shared parts not drawn again", async () => {
+    let commits = 0
+    window.history.replaceState({}, "", "/app/calendar?view=week")
+    render(
+      <Profiler id="calendar" onRender={() => void commits++}>
+        <InApp>
+          <CalendarApp />
+        </InApp>
+      </Profiler>,
+    )
+    // The Calendars panel's chunk (its sync words) in first, as on a page long
+    // open: under vitest it lands late, inside whichever switch is counted.
+    fireEvent.pointerEnter(document.querySelector("[data-calendars-trigger]")!)
+    await settle(300)
+    await quiet()
+    await drawn()
+    // A press of the view shown commits nothing (CR-569 NB2).
+    commits = 0
+    press("Week")
+    await settle(300)
+    expect(commits, "commits for a press of Week, shown").toBe(0)
+    for (const [label, view] of PATH) {
+      commits = 0
+      const before = counts.commits.length
+      counts.fibers = 0
+      counts.byName = {}
+      press(label)
+      await waitFor(() => expect(document.querySelector("[data-calendar-views] button[aria-pressed=true]")?.textContent?.trim()).toBe(label))
+      await waitFor(() => expect(document.querySelector(view)).toBeTruthy(), { timeout: 10_000 })
+      await settle(700)
+      await quiet()
+      // The press, then the view; a day's rail may add a commit that draws nothing (a bail-out).
+      const drawing = counts.commits.slice(before).filter((c) => c.length > 0).length
+      expect(drawing, `commits that draw for ${label} (${top()})`).toBeLessThanOrEqual(2)
+      expect(commits, `commits for ${label} (${top()})`).toBeLessThanOrEqual(3)
+      for (const shared of ["Popover", "IdentityMark"]) expect(drew(shared), `${shared} on ${label} (${top()})`).toBe(0)
+    }
   })
 })

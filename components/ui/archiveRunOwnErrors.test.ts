@@ -8,7 +8,11 @@ import { join } from "node:path"
 describe("running an archive", () => {
   it("tells the global error toast that the dialog speaks for it", () => {
     const src = readFileSync(join(__dirname, "UnifiedUIManager.tsx"), "utf8")
-    const block = src.slice(src.indexOf("<ArchiveRunJobDialog"), src.indexOf("/>", src.indexOf("entityType={ui.archiveRunJob")))
+    // The dialog is drawn through its exit (components/ui/keptOverlay): its props read the kept slot.
+    const at = src.indexOf("<Kept slot={ui.archiveRunJob}>")
+    expect(at).toBeGreaterThan(-1)
+    const block = src.slice(at, src.indexOf(")}</Kept>", at))
+    expect(block).toContain("<ArchiveRunJobDialog")
     expect(block).toMatch(/axios\.post\(`\$\{PostEndpointUrl\.RunArchiveJob\}\/\$\{entityType\}`, undefined, OWN_ERRORS\)/)
   })
 })

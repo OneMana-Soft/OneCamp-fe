@@ -19,6 +19,53 @@ export const DATE_PRESETS: { label: string; field: string; value: string }[] = [
   { label: "This year", field: "during", value: "this_year" },
 ]
 
+/** A task field's values as the Task chip offers them: the text written (the server's own synonyms) and the words shown. */
+export interface FieldChoice {
+  value: string
+  label: string
+}
+
+/** A task's status categories (business/GlobalSearch/taskFields.go), as status: takes them. */
+export const STATUS_CHOICES: FieldChoice[] = [
+  { value: "backlog", label: "Backlog" },
+  { value: "todo", label: "To do" },
+  { value: "in_progress", label: "In progress" },
+  { value: "in_review", label: "In review" },
+  { value: "done", label: "Done" },
+  { value: "canceled", label: "Cancelled" },
+]
+
+/** The priorities from the highest down; priority is ordered, so priority:>=high is high or urgent. */
+export const PRIORITY_CHOICES: FieldChoice[] = [
+  { value: "urgent", label: "Urgent" },
+  { value: "high", label: "High" },
+  { value: "medium", label: "Medium" },
+  { value: "low", label: "Low" },
+]
+
+/** The is: values a task may be: each finds tasks alone. */
+export const TASK_IS_CHOICES: FieldChoice[] = [
+  { value: "open", label: "Open tasks" },
+  { value: "done", label: "Done tasks" },
+  { value: "unassigned", label: "Unassigned tasks" },
+]
+
+/** The task fields the Task chip writes: a chip on any of them reads as the task's. */
+export const TASK_FIELDS = ["status", "priority", "assignee", "project"]
+
+const choiceWords = (choices: FieldChoice[], v: string) => {
+  const key = v.toLowerCase().replace(/[\s_]/g, "")
+  return choices.find((c) => c.value.replace(/_/g, "") === key)?.label ?? v.replace(/_/g, " ")
+}
+
+/** An ordered compare as words around the value: priority:>=high is "high or higher". */
+const COMPARE_WORDS: Record<string, (v: string) => string> = {
+  ">=": (v) => `${v} or higher`,
+  "<=": (v) => `${v} or lower`,
+  ">": (v) => `above ${v}`,
+  "<": (v) => `below ${v}`,
+}
+
 const KIND_LABELS: Record<string, string> = {
   message: "messages",
   doc: "docs",
@@ -81,9 +128,28 @@ export function modifierLabel(m: TopModifier): string {
     case "title":
       label = `Title has ${or(values.map((v) => `“${v}”`))}`
       break
+    case "status":
+      label = `Status ${or(values.map((v) => choiceWords(STATUS_CHOICES, v).toLowerCase()))}`
+      break
+    case "priority": {
+      const words = or(values.map((v) => choiceWords(PRIORITY_CHOICES, v).toLowerCase()))
+      label = `Priority ${COMPARE_WORDS[m.op]?.(words) ?? words}`
+      break
+    }
+    case "assignee":
+    case "assigned":
+      label = `Assigned to ${or(values)}`
+      break
+    case "project":
+      label = `Project ${or(values)}`
+      break
+    case "is": {
+      const task = values.every((v) => TASK_IS_CHOICES.some((c) => c.value === v.toLowerCase()))
+      label = task ? or(values.map((v) => choiceWords(TASK_IS_CHOICES, v))) : `Is ${or(values)}`
+      break
+    }
     case "has":
-    case "is":
-      label = `${upperFirst(field)} ${or(values)}`
+      label = `Has ${or(values)}`
       break
     default:
       label = `${m.field}: ${or(values)}`

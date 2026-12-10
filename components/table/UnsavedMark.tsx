@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import type * as TooltipKit from "@/components/ui/tooltip"
 import { useTableEdit } from "@/lib/tables/tableEdit"
 
 const named = new Intl.ListFormat("en", { type: "conjunction" })
@@ -22,16 +22,42 @@ const named = new Intl.ListFormat("en", { type: "conjunction" })
  * useLongPress swallows its click); its own provider, as a grid can sit under
  * a host without one. Pressed with the focus, it hands the focus to its
  * host's own control before it goes (DESIGN-BUILD-122's F3: unmounted with
- * the focus in it, it dropped a keyboard user to the page).
+ * the focus in it, it dropped a keyboard user to the page); taken away with
+ * the focus in it by its edit sent from its cell (the same value entered
+ * again, then Tab: CR-695), it hands the focus on as it goes (handOnGoing).
+ *
+ * A chunk of its own (unsavedPart.tsx's UnsavedPart, drawn through its Unsaved
+ * for the grid and the phone list alike): no first paint draws it, and an
+ * editable grid asks for it once the page is idle, so a write that fails
+ * because the network is gone still has its mark to draw. The tooltip comes
+ * from that host (tip), as a lazy chunk imports none of the shared core: one
+ * that did re-cut the shared chunks of every /app route.
  */
-export function UnsavedMark({ names, onRetry }: { names: string[]; onRetry: () => void }) {
-  if (!useTableEdit()) return null
+export function UnsavedMark({
+  names,
+  onRetry,
+  tip: { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger },
+}: {
+  names: string[]
+  onRetry: () => void
+  tip: typeof TooltipKit
+}) {
+  const editing = !!useTableEdit()
+  const mark = React.useRef<HTMLButtonElement>(null)
+  React.useLayoutEffect(() => {
+    const el = mark.current
+    return () => {
+      if (el) handOnGoing(el)
+    }
+  }, [editing])
+  if (!editing) return null
   const what = named.format(names)
   return (
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
           <button
+            ref={mark}
             type="button"
             data-unsaved-mark=""
             aria-label={`Retry saving ${what}`}
@@ -49,16 +75,37 @@ export function UnsavedMark({ names, onRetry }: { names: string[]; onRetry: () =
   )
 }
 
-/**
- * The focus a pressed mark holds, handed to its host's own control: the
- * nearest one around it, a grid cell's box ([data-cell]) or a phone list
- * row's button. A press that came without the focus (a tap, a click in a
- * browser that focuses no button) moves none.
- */
-function handOn(mark: HTMLElement) {
-  if (document.activeElement !== mark) return
+/** A mark's host's own control: the nearest one around it, a grid cell's box ([data-cell]) or a phone list row's button. */
+function hostOf(mark: HTMLElement): HTMLElement | null {
   for (let at = mark.parentElement; at; at = at.parentElement) {
     const to = at.querySelector<HTMLElement>("[data-cell]") ?? at.querySelector<HTMLElement>("button:not([data-unsaved-mark])")
-    if (to) return void to.focus()
+    if (to) return to
   }
+  return null
+}
+
+/**
+ * The focus a pressed mark holds, handed to its host's own control (hostOf).
+ * A press that came without the focus (a tap, a click in a browser that
+ * focuses no button) moves none.
+ */
+function handOn(mark: HTMLElement) {
+  if (document.activeElement === mark) hostOf(mark)?.focus()
+}
+
+/**
+ * The focus a mark holds as it goes, handed to its host's own control
+ * (hostOf), found while the mark is still on the page (React runs this
+ * before it takes the mark out) and focused once the mark is gone: only if
+ * that control is still on the page and the focus fell to the page. A mark
+ * that goes with its whole grid (a page left) moves none, nor does one whose
+ * focus something else took as it went.
+ */
+function handOnGoing(mark: HTMLElement) {
+  const to = document.activeElement === mark ? hostOf(mark) : null
+  if (!to) return
+  queueMicrotask(() => {
+    const now = document.activeElement
+    if (to.isConnected && (!now || now === document.body)) to.focus()
+  })
 }

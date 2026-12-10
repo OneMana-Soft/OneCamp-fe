@@ -9,12 +9,12 @@ import { PICKER_CONTROLS } from "./pickerControls"
 // on, they go on as the camera and microphone publish, and the picker offers
 // every choice in words.
 
-const runner = vi.hoisted(() => ({ made: 0, ctx: null as null | { lightened: () => void }, camera: vi.fn(async () => undefined), noise: vi.fn(async () => undefined), watch: vi.fn(() => () => undefined) }))
+const runner = vi.hoisted(() => ({ made: 0, ctx: null as null | { lightened: () => void }, camera: vi.fn(async () => undefined), noise: vi.fn(async () => undefined), studio: vi.fn(), watch: vi.fn(() => () => undefined) }))
 vi.mock("./effectsRunner", () => ({
   makeRunner: (ctx: { lightened: () => void }) => {
     runner.made++
     runner.ctx = ctx
-    return { camera: runner.camera, noise: runner.noise, watch: runner.watch }
+    return { camera: runner.camera, noise: runner.noise, studio: runner.studio, watch: runner.watch }
   },
 }))
 vi.mock("@/lib/calls/processors/backdrops", () => ({ backdropUrl: vi.fn(async (id: string) => `blob:${id}`) }))
@@ -50,11 +50,27 @@ function fakeRoom(published: { source: string; track: object }[] = []) {
 
 describe("a call's effects", () => {
   it("load nothing in a call with none chosen", async () => {
+    window.localStorage.setItem("onecamp.call.effects", JSON.stringify({ studio: false }))
     const { room, publish } = fakeRoom()
     renderHook(() => useCallEffects(room))
     await act(async () => publish({ source: "camera", track: {} }))
     await act(async () => publish({ source: "microphone", track: {} }))
     expect(runner.made).toBe(0)
+  })
+
+  it("listen for a narrowband microphone with nothing else chosen, without the strain watch, and stop when it is turned off", async () => {
+    const mic = {}
+    const { room, publish } = fakeRoom([{ source: "microphone", track: mic }])
+    const { result } = renderHook(() => useCallEffects(room))
+    await act(async () => publish({ source: "microphone", track: mic }))
+    expect(runner.made).toBe(1)
+    expect(runner.studio).toHaveBeenCalledWith(mic, true)
+    // Listening is cheap: only Studio sound at work brings the strain watch.
+    expect(runner.watch).not.toHaveBeenCalled()
+    await act(async () => result.current.setStudio(false))
+    expect(runner.studio).toHaveBeenLastCalledWith(mic, false)
+    expect(JSON.parse(window.localStorage.getItem("onecamp.call.effects")!)).toMatchObject({ studio: false })
+    expect(result.current.effects.studio).toBe(false)
   })
 
   it("go on as the camera and microphone publish, when chosen on this device", async () => {
@@ -68,6 +84,7 @@ describe("a call's effects", () => {
     expect(runner.made).toBe(1)
     expect(runner.camera).toHaveBeenCalledWith(camera, { background: { kind: "blur", strength: "light" }, touchUp: "off", lowLight: false })
     expect(runner.noise).toHaveBeenCalledWith(mic, "strong")
+    expect(runner.studio).toHaveBeenCalledWith(mic, true)
     // And the strain watch runs while they are on.
     expect(runner.watch).toHaveBeenCalled()
   })
@@ -108,8 +125,10 @@ describe("a call's effects", () => {
     expect(runner.camera).toHaveBeenLastCalledWith(camera, { background: { kind: "none" }, touchUp: "smooth", lowLight: false })
     await act(async () => result.current.setLowLight(true))
     expect(runner.camera).toHaveBeenLastCalledWith(camera, { background: { kind: "none" }, touchUp: "smooth", lowLight: true })
-    // The camera's look changed, not the sound: the microphone is left alone.
-    expect(runner.noise).not.toHaveBeenCalled()
+    // The camera's look changed, not the sound: the microphone keeps the one
+    // pass it had as the call opened (Studio sound listens by default).
+    expect(runner.noise).toHaveBeenCalledTimes(1)
+    expect(runner.noise).toHaveBeenCalledWith(mic, "standard")
     expect(JSON.parse(window.localStorage.getItem("onecamp.call.effects")!)).toMatchObject({ touchUp: "smooth", lowLight: true })
     expect(result.current.effects).toMatchObject({ touchUp: "smooth", lowLight: true })
     // The strain watch runs while they are on.
@@ -207,9 +226,10 @@ describe("the picker", () => {
   const picker = (over: Partial<Parameters<typeof EffectsPicker>[0]> = {}) => {
     const props = {
       controls: PICKER_CONTROLS,
-      effects: { background: { kind: "none" as const }, noise: "standard" as const, touchUp: "off" as const, lowLight: false },
+      effects: { background: { kind: "none" as const }, noise: "standard" as const, touchUp: "off" as const, lowLight: false, studio: true },
       onBackground: vi.fn(),
       onNoise: vi.fn(),
+      onStudio: vi.fn(),
       onTouchUp: vi.fn(),
       onLowLight: vi.fn(),
       backdrop: vi.fn(async (id: string) => `blob:${id}`),
@@ -270,7 +290,7 @@ describe("the picker", () => {
   })
 
   it("shows the touch-up and low light chosen, as the CPU watch leaves them", () => {
-    picker({ effects: { background: { kind: "none" }, noise: "standard", touchUp: "subtle", lowLight: true }, note: "Lighter for now: this device is busy." })
+    picker({ effects: { background: { kind: "none" }, noise: "standard", touchUp: "subtle", lowLight: true, studio: true }, note: "Lighter for now: this device is busy." })
     expect(within(screen.getByRole("radiogroup", { name: "Touch-up" })).getByRole("radio", { name: "Subtle" }).getAttribute("aria-checked")).toBe("true")
     expect(screen.getByRole("switch", { name: "Low light" }).getAttribute("aria-checked")).toBe("true")
   })
@@ -292,7 +312,7 @@ describe("the picker", () => {
   })
 
   it("rings the chosen tile outside its edge, so a pale backdrop's choice still shows", () => {
-    picker({ effects: { background: { kind: "backdrop", id: "lake" }, noise: "standard", touchUp: "off", lowLight: false } })
+    picker({ effects: { background: { kind: "backdrop", id: "lake" }, noise: "standard", touchUp: "off", lowLight: false, studio: true } })
     const lagoon = screen.getByRole("radio", { name: "Lagoon" })
     expect(lagoon.getAttribute("aria-checked")).toBe("true")
     expect(lagoon.className).toContain("ring-offset-2")
@@ -300,7 +320,7 @@ describe("the picker", () => {
   })
 
   it("offers to change or remove one's own picture once there is one", () => {
-    const p = picker({ effects: { background: { kind: "picture" }, noise: "standard", touchUp: "off", lowLight: false }, picture: { url: "data:image/jpeg;base64,AAAA", onChoose: vi.fn(), onForget: vi.fn() } })
+    const p = picker({ effects: { background: { kind: "picture" }, noise: "standard", touchUp: "off", lowLight: false, studio: true }, picture: { url: "data:image/jpeg;base64,AAAA", onChoose: vi.fn(), onForget: vi.fn() } })
     expect(screen.getByRole("radio", { name: "Your picture" }).getAttribute("aria-checked")).toBe("true")
     fireEvent.click(screen.getByRole("button", { name: "Remove it" }))
     expect(p.picture.onForget).toHaveBeenCalled()
@@ -311,11 +331,12 @@ describe("the chooser", () => {
   /** The chooser as a surface hands it its effects, with that surface's own check of whether backgrounds can run here. */
   const chooser = (unavailable: CallEffectsControl["unavailable"]) => {
     const control: CallEffectsControl = {
-      effects: { background: { kind: "none" }, noise: "standard", touchUp: "off", lowLight: false },
+      effects: { background: { kind: "none" }, noise: "standard", touchUp: "off", lowLight: false, studio: true },
       setBackground: vi.fn(),
       setNoise: vi.fn(),
       setTouchUp: vi.fn(),
       setLowLight: vi.fn(),
+      setStudio: vi.fn(),
       busy: null,
       unavailable,
     }

@@ -6,6 +6,11 @@ import { installPointerEvent } from "@/lib/testing/pointerEvent"
 
 import type { StatusOption } from "@/lib/taskStatus"
 import type { TaskInfoInterface } from "@/types/task"
+import { loadMenuOnDemand } from "@/components/ui/menuOnDemandLazy"
+
+// The menus' code is in before the first press: a press made earlier is kept
+// and opens the menu when the code lands (components/ui/menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 // F-1 #2 (FLUIDITY-LEAD, 20 Oct, beta 482460c3d): every card on a board
 // mounted its own menu (MenuProvider ×120 on a board of 120 cards), though a

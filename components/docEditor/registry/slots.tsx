@@ -4,12 +4,14 @@
  * Where the doc shell draws what packages registered (PROGRAM.md §4 #3): a
  * slot's contributions, a panel by kind, a dialog by id. Each component loads
  * the first time it is drawn, so a contribution costs the page nothing until
- * it shows, and one that fails to load leaves its slot empty, not the page.
+ * it shows, and one that fails to load leaves its slot empty, not the page
+ * (a dialog says it couldn't open: DialogOutlet, in ./dialogOutlet, which
+ * only the doc's own view loads, so the app's shell never carries it).
  */
 
 import * as React from 'react'
 import type { Editor } from '@tiptap/core'
-import { dialogFor, panelFor, slotFor, registryVersion, subscribeRegistry, type EditionGate } from './registry'
+import { panelFor, slotFor, registryVersion, subscribeRegistry, type EditionGate } from './registry'
 import type { ShellSlot, SlotContribution, SlotProps } from './types'
 import { lazyPiece } from '@/lib/lazy/lazyPiece'
 
@@ -36,7 +38,7 @@ function lazyOf<P>(load: Loader<P>): React.ComponentType<P> {
 }
 
 /** Keeps one contribution's failure inside it. */
-class Contained extends React.Component<{ id: string; children: React.ReactNode }, { failed: boolean }> {
+export class Contained extends React.Component<{ id: string; children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() {
     return { failed: true }
@@ -98,21 +100,6 @@ export function PanelOutlet({ kind, docId, gate }: { kind: string; docId: string
     <Contained id={`panel:${kind}`}>
       <React.Suspense fallback={null}>
         <C docId={docId} />
-      </React.Suspense>
-    </Contained>
-  )
-}
-
-/** A registered dialog, by id, over a doc. */
-export function DialogOutlet({ id, docId, gate, onClose }: { id: string; docId: string; gate: EditionGate; onClose(): void }) {
-  useRegistryVersion()
-  const spec = dialogFor(id, gate)
-  if (!spec) return null
-  const C = lazyOf<{ docId: string; onClose(): void }>(spec.load)
-  return (
-    <Contained id={`dialog:${id}`}>
-      <React.Suspense fallback={null}>
-        <C docId={docId} onClose={onClose} />
       </React.Suspense>
     </Contained>
   )

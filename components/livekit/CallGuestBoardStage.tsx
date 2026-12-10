@@ -10,6 +10,15 @@
  * "Name (guest)". Its pictures come through the board's token. The camera
  * follows the room's slide, as everyone's does (stageSlides). Loaded when a
  * board first goes up, so no call route's first load carries the canvas.
+ *
+ * The call's recording draws the same stage (RecordingStage, UXA6-2 item 26a):
+ * its recorder opens the board with a board token of its own, which the
+ * backend minted for that recorder alone and put in the page's fragment; it
+ * is never fetched, and the recorder only looks, whatever the call lets
+ * guests do (the collaboration server answers it read-only). It frames the
+ * drawing as a member's canvas does, so the recording shows the board as the
+ * call did, and says which board didn't open (refused, or never synced), so
+ * the recording draws the people for it rather than an empty frame.
  */
 
 import * as React from "react"
@@ -30,29 +39,50 @@ interface BoardToken {
   board: string
 }
 
+/** How the board opens: a guest's call token buys its token on every connect; the recorder holds its own. */
+type Opens =
+  | {
+      /** The call token the guest joined with. */
+      callToken: string
+      recorderToken?: never
+      onUnavailable?: never
+    }
+  | {
+      /** The recorder's own board token, from its page's fragment: read-only, never fetched. */
+      recorderToken: string
+      callToken?: never
+      /** Said with the board's uuid when it doesn't open: refused, or not synced ten seconds after it went up. */
+      onUnavailable?: (board: string) => void
+    }
+
 export default function CallGuestBoardStage({
   board,
   presenter,
   callToken,
+  recorderToken,
+  onUnavailable,
   me,
 }: {
   board: CallBoard
   /** The presenter's name, as the call shows it. */
   presenter: string
-  /** The call token the guest joined with. */
-  callToken: string
   /** The guest, as the call knows them: their identity and LiveKit name. */
   me: { identity: string; name: string }
-}) {
+} & Opens) {
   // The board's token, which also lets the guest's pictures load; refreshed on every connect.
   const [token, setToken] = React.useState("")
   const tokenFetcher = React.useCallback(async () => {
+    if (recorderToken) {
+      setToken(recorderToken)
+      return recorderToken
+    }
     const res = await publicCall<BoardToken>("/guest/calls/board-token", { method: "POST", headers: { Authorization: `Bearer ${callToken}` } })
     if (!res.ok) throw new Error(res.msg)
     setToken(res.data.collab_token)
     return res.data.collab_token
-  }, [callToken])
-  const canDraw = board.draw === "everyone" && board.guests
+  }, [callToken, recorderToken])
+  // The recorder only looks.
+  const canDraw = !recorderToken && board.draw === "everyone" && board.guests
   // As on a phone (the canvas's own rule), its tools take the board's top
   // row, so the pills get a row of their own above it.
   const frameRef = React.useRef<HTMLDivElement>(null)
@@ -62,6 +92,8 @@ export default function CallGuestBoardStage({
   const onApiReady = React.useCallback((api: ExcalidrawImperativeAPI, doc: Y.Doc) => setScene({ api, doc }), [])
   const slide = board.slide ?? ""
   const refit = useStageSlide(scene?.api ?? null, board.uuid, slide, frameRef)
+  const uuid = board.uuid
+  const unavailable = React.useCallback(() => onUnavailable?.(uuid), [onUnavailable, uuid])
 
   return (
     <div ref={frameRef} className={STAGE_BOARD_FRAME} data-call-board={board.uuid} data-board-view-only={canDraw ? undefined : ""}>
@@ -84,6 +116,9 @@ export default function CallGuestBoardStage({
           theme="dark"
           opensAt={board.slide}
           onApiReady={onApiReady}
+          // The recording shows the board as the call does, and never an empty frame.
+          fit={recorderToken ? "drawing" : undefined}
+          onUnavailable={onUnavailable ? unavailable : undefined}
         />
       </div>
     </div>

@@ -2,14 +2,12 @@
 
 import { PhoneHuddleButton, WhileConversationThere } from "@/components/navigationBar/mobile/phoneConversationTitle";
 import {usePathname} from "next/navigation";
-import {useDispatch, useSelector} from "react-redux";
+import {useDispatch} from "react-redux";
 import {Button} from "@/components/ui/button";
 import {openUI} from "@/store/slice/uiSlice";
-import { Filter, Plus, Search, SendHorizontal } from "@/lib/icons";
+import { Filter, Plus, Search } from "@/lib/icons";
 import type { ReactNode } from "react";
 import { Ellipsis } from "@/lib/icons";
-import {RootState} from "@/store/store";
-import {clickedMobileFwdMsgSend} from "@/store/slice/fwdMessageSlice";
 import {useFetchOnlyOnce} from "@/hooks/useFetch";
 import {UserProfileInterface} from "@/types/user";
 import {GetEndpointUrl} from "@/services/endPoints";
@@ -50,8 +48,6 @@ export function MobileTopNavigationBarThird() {
     const dispatch = useDispatch();
 
     const selfProfile = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
-
-    const fwdMsgSendClicked = useSelector((state: RootState) => state.fwdMsg.fwdMsgInputInputState.mobileViewSendClicked);
 
     const { pausedUntil, focusUntil } = usePauseNotifications();
     const openMenu = () => dispatch(openUI({ key: 'userProfileDrawer' }));
@@ -107,12 +103,9 @@ export function MobileTopNavigationBarThird() {
 
             case "project": {
                 const route = projectRouteOf(path.join('/'))
-                // The list, as teams: it showed one project's filter and
-                // options, for no project, to everyone but an admin.
+                // The list: New project for all, as on the computer; the dialog says who may.
                 if (route && !route.page && !route.id)
-                    return selfProfile.data?.data.user_is_admin
-                        ? <CreateButton label='New project' onClick={()=>{dispatch(openUI({ key: 'createProject' }))}} />
-                        : null
+                    return <CreateButton label='New project' onClick={()=>{dispatch(openUI({ key: 'createProject' }))}} />
                 // A project's actions on its page only (DB-114 F1).
                 if (route?.id)
                     return <div className='flex space-x-1'>
@@ -202,10 +195,7 @@ export function MobileTopNavigationBarThird() {
 
                 break;
 
-            case "forward":
-
-                return  <Button aria-label='Send' disabled={fwdMsgSendClicked} size='icon' className="h-11 w-11" variant='ghost' onClick={()=>(dispatch(clickedMobileFwdMsgSend()))}><SendHorizontal  className='h-5'/></Button>
-
+            // Forward's one action is the page's own pinned footer (app/app/forward).
 
             default:
                 return <></>;

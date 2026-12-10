@@ -14,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useCreateDoc } from "@/components/doc/useCreateDoc"
 import { ChevronDown, LayoutTemplate, Plus, Upload } from "@/lib/icons"
 import { returnFocusOnlyForKeys } from "@/lib/ui/inputModality"
+import { splitMoreClass } from "@/lib/ui/splitButton"
 import type { DocSpace } from "@/types/docGraph"
 import { lazyPiece } from "@/lib/lazy/lazyPiece"
 
@@ -40,7 +41,7 @@ export function NewDocButton({ space }: { space?: DocSpace } = {}) {
       </Button>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" aria-label="More ways to start a doc" disabled={!!busy} className="rounded-l-none border-l border-[color-mix(in_oklab,var(--on-brand,var(--brand-foreground))_24%,transparent)] px-1.5">
+          <Button size="sm" aria-label="More ways to start a doc" disabled={!!busy} className={splitMoreClass}>
             <ChevronDown className="size-3.5" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>

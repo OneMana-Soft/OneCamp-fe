@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   axiosPosts: [] as string[],
   refuse: new Set<string>(),
   readError: null as unknown,
+  // A read that answers (a task's info), once Try again asks again.
+  serve: null as unknown,
   params: {} as Record<string, string>,
   path: "/app/project/p",
   toasts: [] as Array<{ title?: string; action?: unknown }>,
@@ -36,7 +38,12 @@ vi.mock("@/hooks/usePost", () => ({
 }))
 vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({
   default: {
-    get: (url: string) => (h.readError && url.includes("/task/info/") ? Promise.reject(h.readError) : new Promise(() => {})),
+    get: (url: string) =>
+      h.readError && url.includes("/task/info/")
+        ? Promise.reject(h.readError)
+        : h.serve && url.includes("/task/info/")
+          ? Promise.resolve({ data: { msg: "ok", data: h.serve } })
+          : new Promise(() => {}),
     post: (url: string, body?: { op?: string }) => {
       h.axiosPosts.push(url === "/task/bulk" ? `bulk:${body?.op}` : url)
       return h.refuse.has(url) ? Promise.reject(new Error("500")) : Promise.resolve({ data: {} })
@@ -116,6 +123,7 @@ afterEach(() => {
   h.axiosPosts.length = 0
   h.refuse.clear()
   h.readError = null
+  h.serve = null
   h.params = {}
   h.path = "/app/project/p"
   h.toasts.length = 0
@@ -163,6 +171,29 @@ describe("a task that can't be read says why (PTC-4)", () => {
     expect(await screen.findByText("Couldn't load this task")).toBeTruthy()
     expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy()
   }, SLOW)
+
+  // CODE-REVIEWER-849 item 6: the panel's keys were bound to the first root it drew. A failed read draws no root, so
+  // after Try again the keys held a root no longer on the page and answered nothing till the panel opened anew.
+  it("answers its keys once Try again brings the task back", async () => {
+    const { PALETTE_OPEN_EVENT } = await import("@/lib/ui/palette")
+    const asked: unknown[] = []
+    const onAsk = (e: Event) => void asked.push((e as CustomEvent).detail)
+    window.addEventListener(PALETTE_OPEN_EVENT, onAsk)
+    try {
+      h.readError = { response: { status: 503 } }
+      render(<TaskInfoPanel taskUUID={TASK.task_uuid} />, { wrapper: wrap(cached()) })
+      expect(await screen.findByText("Couldn't load this task")).toBeTruthy()
+      h.readError = null
+      h.serve = TASK
+      fireEvent.click(screen.getByRole("button", { name: /Try again/ }))
+      await screen.findByRole("button", { name: "More task actions" }, { timeout: 10_000 })
+      // S, with the focus nowhere and one task panel on the page: its status entry (components/rightPanel/taskPanelKeys).
+      fireEvent.keyDown(document.body, { key: "s", code: "KeyS" })
+      await waitFor(() => expect(asked).toContainEqual({ entry: "task:status" }), { timeout: 10_000 })
+    } finally {
+      window.removeEventListener(PALETTE_OPEN_EVENT, onAsk)
+    }
+  }, SLOW)
 })
 
 describe("deleting a task offers Undo (PTC-24)", () => {
@@ -176,7 +207,9 @@ describe("deleting a task offers Undo (PTC-24)", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: /Delete task/ }))
     await waitFor(() => expect(h.axiosPosts).toContain("bulk:delete"), { timeout: 10_000 })
     await waitFor(() => expect(h.toasts.find((t) => t.title === "Deleted “Book the launch retro”")?.action).toBeTruthy(), { timeout: 10_000 })
-    expect(screen.queryByRole("button", { name: "Mark task as complete" })).toBeNull()
+    // The header drops Complete when the delete's answer lands, which can
+    // trail the toast on a loaded machine, so this waits for it too.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mark task as complete" })).toBeNull(), { timeout: 10_000 })
   }, SLOW)
 })
 

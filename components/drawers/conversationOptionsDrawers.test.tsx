@@ -24,7 +24,9 @@ const { default: store } = await import("@/store/store")
 const { ChatOptionsDrawer } = await import("./chatOptionsDrawer")
 const { GroupChatOptionsDrawer } = await import("./groupChatOptionsDrawer")
 
-const notifications = () => screen.getByRole("button", { name: /Notifications/ })
+/** A level's row in the sheet (components/drawers/notificationChoiceRows), by its words. */
+const level = (name: string) => screen.getByRole("button", { name })
+const ticked = () => screen.getAllByRole("button").filter((b) => b.getAttribute("aria-current")).map((b) => b.textContent)
 
 afterEach(() => {
   cleanup()
@@ -36,23 +38,35 @@ describe.each([
   ["a DM's", () => <ChatOptionsDrawer drawerOpenState setOpenState={() => {}} chatId="u2" />, { to_user_id: "u2", notification_type: "mention" }],
   ["a group's", () => <GroupChatOptionsDrawer drawerOpenState setOpenState={() => {}} grpId="g1" />, { grp_id: "g1", notification_type: "mention" }],
 ])("%s phone sheet", (_, sheet, payload) => {
-  it("moves to the next level at once, and sends it", () => {
+  // UX review 7 Dec, A29: the sheet's one Notifications row moved to the NEXT
+  // level on a tap, saying nothing of where it went, and its bell was a
+  // second button inside the row, so one tap on the bell wrote twice.
+  it("ticks the level in force; a tap on another chooses that one, at once, with one write", () => {
     makeRequest.mockImplementation(() => new Promise(() => {}))
     render(<Provider store={store}>{sheet()}</Provider>)
-    expect(notifications().textContent).toContain("All messages")
+    expect(ticked()).toEqual(["Everything"])
     act(() => {
-      fireEvent.click(notifications())
+      fireEvent.click(level("Mentions and threads you're in"))
     })
-    expect(notifications().textContent).toContain("Mentions only")
+    expect(ticked()).toEqual(["Mentions and threads you're in"])
+    expect(makeRequest).toHaveBeenCalledTimes(1)
     expect(makeRequest).toHaveBeenCalledWith(expect.objectContaining({ payload, showErrorToast: true }))
+  })
+
+  it("writes nothing for the level already in force", () => {
+    render(<Provider store={store}>{sheet()}</Provider>)
+    act(() => {
+      fireEvent.click(level("Everything"))
+    })
+    expect(makeRequest).not.toHaveBeenCalled()
   })
 
   it("puts a refused change back, with nothing left unhandled", async () => {
     makeRequest.mockRejectedValue(new Error("Request failed with status code 500"))
     render(<Provider store={store}>{sheet()}</Provider>)
     await act(async () => {
-      fireEvent.click(notifications())
+      fireEvent.click(level("Nothing (muted)"))
     })
-    expect(notifications().textContent).toContain("All messages")
+    expect(ticked()).toEqual(["Everything"])
   })
 })

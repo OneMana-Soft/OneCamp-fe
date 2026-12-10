@@ -3,8 +3,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { getCoreRowModel, useReactTable } from "@tanstack/react-table"
 
 import { DisplayMenuBody } from "@/components/task/displayMenu"
+import * as workWords from "@/lib/work/workWords"
 
-vi.mock("@/hooks/useTaskViews", () => ({ useTaskViews: () => ({ views: [], save: vi.fn(), busy: false }) }))
+vi.mock("@/hooks/useTaskViews", () => ({ useTaskViews: () => ({ views: [], save: vi.fn(), busy: false, update: vi.fn(), remove: vi.fn(), setDefault: vi.fn(), canSave: { personal: true }, canDefault: false }) }))
 vi.mock("@/hooks/useProjectFields", () => ({ useProjectFields: () => ({ fields: [] }) }))
 // The project's SLA view (linear-24): SLAs off, so Display offers no SLA grouping or ordering.
 vi.mock("@/hooks/useSlaView", () => ({ useSlaView: () => ({ shows: false, refused: true }) }))
@@ -14,7 +15,7 @@ afterEach(cleanup)
 function Display({ onExport }: { onExport?: () => Promise<void> }) {
   const table = useReactTable({ data: [], columns: [], getCoreRowModel: getCoreRowModel() })
   return (
-    <DisplayMenuBody
+    <DisplayMenuBody words={workWords} confirm={() => {}}
       projectId="p"
       table={table}
       grouping="status"

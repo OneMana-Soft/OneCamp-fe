@@ -79,7 +79,7 @@ vi.mock("next/navigation", () => ({
 }))
 // The Inbox reads the right panel (the reading pane): closed here.
 vi.mock("react-redux", () => ({ useDispatch: () => () => {}, useSelector: () => undefined }))
-vi.mock("@/services/unreadCache", () => ({ recountInbox: () => {} }))
+vi.mock("@/lib/activity/inboxRecount", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/activity/inboxRecount")>()), recountInbox: () => {} }))
 vi.mock("@/hooks/reactions/useEmojiMartData", () => ({ useEmojiMartData: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))
 // jsdom lays nothing out, so the virtual list would draw no rows: every row here.

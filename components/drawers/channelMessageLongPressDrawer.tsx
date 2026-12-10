@@ -2,7 +2,9 @@
 
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
 import { MessageActionSheet, type MessageSheetPreview } from "@/components/drawers/messageActionSheet"
-import { app_channel_path, app_message_forward_path } from "@/types/paths"
+import { useSheetUnread } from "@/components/conversation/sheetUnread"
+import { app_channel_path } from "@/types/paths"
+import { forwardPath } from "@/lib/chat/forwardSource"
 
 interface Props {
     postUUID: string
@@ -31,6 +33,8 @@ interface Props {
 /** A message's actions on a phone: the v3 sheet (components/drawers/messageActionSheet). */
 export function ChannelMessageLongPressDrawer({ drawerOpenState, setOpenState, makeTask, onAddEmoji, copyTextToClipboard, postUUID, channelUUID, editMessage, deleteMessage, isAdmin, isOwner, handleEmojiClick, onReply, messageText, preview, inThread }: Props) {
     const threadPath = `${app_channel_path}/${channelUUID}/${postUUID}`
+    const pin = { conversation: { kind: "channel" as const, id: channelUUID }, messageId: postUUID }
+    const unread = useSheetUnread(pin)
     return (
         <MessageActionSheet
             open={drawerOpenState}
@@ -38,7 +42,7 @@ export function ChannelMessageLongPressDrawer({ drawerOpenState, setOpenState, m
             preview={preview}
             threadPath={threadPath}
             inThread={inThread}
-            forwardPath={`${app_message_forward_path}/${channelUUID}/${postUUID}`}
+            forwardPath={forwardPath({ kind: "channel", channelUUID, postUUID })}
             laterTarget={{ itemType: "post", itemId: postUUID, link: threadPath, title: htmlToPreviewText(messageText) || "A message" }}
             onReply={onReply}
             onAddEmoji={onAddEmoji}
@@ -50,8 +54,10 @@ export function ChannelMessageLongPressDrawer({ drawerOpenState, setOpenState, m
             isOwner={isOwner}
             isAdmin={isAdmin}
             messageText={messageText}
-            pin={{ conversation: { kind: "channel", id: channelUUID }, messageId: postUUID }}
+            pin={pin}
+            unread={unread}
             followRoot={postUUID}
+            linkPreviewsOf={postUUID}
         />
     )
 }

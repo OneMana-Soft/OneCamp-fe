@@ -132,7 +132,7 @@ for (const view of views) {
           const row = tab.locator("[data-message-row]").filter({ hasText: c.seen }).first()
           await hoverWhenReachable(row)
           await row.getByRole("button", { name: "More actions" }).click()
-          await tab.getByRole("menuitem", { name: "Reply with quote" }).click()
+          await tab.getByRole("menuitem", { name: "Reply here" }).click()
         }
 
         const pill = tab.getByText("Replying to", { exact: true }).locator("xpath=..")

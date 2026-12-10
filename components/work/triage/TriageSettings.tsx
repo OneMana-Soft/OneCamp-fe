@@ -16,6 +16,7 @@ import { Pick } from "@/components/ui/pick"
 import { SavedTick } from "@/components/ui/saveStatus"
 import { Switch } from "@/components/ui/switch"
 import { PeopleChips } from "@/components/work/rules/PeopleChips"
+import { MailActions, MailSection, useMailbox } from "@/components/work/triage/TriageMailbox"
 import { useProjectPolicy, type ProjectCalls } from "@/hooks/useProjectPolicy"
 import { isAppOffline, subscribeConnectivity } from "@/lib/connectivity"
 import { useKeptRead } from "@/lib/lazy/useKeptRead"
@@ -23,6 +24,9 @@ import { apiErrorMessage } from "@/lib/utils/apiError"
 import { listOf } from "@/lib/utils/listOf"
 import { TRIAGE_ON, TRIAGE_PRIORITY } from "@/lib/work/triage"
 import { MAX_ROTA_WEEKS, changeWords, memberNames, nameOf, rotaPath, rotaTurns, today, type Rota, type RotaMember, type RotaRead } from "@/lib/work/triageRota"
+
+// The demo's build (as components/banner/DemoSharedNote reads it): the mail door's practice mailbox.
+const DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true"
 
 function useSwitch(projectId: string, key: string, open: boolean, calls: ProjectCalls) {
   const policy = useProjectPolicy(projectId, key, open, calls)
@@ -116,7 +120,7 @@ function RotaSection({ rota, names, people, offline }: { rota: ReturnType<typeof
   )
 }
 
-export function TriageSettings({ projectId, calls, open, onOpenChange, members, onArrivalRules }: {
+export function TriageSettings({ projectId, calls, open, onOpenChange, members, onArrivalRules, demo = DEMO }: {
   projectId: string
   calls: ProjectCalls
   open: boolean
@@ -125,10 +129,13 @@ export function TriageSettings({ projectId, calls, open, onOpenChange, members, 
   members?: RotaMember[] | null
   /** Opens the rules on arriving work (TriageSheet). */
   onArrivalRules?: () => void
+  /** The demo's build: the practice mailbox, with no server or password fields (TriageMailbox). */
+  demo?: boolean
 }) {
   const people = React.useMemo(() => listOf<RotaMember>(members), [members])
   const names = React.useMemo(() => memberNames(people), [people])
   const rota = useRota(projectId, calls, open)
+  const mail = useMailbox(projectId, calls, open, demo)
   const offline = React.useSyncExternalStore(subscribeConnectivity, isAppOffline, () => false)
   const triage = useSwitch(projectId, TRIAGE_ON, open, calls)
   const priority = useSwitch(projectId, TRIAGE_PRIORITY, open, calls)
@@ -142,7 +149,7 @@ export function TriageSettings({ projectId, calls, open, onOpenChange, members, 
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">Triage <SavedTick status={failed ?? (triage.policy.status.state !== "idle" ? triage.policy.status : priority.policy.status)} /></DialogTitle>
           <DialogDescription>
-            While triage is on, work from outside the board (a form&apos;s answers, the API, agents, GitHub issues, chats) waits here until someone
+            While triage is on, work from outside the board (a form&apos;s answers, the API, agents, GitHub issues, chats, mail) waits here until someone
             accepts, declines, marks a duplicate or snoozes it.
           </DialogDescription>
         </DialogHeader>
@@ -173,6 +180,7 @@ export function TriageSettings({ projectId, calls, open, onOpenChange, members, 
           </>
         )}
           <RotaSection rota={rota} names={names} people={people} offline={offline} />
+          <MailSection mail={mail} offline={offline} />
           {onArrivalRules && (
             <div className="flex items-start justify-between gap-3 border-t border-line pt-4 text-sm">
               <span className="min-w-0">
@@ -183,10 +191,15 @@ export function TriageSettings({ projectId, calls, open, onOpenChange, members, 
             </div>
           )}
         </OverlayBody>
-        {rota.dirty && (
-          <OverlayFooter>
-            <Button type="button" variant="ghost" onClick={rota.cancel} disabled={rota.saving}>Cancel</Button>
-            <Button type="button" onClick={() => void rota.save(rota.shown)} busy={rota.saving} disabled={offline}>{rota.saving ? "Saving…" : "Save rota"}</Button>
+        {(rota.dirty || mail.draft) && (
+          <OverlayFooter data-testid="triage-actions-footer">
+            {rota.dirty && (
+              <>
+                <Button type="button" variant="ghost" onClick={rota.cancel} disabled={rota.saving}>Cancel</Button>
+                <Button type="button" onClick={() => void rota.save(rota.shown)} busy={rota.saving} disabled={offline}>{rota.saving ? "Saving…" : "Save rota"}</Button>
+              </>
+            )}
+            <MailActions mail={mail} offline={offline} />
           </OverlayFooter>
         )}
       </DialogContent>

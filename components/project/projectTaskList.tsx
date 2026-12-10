@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useStableCallback } from "@/hooks/useStableCallback"
+import { useStatusTick } from "@/hooks/useStatusTick"
 import { useProjectStatuses } from "@/hooks/useProjectStatuses"
 import { PhoneListSkeleton } from "@/components/task/phoneListSkeleton"
 import { PHONE_PAGE_SIZE, groupTasks, headedRows, type GroupHeaderRow } from "@/lib/tasks/grouping"
@@ -31,11 +32,13 @@ import {
 import { useFetch } from "@/hooks/useFetch"
 import type { ProjectInfoRawInterface } from "@/types/project"
 import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints"
-import type { CreateTaskInterface, TaskInfoInterface } from "@/types/task"
+import type { TaskInfoInterface } from "@/types/task"
 import { accessOf, canEditTask } from "@/lib/work/access"
 import { useMyId, useWorkspaceAdmin } from "@/hooks/useMyId"
 import { VirtualInfiniteScroll } from "@/components/list/virtualInfiniteScroll"
 import { PHONE_ROW_PX, TaskListTask } from "@/components/task/taskListTask"
+import { DemandContext, type DemandView } from "@/components/customers/demandSlot"
+import { DemandRead } from "@/components/customers/demandRead"
 import { usePost } from "@/hooks/usePost"
 import { useAnimationState } from "@/hooks/useAnimationState"
 import { useTaskUpdate } from "@/hooks/useTaskUpdate"
@@ -71,7 +74,7 @@ export const ProjectTaskList = ({ searchQuery, projectId, search }: { searchQuer
     const dispatch = useDispatch()
     const post = usePost()
     const confirm = useConfirm()
-    const { optimisticUpdateTask, revalidateTaskKeys } = useTaskUpdate();
+    const { revalidateTaskKeys } = useTaskUpdate();
     const { animatingSubtasks, triggerAnimation } = useAnimationState()
     const { toast } = useToast()
 
@@ -148,32 +151,12 @@ export const ProjectTaskList = ({ searchQuery, projectId, search }: { searchQuer
 
     // The rows' handlers never change (fluid-17): a page arriving gave
     // projectInfo a new answer and drew every row again through them.
-    const updateTaskStatus = useStableCallback(
-        (id: string, status: string) => {
-            if (!status || !id || !projectInfo.data?.data || post.isSubmitting) return
-
-            post
-                .makeRequest<CreateTaskInterface>({
-                    apiEndpoint: PostEndpointUrl.UpdateTaskStatus,
-                    payload: {
-                        task_status: status,
-                        task_uuid: id,
-                        task_project_uuid: projectInfo.data?.data.project_uuid,
-                    },
-                })
-                .then(() => {
-                    dispatch(
-                        updateProjectTaskListTaskStatus({
-                            status,
-                            projectId: projectInfo.data?.data.project_uuid || "",
-                            taskUUID: id,
-                        }),
-                    )
-                    optimisticUpdateTask({ task_uuid: id, task_status: status }, projectInfo.data?.data.project_uuid || "");
-                    revalidateTaskKeys(projectInfo.data?.data.project_uuid || "");
-                })
-        },
-    )
+    // A tick shows at once and each is sent, in turn per task (hooks/useStatusTick).
+    const tick = useStatusTick((taskUUID, status) => dispatch(updateProjectTaskListTaskStatus({ status, projectId, taskUUID })))
+    const updateTaskStatus = useStableCallback((id: string, status: string) => {
+        const before = taskListState.find((t) => t.task_uuid === id)?.task_status ?? ""
+        tick(id, before, status, projectInfo.data?.data.project_uuid || projectId)
+    })
 
     const handleLoadMore = () => {
         setPageIndex(pageIndex + 1)
@@ -303,6 +286,9 @@ export const ProjectTaskList = ({ searchQuery, projectId, search }: { searchQuer
         pageCount: answer?.pageCount,
     })
     const rows = useMemo<PhoneRow[]>(() => headedRows(taskListState || [], "status", statusOpts, more), [taskListState, statusOpts, more])
+    // How many customers asked for each row's task, a page at a time, for a member (linear-25).
+    const demandTasks = useMemo(() => (taskListState || []).map((t) => t.task_uuid), [taskListState])
+    const [demand, setDemand] = useState<DemandView | null>(null)
 
     const handleRenderIndex = useCallback((item: PhoneRow) => {
         if ("kind" in item) return <PhoneGroupHeader label={item.label} count={item.count} status={item.status} />
@@ -341,6 +327,8 @@ export const ProjectTaskList = ({ searchQuery, projectId, search }: { searchQuer
     )
 
     return (
+        <DemandContext.Provider value={demand}>
+        <DemandRead tasks={demandTasks} onView={setDemand} />
         <div className="relative flex-1 min-h-0 flex flex-col">
             {/* Search, and Select beside it: they took two rows, about 170 px
                 above the first task (PTC-43). While selecting, Select all and the
@@ -453,6 +441,7 @@ export const ProjectTaskList = ({ searchQuery, projectId, search }: { searchQuer
             )}
 
         </div>
+        </DemandContext.Provider>
     )
 }
 

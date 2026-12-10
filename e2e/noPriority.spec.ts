@@ -37,7 +37,6 @@ const body = (request: Request) => request.postDataJSON() as Record<string, unkn
 async function stub(page: Page, testInfo: TestInfo, server: Server, extra: Record<string, unknown> = {}) {
   const task = () => ({ ...TASK, task_priority: server.priority })
   await stubBackend(page, testInfo, {
-    "/project/projectListByAdminUID": { msg: "ok", data: [project] },
     "/project/forNewTask": { msg: "ok", data: [project] },
     [`/project/taskList/${P}`]: () => ({ msg: "ok", data: { ...project, project_task_count: 1, project_tasks: [task()] }, pageCount: 1 }),
     [`/project/info/${P}`]: { msg: "ok", data: project },

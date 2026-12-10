@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { useFreeWords } from "@/hooks/useFreeWords"
 
 // The grammar reads a search's filters out of its words, and it is a chunk of
@@ -30,16 +30,28 @@ vi.mock("@/hooks/useFetch", () => ({ useFetchOnlyOnce: () => ({ data: undefined 
 vi.mock("@/hooks/useBotKinds", () => ({ useBotKindMap: () => undefined }))
 vi.mock("@/components/ai/SearchAnswer", () => ({ default: () => null }))
 vi.mock("@/components/ai/ConnectorSearchResults", () => ({ default: () => null }))
-vi.mock("@/components/whoKnows/WhoKnowsStrip", () => ({ WhoKnowsStrip: ({ words }: { words: string }) => <div data-who-knows={words} /> }))
+// Each words the strip is handed is a request of its own (its useFetch keys by them).
+const stripWords: string[] = []
+vi.mock("@/components/whoKnows/WhoKnowsStrip", () => ({
+  WhoKnowsStrip: ({ words }: { words: string }) => {
+    stripWords.push(words)
+    return <div data-who-knows={words} />
+  },
+}))
 
 const task = { type: "task", task: { task_id: "t1", task_name: "Launch task 1", task_project_name: "Q4 launch", created_date: 1791614952 } }
 const counts = { all: 1, messages: 0, tasks: 1, docs: 0, projects: 0, people: 0, channels: 0, files: 0 }
 let searched = "launch plan"
 vi.mock("@/hooks/useQuerySearch", () => ({
-  useQuerySearch: () => ({
+  useQuerySearchField: () => ({
     inputValue: searched,
     setInputValue: vi.fn(),
-    debouncedValue: searched,
+    handleResultClick: vi.fn(),
+    handlePreview: vi.fn(),
+    handleSearchSubmit: vi.fn(),
+  }),
+  useQuerySearchAnswer: () => ({
+    sentValue: searched,
     results: [task],
     resultsFor: searched,
     scope: "all",
@@ -54,9 +66,6 @@ vi.mock("@/hooks/useQuerySearch", () => ({
     isError: false,
     isRetrying: false,
     retry: vi.fn(),
-    handleResultClick: vi.fn(),
-    handlePreview: vi.fn(),
-    handleSearchSubmit: vi.fn(),
     hasMore: false,
     loadMore: vi.fn(),
     isLoadingMore: false,
@@ -95,5 +104,23 @@ describe("the search page before the grammar is here", () => {
     expect(whoKnowsPlace()).not.toBeNull()
     expect(document.querySelector("[data-search-count]")).not.toBeNull()
     await waitFor(() => expect(document.querySelector("[data-who-knows]")?.getAttribute("data-who-knows")).toBe("launch plan"))
+  })
+})
+
+// fluid-13: the page shows each text the search sends while typing goes on;
+// Who knows is handed the words typing stopped on, once (WhoKnowsSlot).
+describe("Who knows on the search page while typing", () => {
+  it("is handed only the words typing stopped on, from an empty box", async () => {
+    stripWords.length = 0
+    searched = ""
+    const { rerender } = render(<SearchPage />)
+    for (const t of ["la", "lau", "laun", "launc", "launch"]) {
+      searched = t
+      rerender(<SearchPage />)
+      await act(() => new Promise<void>((done) => setTimeout(done, 120)))
+    }
+    expect(whoKnowsPlace()).not.toBeNull()
+    await waitFor(() => expect(document.querySelector("[data-who-knows]")?.getAttribute("data-who-knows")).toBe("launch"))
+    expect([...new Set(stripWords)]).toEqual(["launch"])
   })
 })

@@ -132,6 +132,31 @@ describe("the archive card", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith("/admin/archive/undo/d1", undefined, expect.anything()))
   })
 
+  // An undo restores only what its run holds deleted still (backend UNDO
+  // ruling, 9 Dec 2026): one deleted again since stays archived, and the
+  // server says how many as "left". The toast said everything was back
+  // whatever it answered (CODE-REVIEWER-898 item 4).
+  it("says how many stayed archived when an undo left some, and that all are back when it left none", async () => {
+    for (const [answer, description, tone] of [
+      [{ count: 3, left: 2 }, "2 stayed archived: deleted again after this run.", "info"],
+      [{ count: 3, left: 0 }, "They are back where they were.", "success"],
+    ] as const) {
+      answers = {
+        [POLICIES]: { data: { policies: [policy] } },
+        [JOBS]: { data: { jobs: [job("j1", "completed", { completed_at: "2026-10-05T02:01:48Z" })] } },
+        [STATS]: { data: { stats } },
+      }
+      post.mockResolvedValue({ data: { msg: "restored", ...answer } })
+      render(<ArchiveCard />)
+      fireEvent.keyDown(screen.getByRole("button", { name: "Actions for the channel posts run" }), { key: "Enter" })
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Restore what this run archived" }))
+      await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Restored 3 items", description, tone })))
+      cleanup()
+      toast.mockReset()
+      post.mockReset()
+    }
+  })
+
   // R3 (23 Oct 2026): an undo cut part way left the run "completed" with part
   // of it deleted, and nothing said so. A run whose undo began and hasn't
   // finished says it's partly restored, and Restore finishes it.

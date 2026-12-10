@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { NoticeBar, NoticeStack } from "./NoticeBar"
+import { NoticeBar, NoticeStack, noticeActionClass } from "./NoticeBar"
 
 // Every app-wide notice is one row (design v3, shell T2): the email and disk
 // banners each drew their own, with a dismiss of about 18px and no focus ring.
@@ -97,6 +97,55 @@ describe("the notices together", () => {
       </NoticeStack>,
     )
     expect(screen.queryByRole("button", { name: /more notice/ })).toBeNull()
+  })
+
+  // V-1272: the right panel opening beside the sheet at 1280 narrowed it to
+  // 567px; the demo's note wrapped to two lines (40 to 53px) and pushed the
+  // list down 13px. In the stack a notice is one line wider than a phone.
+  it("keeps one line wider than a phone: the words end in an ellipsis, whole in a title, and the action never shrinks", () => {
+    const words = "Everyone who opens it uses this account, and it resets overnight."
+    render(
+      <NoticeStack>
+        <NoticeBar tone="info" lead="This demo is shared." action={<button type="button" className={noticeActionClass}>Got it</button>}>
+          {words}
+        </NoticeBar>
+        <NoticeBar tone="warning" lead="Email is off.">
+          <span>Invitations won&apos;t arrive.</span>
+        </NoticeBar>
+      </NoticeStack>,
+    )
+    const [demo, email] = screen.getAllByRole("status")
+    const text = demo.querySelector(".notice-text") as HTMLElement
+    expect(text.className.split(/\s+/)).toContain("sm:truncate")
+    expect(text.title).toBe(`This demo is shared. ${words}`)
+    expect(demo.querySelector(".notice-act")?.className.split(/\s+/)).toContain("shrink-0")
+    expect(screen.getByRole("button", { name: "Got it" }).className.split(/\s+/)).toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap"]))
+    // Words that are not plain text keep them too, as drawn.
+    expect(email.querySelector(".notice-text")?.className).toContain("sm:truncate")
+    expect((email.querySelector(".notice-text") as HTMLElement).title).toBe("Email is off. Invitations won't arrive.")
+  })
+
+  it("keeps a rich notice's words in its title as they are drawn, and as they change", () => {
+    const disk = (free: string) => (
+      <NoticeStack>
+        <NoticeBar tone="warning" lead="The disk is 91% full.">
+          {free} free.{" "}
+          Use &ldquo;Remove for good&rdquo; in Admin, Archive, or run <code>make housekeeping</code> on the server.
+        </NoticeBar>
+      </NoticeStack>
+    )
+    const { rerender } = render(disk("4.2 GB"))
+    const text = () => screen.getByRole("status").querySelector(".notice-text") as HTMLElement
+    expect(text().title).toBe("The disk is 91% full. 4.2 GB free. Use “Remove for good” in Admin, Archive, or run make housekeeping on the server.")
+    rerender(disk("1.1 GB"))
+    expect(text().title).toBe("The disk is 91% full. 1.1 GB free. Use “Remove for good” in Admin, Archive, or run make housekeeping on the server.")
+  })
+
+  it("still wraps outside the stack: a row in a page keeps all its words on screen", () => {
+    render(<NoticeBar tone="danger" lead="Couldn't load the comments.">Check the connection and try again.</NoticeBar>)
+    const text = screen.getByRole("status").querySelector(".notice-text") as HTMLElement
+    expect(text.className).not.toContain("truncate")
+    expect(text.hasAttribute("title")).toBe(false)
   })
 
   it("is mounted round the banners in both layouts, one strip at a time on a phone", () => {

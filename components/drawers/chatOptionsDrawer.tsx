@@ -10,15 +10,13 @@ import {
 } from "@/components/ui/drawer"
 import { SheetCancel, SheetGroup } from "@/components/ui/sheet-menu"
 import { useChatNotification } from "@/hooks/useConversationNotification"
-import { getNextNotification } from "@/lib/utils/getNextNotification"
 import { GetEndpointUrl } from "@/services/endPoints"
-import { NotificationType } from "@/types/channel"
-import { NotificationBell } from "@/components/Notification/notificationBell"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
 import { useRouter } from "next/navigation"
 import { app_chat_call } from "@/types/paths"
 import { UserProfileInterface } from "@/types/user"
 import { DrawerItem } from "@/components/drawers/drawerItem"
+import { NotificationChoiceRows } from "@/components/drawers/notificationChoiceRows"
 import { FeatureGate } from "@/components/common/withFeature"
 import { FEATURE_CALLS } from "@/hooks/useClientConfig"
 import { isAgentPeer, mayCallPeer } from "@/lib/botCopy"
@@ -50,16 +48,9 @@ export function ChatOptionsDrawer({
     // left unhandled (hooks/useConversationNotification).
     const notification = useChatNotification(chatId, otherUserInfo.data?.data?.notification_type)
     const chatNotification = notification.level
-    const updateNotification = () => notification.choose(getNextNotification(chatNotification))
 
     const closeDrawer = () => setOpenState(false)
 
-    const notificationDescription =
-        chatNotification === NotificationType.NotificationAll
-            ? "All messages"
-            : chatNotification === NotificationType.NotificationMention
-              ? "Mentions only"
-              : "Muted"
 
     return (
         <Drawer detent="menu" onOpenChange={closeDrawer} open={drawerOpenState}>
@@ -72,18 +63,6 @@ export function ChatOptionsDrawer({
                 </DrawerHeader>
                 <div className="pb-2">
                     <SheetGroup label="Chat">
-                    <DrawerItem
-                        label="Notifications"
-                        description={notificationDescription}
-                        onClick={updateNotification}
-                        trailing={
-                            <NotificationBell
-                                notificationType={chatNotification}
-                                isLoading={notification.busy}
-                                onNotCLick={updateNotification}
-                            />
-                        }
-                    />
 
                     {/* Calls need a LiveKit server, which the shipped stack does not include.
                         Hidden rather than shown-and-failing when the operator has not run one. */}
@@ -121,6 +100,7 @@ export function ChatOptionsDrawer({
                         />
                     )}
                 </SheetGroup>
+                <NotificationChoiceRows level={chatNotification} busy={notification.busy} onChoose={notification.choose} />
                     <SheetCancel />
                 </div>
             </DrawerContent>

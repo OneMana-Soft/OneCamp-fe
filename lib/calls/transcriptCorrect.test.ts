@@ -67,6 +67,14 @@ describe("export (B4, must 3)", () => {
     expect(exportFailure(answer(403, { msg: "Not Authorised" }))).toEqual({ words: "You can't see this transcript", retry: false })
     expect(exportFailure(answer(404))).toEqual({ words: "This transcript doesn't exist or was deleted", retry: false })
   })
+
+  it("in a language picked (zoom-05 C2b), the same read asks for it with lang=", () => {
+    expect(exportUrl("/channel/getRecordingTranscript/ch1/eg1", "srt", "Spanish")).toBe("/channel/getRecordingTranscript/ch1/eg1?format=srt&lang=Spanish")
+    expect(exportUrl("/calendar/events/ev1/call/artefacts/k1/transcript", "vtt", "Brazilian Portuguese")).toBe(
+      "/calendar/events/ev1/call/artefacts/k1/transcript?format=vtt&lang=Brazilian%20Portuguese",
+    )
+    expect(exportUrl("/chat/getRecordingTranscript/g1/eg1", "txt", null)).toBe("/chat/getRecordingTranscript/g1/eg1?format=txt")
+  })
 })
 
 describe("correction answers (B3)", () => {

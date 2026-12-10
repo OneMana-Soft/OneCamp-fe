@@ -45,6 +45,7 @@ import { ix } from "@/lib/ui/interactive"
 import { isStickyNote, makeTasksLabel, selectedNotes, type SelectedNote } from "@/lib/board/notes"
 import { drawnBox, selectedIn } from "@/lib/board/scene"
 import { votableNotes } from "@/lib/board/facilitation"
+import { plural } from "@/lib/board/plural"
 import type { BoardVotes } from "@/components/board/useBoardVoting"
 
 /**
@@ -260,7 +261,7 @@ export default function NotesBar({ api, ids, tagHues, votes, extra }: { api: Exc
     clusterIntoFrames(api, frames, places)
     setPicker(null)
     toast({
-      title: `${stickies.length} notes in ${frames.length === 1 ? "a frame" : `${frames.length} frames`}`,
+      title: `${plural(stickies.length, "note")} in ${frames.length === 1 ? "a frame" : `${frames.length} frames`}`,
       description: by === "tag" ? "A frame for each tag, named for it." : "A frame for each colour, named for it.",
     })
   }

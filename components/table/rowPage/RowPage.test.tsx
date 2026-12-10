@@ -64,6 +64,25 @@ describe("a row's page", () => {
     expect(screen.queryByRole("button")).toBeNull()
   })
 
+  // CR-621 L10: the server caps the page of a row its table's edit rules leave to others at
+  // "comment" for that reader, and refuses to make it (V-1518). The record knows the lock
+  // first (its fields rest), so it offers no page there, whatever an older read says.
+  it("offers a page only at edit, and none on a row the record rests", () => {
+    for (const level of ["comment", "view"]) {
+      read.data = { data: { level } }
+      const { container, unmount } = render(<RowPage tableId="t" rowId="r1" />)
+      expect(container.textContent).toBe("")
+      unmount()
+    }
+    read.data = { data: { level: "edit" } }
+    const rested = render(<RowPage tableId="t" rowId="r1" rests />)
+    expect(rested.container.textContent).toBe("")
+    expect(screen.queryByRole("button", { name: /Write a page for this row/ })).toBeNull()
+    rested.unmount()
+    render(<RowPage tableId="t" rowId="r1" />)
+    expect(screen.getByRole("button", { name: /Write a page for this row/ })).toBeTruthy()
+  })
+
   it("says so when the page couldn't be started, and loses nothing", async () => {
     read.data = { data: { level: "edit" } }
     ensure.mockRejectedValue(new Error("Network Error"))

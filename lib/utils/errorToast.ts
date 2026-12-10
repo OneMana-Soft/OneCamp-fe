@@ -83,6 +83,17 @@ export function errorToastCopy(status: number | undefined, serverMsg: unknown, c
   return { title: code === "demo" ? DEMO_REFUSAL_TITLE : status === 503 ? UNAVAILABLE_TITLE : base.title, description: msg }
 }
 
+/**
+ * A refused write's copy on the client's own toast: errorToastCopy's, under the words its caller gave for what didn't
+ * happen (usePost's failureTitle, carried on the request: "Couldn't rename “Launch plan”"), the reason left under it.
+ * The demo explaining itself keeps its own title. A rename refused after its panel closed read "Something went wrong",
+ * naming nothing, its only report (DESIGN-REVIEWER-10, HOUSE-2, 9 Dec). Pure.
+ */
+export function refusedWriteCopy(status: number | undefined, serverMsg: unknown, code?: unknown, failureTitle?: string): ErrorCopy {
+  const copy = errorToastCopy(status, serverMsg, code)
+  return failureTitle && code !== "demo" ? { ...copy, title: failureTitle } : copy
+}
+
 /** Whether a failed request is the demo explaining itself, whose words are best left as they are. Pure. */
 export function isDemoRefusal(data: unknown): boolean {
   return !!data && typeof data === "object" && (data as { code?: unknown }).code === "demo"

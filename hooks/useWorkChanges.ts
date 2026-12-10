@@ -17,6 +17,20 @@ import type { RunningFeed } from "@/lib/tasks/workFeed"
 type AnswerTasks = (Partial<TaskInfoInterface> & { task_uuid: string })[]
 
 /**
+ * A project's tasks were heard changing: anyone's change, the reader's own
+ * once the server has it, live or caught up (the feed's patchers below), or
+ * new dates (Task_Dates, hooks/useTaskMessageHandlers). Told as a window
+ * event, so what listens (the project's glance line, V-1242 C) imports
+ * nothing of this engine and this engine nothing of it. Its detail is the
+ * project's id, or none for every project (a catch-up that read all again).
+ */
+export const PROJECT_TASKS_EVENT = "onecamp:project-tasks"
+
+export function tellProjectTasks(project?: string): void {
+  window.dispatchEvent(new CustomEvent(PROJECT_TASKS_EVENT, { detail: project }))
+}
+
+/**
  * The one consumer of the Work Change Log on the web (projects WCL-2; ROWS
  * asana-19, jira-19: a teammate's change shows on an open board without a
  * refresh). A Task_Changed entry heard on a project's topic patches every
@@ -58,18 +72,30 @@ export function useWorkChanges() {
   }, [mutate, cache])
 
   // A lot's built-in changes read their project and tasks again once, after its patches (lib/tasks/workChanges).
+  // Each change applied, heard or caught up, is told for its project too (tellProjectTasks).
   const patchers: TaskPatchers = useMemo(() => ({
     updateTasks: (patches, project) => {
       optimisticUpdateTasks(patches as AnswerTasks, project)
       patches.forEach(patchPanel)
+      tellProjectTasks(project)
     },
     moveTask: (patch, project) => {
       optimisticUpdateTask(patch as AnswerTasks[number], project)
       patchPanel(patch)
+      tellProjectTasks(project)
     },
-    setTaskField: (task, project, field, value) => optimisticSetTaskField(task, project, field, value as FieldValue | null),
-    deleteTask: (task, project) => optimisticDeleteTask(task, project),
-    rereadProject: (project) => revalidateTaskKeys(project),
+    setTaskField: (task, project, field, value) => {
+      optimisticSetTaskField(task, project, field, value as FieldValue | null)
+      tellProjectTasks(project)
+    },
+    deleteTask: (task, project) => {
+      optimisticDeleteTask(task, project)
+      tellProjectTasks(project)
+    },
+    rereadProject: (project) => {
+      revalidateTaskKeys(project)
+      tellProjectTasks(project)
+    },
     rereadTask: rereadPanel,
     readsBuiltins: formulasRead,
   }), [optimisticUpdateTasks, optimisticUpdateTask, optimisticSetTaskField, optimisticDeleteTask, revalidateTaskKeys, patchPanel, rereadPanel, formulasRead])
@@ -79,7 +105,10 @@ export function useWorkChanges() {
   useEffect(() => {
     latest.current = patchers
   }, [patchers])
-  const rereadAll = useCallback(() => revalidateTaskKeys(), [revalidateTaskKeys])
+  const rereadAll = useCallback(() => {
+    revalidateTaskKeys()
+    tellProjectTasks()
+  }, [revalidateTaskKeys])
   const rereadLatest = useRef(rereadAll)
   useEffect(() => {
     rereadLatest.current = rereadAll

@@ -2,7 +2,8 @@
 
 import { LazyConnected } from "@/components/workGraph/LazyConnected"
 import { addressOrHandleOf, displayNameOf, handleOf, secondaryNameOf } from "@/lib/personName";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { goBack } from "@/lib/navigation/back";
 import { useDispatch } from "react-redux";
 import { openUI } from "@/store/slice/uiSlice";
 import { useFetch, useFetchOnlyOnce } from "@/hooks/useFetch";
@@ -11,7 +12,8 @@ import { UserProfileInterface } from "@/types/user";
 import { useUserAvatar } from "@/hooks/useUserAvatar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ArrowLeft, MessageSquare, Pencil, Smile } from "@/lib/icons";
-import { profileKindOf } from "@/components/profile/profileCard";
+import { AwayChip, profileKindOf } from "@/components/profile/profileCard";
+import { awayUntilWords } from "@/lib/calendar/awayWords";
 import {useUserInfoState} from "@/hooks/useUserInfoState";
 import {USER_STATUS_ONLINE} from "@/types/user";
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,7 @@ import { useStatusIsExpired } from "@/hooks/useStatusIsExpired";
  */
 export function MobileOtherUserProfile({ userUUID }: { userUUID: string }) {
     const router = useRouter();
+    const pathname = usePathname() || "";
     const dispatch = useDispatch();
 
     const profileInfo = useFetch<UserProfileInterface>(userUUID ? GetEndpointUrl.SelfProfile + '/' + userUUID : '');
@@ -50,6 +53,8 @@ export function MobileOtherUserProfile({ userUUID }: { userUUID: string }) {
     // user_name has its login handle there, and goes by its full name.
     const shownName = (isBotProfile && profileInfo.data?.data?.user_full_name?.trim()) || displayNameOf(profileInfo.data?.data);
     const fullName = isBotProfile ? "" : secondaryNameOf(profileInfo.data?.data);
+    // The server says it to a member alone; a day it can't read says nothing.
+    const awayUntil = awayUntilWords(profileInfo.data?.data?.away_until);
     const handle = isBotProfile ? "" : handleOf(profileInfo.data?.data);
     const userSeed = shownName || "User";
     const nameIntial = getNameInitials(userSeed);
@@ -84,7 +89,7 @@ export function MobileOtherUserProfile({ userUUID }: { userUUID: string }) {
             {/* A wide screen's header: the way back and whose profile it is. A
                 phone's top bar says both already. */}
             <div data-profile-title-row="" className="hidden h-[52px] shrink-0 items-center gap-2 border-b border-line px-4 sm:flex md:pl-5">
-                <Button variant="ghost" size="icon-sm" onClick={() => router.back()} aria-label="Go back" className="-ml-1">
+                <Button variant="ghost" size="icon-sm" onClick={() => goBack(router, pathname)} aria-label="Go back" className="-ml-1">
                     <ArrowLeft className="size-4" />
                 </Button>
                 <h1 className="truncate text-title-3 font-semibold text-foreground">{loading ? "Profile" : shownName || "Profile"}</h1>
@@ -154,6 +159,8 @@ export function MobileOtherUserProfile({ userUUID }: { userUUID: string }) {
                             ) : null}
                         </div>
                         )}
+                        {/* Their time off, as the profile card says it (the calendar's "Open profile" lands here). */}
+                        {awayUntil && <p className="mt-1.5"><AwayChip words={awayUntil} /></p>}
                         {/* The green dot says it in colour; this says it in words. */}
                         {isOnline && <p className="mt-1 text-xs font-medium text-success-ink">Online</p>}
                         {(fullName || handle) && (

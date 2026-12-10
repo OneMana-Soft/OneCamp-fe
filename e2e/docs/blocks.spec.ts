@@ -5,7 +5,8 @@ import { SAM, docInfo, type Answers } from "../stubbedApp"
 import { CollabRelay } from "./collabRelay"
 import { openDocWith } from "./docWith"
 import { PRIYA, blockIds, openDocAs, type DocTab } from "./twoPeople"
-import { grip, handle, hover, menu, settled } from "./blockHandle"
+import { grip, handle, hover, longPress, menu, settled } from "./blockHandle"
+import { computerOnly } from "../devices"
 
 // The hand on blocks (B1; editor.md P0-2, P0-3, P1-6, P1-14; content.md
 // D10): the handle on a block's first line, the block menu by pointer and by
@@ -60,6 +61,8 @@ async function drag(page: Page, block: Locator, to: { x?: number; y: number }) {
 }
 
 test("the handle sits on each block's first line, to the pixel, and follows the pointer", async ({ browser }, testInfo) => {
+  // A pointer's hover: a touch screen never shows the handle (hover: none); a finger long-presses for the block's sheet.
+  computerOnly()
   const relay = new CollabRelay()
   const sam = await openDocAs(browser, testInfo, relay, SAM, { id: DOC })
   await write(sam, ["# A title for the plan", "## A section", "A paragraph that says what the plan is"])
@@ -111,6 +114,8 @@ test("the handle sits on each block's first line, to the pixel, and follows the 
 // loads later, such as the page guard's soft lock) makes every plugin view
 // again: the handle under a pointer that hasn't moved stays where it was.
 test("the handle stays under a still pointer when the editor's plugins change", async ({ browser }, testInfo) => {
+  // A pointer's hover: a touch screen never shows the handle.
+  computerOnly()
   const relay = new CollabRelay()
   const sam = await openDocAs(browser, testInfo, relay, SAM, { id: `${DOC.slice(0, -1)}7` })
   await write(sam, ["one", "two"])
@@ -133,6 +138,8 @@ test("the handle stays under a still pointer when the editor's plugins change", 
 })
 
 test("the block menu opens from the grip, and from Ctrl+/ with the keyboard alone", async ({ browser }, testInfo) => {
+  // The hover handle's grip and a computer's keys: a phone's block menu is the long-press sheet (below).
+  computerOnly()
   const relay = new CollabRelay()
   const sam = await openDocAs(browser, testInfo, relay, SAM, { id: `${DOC.slice(0, -1)}1` })
   await write(sam, ["one", "two"])
@@ -180,6 +187,8 @@ test("Tab nests a block under the one above and keeps focus in the text", async 
 })
 
 test("a drag moves a block once, for both people, never a copy", async ({ browser }, testInfo) => {
+  // A pointer's drag by the hover handle's grip: a phone moves a block from its sheet (below).
+  computerOnly()
   const relay = new CollabRelay()
   const id = `${DOC.slice(0, -1)}3`
   const sam = await openDocAs(browser, testInfo, relay, SAM, { id })
@@ -200,6 +209,8 @@ test("a drag moves a block once, for both people, never a copy", async ({ browse
 })
 
 test("a block dragged beside another makes columns, which widen and stack on a narrow screen", async ({ browser }, testInfo) => {
+  // A pointer's drag by the hover handle's grip, which a touch screen never shows.
+  computerOnly()
   const relay = new CollabRelay()
   const sam = await openDocAs(browser, testInfo, relay, SAM, { id: `${DOC.slice(0, -1)}4` })
   await write(sam, ["Left side of the row", "Right side"])
@@ -362,14 +373,8 @@ test("on a phone, a page block deleted from its sheet stays deleted for the othe
   await linkPage(sam)
   await expect(pageBlocks(phone)).toHaveCount(1, { timeout: 15_000 })
 
-  const box = (await pageBlocks(phone).boundingBox())!
-  const cdp = await phone.page.context().newCDPSession(phone.page)
-  const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
-  const sheet = phone.page.locator("[data-block-sheet]")
   // The finger stays down until the sheet is up (it opens at 500 ms).
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] })
-  await expect(sheet).toBeVisible({ timeout: 15_000 })
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+  const sheet = await longPress(phone.page, pageBlocks(phone))
   await sheet.getByRole("button", { name: "Delete", exact: true }).click()
   await staysDeleted(relay, sam, phone)
   await sam.close()

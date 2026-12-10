@@ -14,15 +14,24 @@ import { isComposingKey } from "@/lib/keys/ime"
  *   overlay  drawn over the page: a zoomed image, the rail's peek, a doc's focus mode, a toast with focus
  *   panel    beside the page: the right panel, a guest's task, a table's record
  *   page     the page's own state: an inbox thread, a list's selection, Settings, following someone
- *   toast    the front toast, last
+ *   toast    the front toast, last; then the key table (hooks/useAppKeys)
  *
  * After the drag, a press is heard as it leaves the page (window, bubbling),
  * unless a layer took it or is open; the first handler that uses it marks it
  * used (defaultPrevented). Newest first in a layer.
+ *
+ * Escape with Shift, Ctrl, Alt or Meta held is a key of its own (Shift+Esc is
+ * Mark all read): after the drag, only a handler that says it takes one
+ * (the handler's `modified`) hears it, so a panel, a page or a toast never closes
+ * on a key it doesn't handle and the key reaches its owner. A drag hears it, a
+ * key held being part of a drag.
  */
 export type EscapeLayer = "drag" | "overlay" | "panel" | "page" | "toast"
-/** False when the press wasn't for it; anything else, it used the press. */
-export type EscapeHandler = (event: KeyboardEvent) => boolean | void
+/**
+ * False when the press wasn't for it; anything else, it used the press.
+ * `modified` when it also hears Escape with Shift, Ctrl, Alt or Meta held (the key table's, hooks/useAppKeys).
+ */
+export type EscapeHandler = ((event: KeyboardEvent) => boolean | void) & { modified?: true }
 
 /**
  * A press a layer marked used but passed on unused: a tooltip's (it closes,
@@ -67,8 +76,14 @@ function ownedByWhatAnswersIt(event: Event): boolean {
 
 /** Escape, and not an input method's (mid-word, or Safari's press after the word: isComposingKey). */
 const isEscape = (event: KeyboardEvent) => event.key === "Escape" && !isComposingKey(event)
-/** Whether a handler in `layer`, the newest first, used the press. */
-const usedIn = (layer: EscapeLayer, event: KeyboardEvent) => answers[layer].slice().reverse().some((answer) => answer(event) !== false)
+/** Shift, Ctrl, Alt or Meta held: a key of its own, not the Escape a layer closes on. */
+const isModified = (event: KeyboardEvent) => event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
+/** Whether a handler in `layer`, the newest first, used the press; a modified press is asked only of one that takes it (a drag's, any). */
+const usedIn = (layer: EscapeLayer, event: KeyboardEvent) =>
+  answers[layer]
+    .slice()
+    .reverse()
+    .some((answer) => (layer === "drag" || answer.modified || !isModified(event)) && answer(event) !== false)
 
 /** Starts the one Escape on this window; returns the function that stops it. */
 export function listenForEscape(): () => void {

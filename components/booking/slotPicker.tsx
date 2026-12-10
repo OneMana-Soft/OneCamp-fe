@@ -45,6 +45,8 @@ export function useSlotPicker(slug: string, tz: string) {
   const [split, setSplit] = React.useState<Slot | null>(null)
   const [taken, setTaken] = React.useState<string | null>(null)
   const [trouble, setTrouble] = React.useState<Exclude<PublicTrouble, "gone"> | null>(null)
+  // Asks for the page again after a refusal that isn't "gone for good" (state "error"): the guest's Try again.
+  const [tries, setTries] = React.useState(0)
   const [monthTrouble, setMonthTrouble] = React.useState<Exclude<PublicTrouble, "gone"> | null>(null)
   const [monthRetry, setMonthRetry] = React.useState(0)
 
@@ -87,7 +89,7 @@ export function useSlotPicker(slug: string, tz: string) {
       live = false
       clearTimeout(timer)
     }
-  }, [slug, merge])
+  }, [slug, merge, tries])
 
   const todayKey = dayKey(new Date(), tz)
   const thisMonth = monthOf(todayKey)
@@ -174,6 +176,10 @@ export function useSlotPicker(slug: string, tz: string) {
     setSplit,
     markTaken,
     refresh,
+    reload: () => {
+      setState("loading")
+      setTries((n) => n + 1)
+    },
     loading: !loadedMonths.has(shownKey),
     note: monthTrouble ? retryingText[monthTrouble] : undefined,
     canPrev: shown.y * 12 + shown.m > thisMonth.y * 12 + thisMonth.m,

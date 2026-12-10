@@ -1,22 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
-const { toast, makeRequest, axiosGet, fetched } = vi.hoisted(() => ({
+const { toast, makeRequest, axiosGet, fetched, failing, retry } = vi.hoisted(() => ({
   toast: vi.fn(),
   makeRequest: vi.fn(),
   axiosGet: vi.fn(),
   fetched: { current: {} as Record<string, unknown> },
+  // The reads that fail (nothing read, the failure), and the retry they answer with.
+  failing: new Set<string>(),
+  retry: vi.fn(),
 }))
 
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }))
 vi.mock("@/hooks/usePost", () => ({ usePost: () => ({ makeRequest, isSubmitting: false }) }))
 vi.mock("@/hooks/useFetch", () => ({
-  useFetch: (key: string) => ({
-    data: key ? fetched.current[key] : undefined,
-    isLoading: false,
-    isError: false,
-    mutate: vi.fn(),
-  }),
+  useFetch: (key: string) =>
+    failing.has(key)
+      ? { data: undefined, isLoading: false, isError: new Error("Request failed with status code 500"), mutate: retry }
+      : { data: key ? fetched.current[key] : undefined, isLoading: false, isError: false, mutate: vi.fn() },
 }))
 vi.mock("@/hooks/useProjectStatuses", () => ({ useProjectStatuses: () => ({ options: [] }) }))
 vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { get: axiosGet, post: vi.fn() } }))
@@ -30,6 +31,7 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   fetched.current = {}
+  failing.clear()
 })
 
 const link = {
@@ -127,6 +129,30 @@ describe("the GitHub integration", () => {
     expect(project.getAttribute("aria-invalid")).toBe("true")
     expect(document.activeElement).toBe(project)
     expect(makeRequest).not.toHaveBeenCalledWith(expect.objectContaining({ apiEndpoint: PostEndpointUrl.GitHubLinkRepo }))
+  })
+
+  // UX review A27 (CODE-REVIEWER-888 item 6): with the projects unread, the link dialog's picker said "No projects
+  // yet", as if there were none. It says the failure in place, with Try again.
+  it("says the projects didn't load in the link dialog, with Try again, never 'No projects yet'", async () => {
+    given(true, [])
+    failing.add(GetEndpointUrl.GetUserProjectList)
+    makeRequest.mockResolvedValue({ repos: [] })
+    render(<GitHubIntegrationCard />)
+    fireEvent.click(screen.getByRole("button", { name: /Link a repository/ }))
+    expect(await screen.findByText("Couldn't load your projects")).toBeTruthy()
+    expect(screen.queryByRole("combobox", { name: "Project" })).toBeNull()
+    expect(screen.queryByText("No projects yet")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers the projects in the link dialog once they are read", async () => {
+    given(true, [])
+    makeRequest.mockResolvedValue({ repos: [] })
+    render(<GitHubIntegrationCard />)
+    fireEvent.click(screen.getByRole("button", { name: /Link a repository/ }))
+    expect(await screen.findByRole("combobox", { name: "Project" })).toBeTruthy()
+    expect(screen.queryByText("Couldn't load your projects")).toBeNull()
   })
 
   it("says the automation rules save as you pick them", async () => {

@@ -28,6 +28,7 @@ const calls: ProjectCalls = {
   } as unknown as ProjectCalls["http"],
   quiet: {},
   mutate: vi.fn(async (key: unknown) => void mutated.push(key)),
+  read: vi.fn(),
   policies: "/project/p-1/policies",
   confirm: vi.fn(),
 }

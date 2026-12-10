@@ -14,20 +14,27 @@ import { SlidersHorizontal } from "@/lib/icons"
 let pathname = "/app/admin"
 let tab: string | null = null
 const push = vi.fn()
+const replace = vi.fn()
 const back = vi.fn()
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
   useSearchParams: () => new URLSearchParams(tab ? `tab=${tab}` : ""),
-  useRouter: () => ({ push, back }),
+  useRouter: () => ({ push, replace, back }),
 }))
-let depth = 0
-vi.mock("@/lib/navigation/back", () => ({ inAppDepth: () => depth }))
+import { noteRouteChange, resetHistoryForTest } from "@/lib/navigation/back"
+/** The app's own history, as lib/navigation/back counts it: `screens` behind this one. */
+const behind = (screens: number) => {
+  resetHistoryForTest()
+  noteRouteChange({ history: { length: 1 } as History })
+  if (screens) noteRouteChange({ history: { length: 1 + screens } as History })
+}
 
 import { AdminPhoneLeading, AdminPhoneTitle } from "./AdminPhoneBar"
 
 afterEach(() => {
   cleanup()
   push.mockReset()
+  replace.mockReset()
   back.mockReset()
 })
 
@@ -71,12 +78,13 @@ describe("a phone's top bar on admin and settings", () => {
   it("goes back in the app when it can, and to the list when nothing is behind", () => {
     pathname = "/app/admin"
     tab = "audit"
-    depth = 0
+    behind(0)
     render(<AdminPhoneLeading mark={null} />)
     fireEvent.click(screen.getByRole("button", { name: "Back" }))
-    expect(push).toHaveBeenCalledWith("/app/admin")
+    // Up to the list in place of this screen: no entry for the system back gesture to return to.
+    expect(replace).toHaveBeenCalledWith("/app/admin")
     expect(back).not.toHaveBeenCalled()
-    depth = 2
+    behind(2)
     fireEvent.click(screen.getByRole("button", { name: "Back" }))
     expect(back).toHaveBeenCalledTimes(1)
   })

@@ -6,11 +6,16 @@
 // and nothing else: the panel used to keep the text in its own state, and
 // every change (three a second while typing) rendered the whole panel again,
 // pickers, dates, fields, subtasks and comments included.
+// Saved through hooks/useAutosave: "Saved" once the server has it, and a
+// failed save stays waiting, "Not saved · Retry" under the box, sent again on
+// the next blur, Retry, task change or close.
 
 import { memo, useCallback, useEffect, useRef, useState } from "react"
 import type { Content } from "@tiptap/core"
 import MinimalTiptapTextInput from "@/components/textInput/textInput"
 import { usePost } from "@/hooks/usePost"
+import { useAutosave } from "@/hooks/useAutosave"
+import { AutosaveTick } from "@/components/ui/autosaveTick"
 import { PostEndpointUrl } from "@/services/endPoints"
 import { cn } from "@/lib/utils/helpers/cn"
 import type { CreateTaskInterface } from "@/types/task"
@@ -40,49 +45,23 @@ export const TaskDescription = memo(function TaskDescription({
   canEdit: boolean
 }) {
   const post = usePost()
-  // What was typed and not yet saved, for this task; and what the server has.
-  const pending = useRef<string | null>(null)
-  const saved = useRef(html)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const ids = useRef({ taskUUID, projectUUID })
-  const postRef = useRef(post)
-  postRef.current = post
-
+  const save = useCallback(
+    (text: string) =>
+      post.makeRequest<CreateTaskInterface>({
+        apiEndpoint: PostEndpointUrl.UpdateTaskDesc,
+        payload: { task_description: text, task_uuid: taskUUID, task_project_uuid: projectUUID },
+      }),
+    [post, taskUUID, projectUUID],
+  )
   // Typing never round-trips through the server's copy: a fresh answer only
   // moves the baseline the next save compares against.
-  useEffect(() => {
-    saved.current = html
-  }, [html])
-
-  const flush = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = null
-    const text = pending.current
-    pending.current = null
-    if (text === null || sameDescription(text, saved.current)) return
-    saved.current = text
-    const { taskUUID: task_uuid, projectUUID: task_project_uuid } = ids.current
-    void postRef.current.makeRequest<CreateTaskInterface>({
-      apiEndpoint: PostEndpointUrl.UpdateTaskDesc,
-      payload: { task_description: text, task_uuid, task_project_uuid },
-    })
-  }, [])
-
-  // Another task, or the panel closing: what was typed for this one is saved
-  // first, under this task's ids.
-  useEffect(() => {
-    ids.current = { taskUUID, projectUUID }
-    return () => flush()
-  }, [taskUUID, projectUUID, flush])
+  const { edit, flush, status } = useAutosave({ save, saved: html, same: sameDescription, delay: DESCRIPTION_SAVE_DELAY, key: taskUUID })
 
   const onChange = useCallback(
     (content: Content) => {
-      if (!canEdit) return
-      pending.current = content?.toString() || ""
-      if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(flush, DESCRIPTION_SAVE_DELAY)
+      if (canEdit) edit(content?.toString() || "")
     },
-    [canEdit, flush],
+    [canEdit, edit],
   )
 
   // A long description folds at twelve lines with a fade and "Show more"
@@ -128,6 +107,10 @@ export const TaskDescription = memo(function TaskDescription({
           Show more
         </button>
       )}
+      {/* In the margin under the box, so the text below never moves for it. */}
+      <div className="absolute left-0 top-full mt-0.5 flex h-4 items-center">
+        <AutosaveTick status={status} onRetry={flush} />
+      </div>
     </div>
   )
 })

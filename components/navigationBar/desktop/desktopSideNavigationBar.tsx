@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type DOMAttributes, type ReactNode } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useSheetMode } from "@/components/ui/overlayMode";
@@ -130,7 +130,20 @@ export function placeLook(ch: DesktopChildrenNavType, botKinds?: Record<string, 
   return { glyph: <Icon className="h-4 w-4 shrink-0" aria-hidden="true" /> };
 }
 
-export const SideNavLink = memo(({ ch }: { ch: DesktopChildrenNavType }) => {
+/**
+ * What the sidebar sections' lazy chunk adds to a section (slack-02 B1,
+ * components/navigationBar/sections): its heading's "...", each row's "..."
+ * (second when the row has a split button), and the drag and drop that file
+ * a conversation into it. Core draws none of it itself.
+ */
+export interface SectionExtras {
+  heading?: ReactNode;
+  row?: RowExtra;
+  zone?: Pick<DOMAttributes<HTMLElement>, "onDragStart" | "onDragOver" | "onDragLeave" | "onDrop">;
+}
+export type RowExtra = (ch: DesktopChildrenNavType, second: boolean) => ReactNode;
+
+export const SideNavLink = memo(({ ch, extra }: { ch: DesktopChildrenNavType; extra?: RowExtra }) => {
   const splitOn = useSelector(selectSplitOn);
   const isActive = ch.variant === "sidebarActive";
   const signal = rowSignal(ch);
@@ -176,6 +189,7 @@ export const SideNavLink = memo(({ ch }: { ch: DesktopChildrenNavType }) => {
           <Columns2 className="h-3.5 w-3.5" />
         </button>
       )}
+      {extra?.(ch, !!pane)}
     </div>
   );
 });
@@ -293,6 +307,8 @@ interface SectionProps {
   cap?: number;
   /** No header and never folded: the list's own title already names it (the tablet's channel list). */
   bare?: boolean;
+  /** The sidebar sections' "..."s and drop (SectionExtras); a section with a heading "..." shows even empty. */
+  extras?: SectionExtras;
 }
 
 /**
@@ -305,13 +321,13 @@ interface SectionProps {
  */
 const rowKey = (r: DesktopChildrenNavType) => r.path;
 
-export const SidebarSection = memo(function NavSection({ title, open: openProp, setOpen, onAdd, addLabel, href, rows: liveRows, invite, cap, bare = false }: SectionProps) {
+export const SidebarSection = memo(function NavSection({ title, open: openProp, setOpen, onAdd, addLabel, href, rows: liveRows, invite, cap, bare = false, extras }: SectionProps) {
   const [showAll, setShowAll] = useState(false);
   const open = bare || openProp;
   // A row never moves under the pointer: DMs follow their latest message,
   // and one that moved waits until the pointer leaves or rests (F-17).
   const { rows, handlers: holdOrder } = useHeldOrder(liveRows, rowKey);
-  if (rows.length === 0 && !invite) return null;
+  if (rows.length === 0 && !invite && !extras?.heading) return null;
   const signal = sectionSignal(rows);
   const capped = !!cap && !showAll && rows.length > cap;
   const visible = capped ? rows.slice(0, cap) : rows;
@@ -333,7 +349,7 @@ export const SidebarSection = memo(function NavSection({ title, open: openProp, 
   );
 
   return (
-    <section aria-label={title} data-section={title}>
+    <section aria-label={title} data-section={title} {...extras?.zone}>
       {!bare && <div className="shell-sect">
         {href ? (
           <>
@@ -347,6 +363,7 @@ export const SidebarSection = memo(function NavSection({ title, open: openProp, 
             {label}
           </button>
         )}
+        {extras?.heading}
         {onAdd && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -367,8 +384,8 @@ export const SidebarSection = memo(function NavSection({ title, open: openProp, 
             </button>
           ) : (
             <>
-              {visible.map((r) => <SideNavLink key={r.path} ch={r} />)}
-              {kept.map((r) => <SideNavLink key={r.path} ch={r} />)}
+              {visible.map((r) => <SideNavLink key={r.path} ch={r} extra={extras?.row} />)}
+              {kept.map((r) => <SideNavLink key={r.path} ch={r} extra={extras?.row} />)}
               {!!cap && rows.length > cap && (showAll || more > 0) && (
                 <button type="button" onClick={() => setShowAll(!showAll)} {...ix("nav")} className="shell-row nav-idle w-full text-left !text-2xs !font-medium !text-ink-3">
                   <span className="w-4 shrink-0" aria-hidden="true" />

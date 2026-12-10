@@ -235,7 +235,7 @@ export function boardInfo(board, user, owner) {
 
 /**
  * fakeApp fixtures for these boards' reads, as `user` (and the board list).
- * @returns {Array<[RegExp, (path: string) => unknown]>}
+ * @returns {Array<[RegExp, unknown]>} each read's answer, or a function of its path that makes it
  */
 export function boardFixtures(boards, user, owner) {
   return [
@@ -260,6 +260,10 @@ export function boardFixtures(boards, user, owner) {
         },
       }),
     ],
+    // The share dialog's guest reads, as the server answers a board with none: its links and its
+    // invites (?kind=invite, the same path) and its link history. A spec's own fixture comes first.
+    [/\/guest\/links$/, { data: [], publish_allowed: true, max_days: 0 }],
+    [/\/board\/guestLinkHistory$/, { msg: "Success", data: [] }],
   ]
 }
 

@@ -17,6 +17,7 @@ export function PinSheetRow({ conversation, messageId, onDone }: { conversation:
   const Icon = pinned ? PinOff : Pin
   return (
     <button
+      data-action="pin"
       type="button"
       onClick={() => {
         onDone()

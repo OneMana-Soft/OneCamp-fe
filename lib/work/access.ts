@@ -58,3 +58,9 @@ export function canEditTask(t?: TaskLike | null, me?: string, p?: ProjectLike | 
   const e = accessOf(ruleProject(t, p)).edit_tasks
   return e === "all" || (e === "assigned" && !!me && t.task_assignee?.user_uuid === me)
 }
+
+// Whether one may change a part of t: task_access set_*, or (an old server) changing t.
+const canSet = (k: "status" | "dates" | "assignee" | "fields" | "plan" | "content") => (...a: Parameters<typeof canEditTask>) =>
+  a[0]?.task_access?.[`set_${k}` as const] ?? canEditTask(...a)
+export const canSetStatus = canSet("status"), canSetDates = canSet("dates"), canSetAssignee = canSet("assignee"),
+  canSetFields = canSet("fields"), canSetPlan = canSet("plan"), canSetContent = canSet("content")

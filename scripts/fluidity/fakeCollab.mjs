@@ -60,6 +60,9 @@ class Reader {
   }
 }
 
+/** The collaboration service's tombstone window (storeBoard.js TOMBSTONE_PRUNE_AGE_MS). */
+export const TOMBSTONE_PRUNE_AGE_MS = 10 * 60 * 1000
+
 export const MSG = { sync: 0, awareness: 1, auth: 2, queryAwareness: 3, stateless: 5, close: 7, syncStatus: 8 }
 
 /** Encodes one frame: the doc name, the type, then the body writer's bytes. */
@@ -186,7 +189,7 @@ export function createFakeCollab(o = {}) {
   const policy = o.policy || (() => ({ level: "edit" }))
   const speaksSession = o.speaksSession !== false
   const docs = new Map()
-  const stats = { sockets: 0, auths: 0, refusals: 0, updates: 0, closes: 0, secondCopies: 0 }
+  const stats = { sockets: 0, auths: 0, refusals: 0, refusedWrites: 0, updates: 0, closes: 0, secondCopies: 0 }
   // name -> Set<conn>
   const live = new Map()
   for (const [name, update] of Object.entries(o.docs || {})) setDoc(name, update)
@@ -251,6 +254,8 @@ export function createFakeCollab(o = {}) {
           Y.applyUpdate(probe, m.payload)
           const after = Y.encodeStateVector(probe)
           const same = after.length === before.length && after.every((x, i) => x === before[i])
+          // A write the service refuses: counted, so a test can say a reader's tab tried none.
+          if (!same) stats.refusedWrites++
           out(frame(name, MSG.syncStatus, (b) => writeUint(b, same ? 1 : 0)))
           return
         }
@@ -384,6 +389,22 @@ export function createFakeCollab(o = {}) {
       doc.transact(() => change(doc))
       doc.off("update", keep)
       for (const u of updates) for (const c of live.get(name) || []) c.out(frame(name, MSG.sync, (b) => { writeUint(b, 2); writeBytes(b, u) }))
+    },
+    /**
+     * TEST ONLY: the service's tombstone prune on a board's save (collaboration-service storeBoard.js persistBoard):
+     * every element deleted more than its window before `now` goes from the document for good, sent to everyone on it.
+     * `now` defaults to one window on, so every tombstone goes. Returns the ids pruned.
+     */
+    prune(name, now = Date.now() + TOMBSTONE_PRUNE_AGE_MS + 1) {
+      const stale = []
+      this.edit(name, (doc) => {
+        const elements = doc.getMap("elements")
+        elements.forEach((val, key) => {
+          if (val && val.isDeleted === true && typeof val.updated === "number" && now - val.updated > TOMBSTONE_PRUNE_AGE_MS) stale.push(key)
+        })
+        for (const k of stale) elements.delete(k)
+      })
+      return stale
     },
     /** Closes every connection on a doc, as the service does when someone's access changes; sockets stay up. */
     kick(name) {

@@ -28,7 +28,9 @@ const sheet = () =>
       <ChannelOptionsDrawer drawerOpenState setOpenState={() => {}} channelId="c1" />
     </Provider>,
   )
-const notifications = () => screen.getByRole("button", { name: /Notifications/ })
+/** A level's row in the sheet (components/drawers/notificationChoiceRows), by its words. */
+const level = (name: string) => screen.getByRole("button", { name })
+const ticked = () => screen.getAllByRole("button").filter((b) => b.getAttribute("aria-current")).map((b) => b.textContent)
 
 afterEach(() => {
   cleanup()
@@ -37,15 +39,16 @@ afterEach(() => {
 })
 
 describe("a phone's channel sheet", () => {
-  it("moves to the next level at once, in the channel's words, and the sidebar's row follows once it's saved", async () => {
+  it("chooses the level tapped at once, with one write, and the sidebar's row follows once it's saved", async () => {
     let answer: (v: unknown) => void = () => {}
     makeRequest.mockImplementation(() => new Promise((r) => (answer = r)))
     sheet()
-    expect(notifications().textContent).toContain("All messages")
+    expect(ticked()).toEqual(["Everything"])
     act(() => {
-      fireEvent.click(notifications())
+      fireEvent.click(level("Mentions and threads you're in"))
     })
-    expect(notifications().textContent).toContain("Mentions only")
+    expect(ticked()).toEqual(["Mentions and threads you're in"])
+    expect(makeRequest).toHaveBeenCalledTimes(1)
     expect(makeRequest).toHaveBeenCalledWith(expect.objectContaining({ showErrorToast: true, failureTitle: "Couldn't change your notifications for #launch" }))
     await act(async () => answer({}))
     expect(sidebarLevel()).toBe("mention")
@@ -55,8 +58,8 @@ describe("a phone's channel sheet", () => {
     makeRequest.mockRejectedValue(new Error("Request failed with status code 500"))
     sheet()
     await act(async () => {
-      fireEvent.click(notifications())
+      fireEvent.click(level("Nothing (muted)"))
     })
-    expect(notifications().textContent).toContain("All messages")
+    expect(ticked()).toEqual(["Everything"])
   })
 })

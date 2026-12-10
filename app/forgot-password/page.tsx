@@ -4,7 +4,8 @@
 // canvas glow. The sent state shows the envelope, the address masked, and
 // "Send again" after a 30 second countdown, so a second email is one press
 // away without inviting a flood of them. A server that can't send email
-// offers nothing that would send nothing (SHELL-26).
+// offers nothing that would send nothing (SHELL-26), and nor does the public
+// demo, which mails nothing whatever its server says (V-1261).
 
 import { ArrowLeft } from "@/lib/icons";
 import { Button } from "@/components/ui/button"
@@ -14,8 +15,8 @@ import Link from "next/link"
 import { AuthField, AuthHeading, AuthShell, authControl, authLink } from "@/components/auth/AuthShell"
 import { SpotInbox, SpotPlug } from "@/components/ui/graphics/spots"
 import { cn } from "@/lib/utils/helpers/cn"
-import { useEmailConfigured } from "@/lib/auth/useSignInFacts"
-import { RESET_EMAIL_OFF } from "@/lib/invite/inviteCopy"
+import { useEmailConfigured, useHosting } from "@/lib/auth/useSignInFacts"
+import { RESET_EMAIL_DEMO, RESET_EMAIL_OFF } from "@/lib/invite/inviteCopy"
 
 /** Seconds before the link can be sent again. */
 const RESEND_AFTER_S = 30
@@ -33,7 +34,9 @@ export default function ForgotPasswordPage() {
   const [isSent, setIsSent] = useState(false)
   const [error, setError] = useState("")
   const [wait, setWait] = useState(0)
-  const emailOff = useEmailConfigured() === false
+  const demo = useHosting() === "demo"
+  const emailConfigured = useEmailConfigured()
+  const emailOff = demo || emailConfigured === false
 
   useEffect(() => {
     if (wait <= 0) return
@@ -70,7 +73,7 @@ export default function ForgotPasswordPage() {
       {emailOff ? (
         <>
           <AuthHeading title="Reset your password" art={<SpotPlug size={96} />}>
-            <p role="note">{RESET_EMAIL_OFF}</p>
+            <p role="note">{demo ? RESET_EMAIL_DEMO : RESET_EMAIL_OFF}</p>
           </AuthHeading>
           <p className="text-sm">{back}</p>
         </>

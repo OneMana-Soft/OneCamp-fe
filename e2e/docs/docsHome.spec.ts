@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page, type TestInfo } from "@playwrigh
 import * as Y from "yjs"
 
 import { SAM, docInfo, reviewShot, stubBackend } from "../stubbedApp"
+import { computerOnly } from "../devices"
 import { CollabRelay } from "./collabRelay"
 import { PRIYA } from "./twoPeople"
 // A doc's live copy as the server writes a template into it.
@@ -82,6 +83,8 @@ async function serveDocs(page: Page, testInfo: TestInfo, ws: ReturnType<typeof w
 
 test.describe("the sidebar's page tree", () => {
   test("opens a page's children, and a page dragged into another is there after a reload", async ({ page }, testInfo) => {
+    // The computer's tree: 28 px rows and a mouse drag. A phone's rows are 40 px, for a finger.
+    computerOnly()
     const ws = workspace()
     await serveDocs(page, testInfo, ws)
     await page.setViewportSize({ width: 1280, height: 860 })
@@ -281,6 +284,7 @@ test.describe("the docs home", () => {
   }
 
   test("at a sheet's width on a computer, a sheet opened from the keys takes them and gives them back", async ({ browser }, testInfo) => {
+    computerOnly()
     // Under 640 px a window shows the phone's shell and its sheets. A sheet
     // opened from the keys took none of them: they stayed on the page behind
     // it, which the open sheet hides from a screen reader (27 Oct 2026).

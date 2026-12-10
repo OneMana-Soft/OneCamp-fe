@@ -18,6 +18,7 @@
  * (its hover, press, focus and selected states); this file is the structure.
  */
 import * as React from "react"
+import { flushSync } from "react-dom"
 
 import { MoreHorizontal } from "@/lib/icons"
 import { cn } from "@/lib/utils/helpers/cn"
@@ -26,6 +27,13 @@ import { lazyPiece } from "@/lib/lazy/lazyPiece"
 import type { ResolvePhase } from "@/lib/hub/motion"
 
 export type HubRowDensity = "compact" | "two-line" | "feed"
+
+// Where nothing can hover, the toolbar is unseen (app/hub.css) and reached by
+// Actions' drawer only, so a row draws it once wanted: its first focus or press
+// on Actions (fluid-02: half a row's renders, on a phone's Inbox).
+const hoverless = () => typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches
+const still = () => () => {}
+const onServer = () => false
 
 export interface HubRowProps extends Omit<React.HTMLAttributes<HTMLElement>, "title"> {
   density: HubRowDensity
@@ -91,6 +99,7 @@ export const HubRow = React.forwardRef<HTMLElement, HubRowProps>(function HubRow
     clamp,
     className,
     onClick,
+    onFocus,
     ...rest
   },
   ref,
@@ -100,6 +109,9 @@ export const HubRow = React.forwardRef<HTMLElement, HubRowProps>(function HubRow
   // A screen that can't hover reaches the toolbar through the row's Actions
   // drawer (HubRowActions), which presses the tools where they are.
   const bar = React.useRef<HTMLSpanElement>(null)
+  const [wanted, setWanted] = React.useState(false)
+  const want = React.useCallback(() => setWanted(true), [])
+  const waiting = React.useSyncExternalStore(still, hoverless, onServer) && !!tools && !wanted
   return (
     <Tag
       ref={ref}
@@ -125,6 +137,7 @@ export const HubRow = React.forwardRef<HTMLElement, HubRowProps>(function HubRow
             }
           : onClick
       }
+      onFocus={waiting ? (e: React.FocusEvent<HTMLElement>) => (want(), onFocus?.(e)) : onFocus}
       className={cn("hub-row group/hubrow", resolve === "leaving" && "hub-resolve-out", className)}
       {...rest}
     >
@@ -165,10 +178,10 @@ export const HubRow = React.forwardRef<HTMLElement, HubRowProps>(function HubRow
       </span>
       {meta !== undefined && meta !== null ? <span className="hub-row-meta">{meta}</span> : <span />}
       {cursor ? <span aria-hidden="true" data-kbd-cursor="" className="pointer-events-none absolute inset-0.5 rounded-md ring-cursor" /> : null}
-      {tools ? <HubRowActions bar={bar} /> : null}
+      {tools ? <HubRowActions bar={bar} want={want} /> : null}
       {tools ? (
         <span ref={bar} className="hub-row-tools" onClick={(e) => e.stopPropagation()}>
-          {tools}
+          {waiting ? null : tools}
         </span>
       ) : null}
     </Tag>
@@ -182,7 +195,7 @@ const Drawer = lazyPiece(() => import("@/components/ui/subStepHead").then((m) =>
   failed: ({ children, retry }) => React.cloneElement(children as React.ReactElement<{ onClick?: () => void }>, { onClick: retry }),
 })
 
-function HubRowActions({ bar }: { bar: React.RefObject<HTMLSpanElement | null> }) {
+function HubRowActions({ bar, want }: { bar: React.RefObject<HTMLSpanElement | null>; want: () => void }) {
   // Actions' first press, a tap or a key: the drawer is drawn from then.
   const [first, setFirst] = React.useState<"tap" | "key" | null>(null)
   const [open, setOpen] = React.useState(true)
@@ -197,9 +210,11 @@ function HubRowActions({ bar }: { bar: React.RefObject<HTMLSpanElement | null> }
       data-touch-target=""
       aria-label="Actions"
       aria-haspopup="menu"
+      // Each draws the row's tools first: a click may come with no pointerdown or focus.
+      onPointerDown={first ? undefined : want}
+      onClick={first ? undefined : () => (flushSync(want), setFirst("tap"))}
       // Or a key a menu's trigger opens on.
-      onClick={first ? undefined : () => setFirst("tap")}
-      onKeyDown={first ? undefined : (e) => void (["Enter", " ", "ArrowDown"].includes(e.key) && (e.preventDefault(), setFirst("key")))}
+      onKeyDown={first ? undefined : (e) => void (["Enter", " ", "ArrowDown"].includes(e.key) && (e.preventDefault(), flushSync(want), setFirst("key")))}
     >
       <MoreHorizontal aria-hidden />
     </button>

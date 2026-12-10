@@ -2,8 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it } from "vitest"
 
 import { DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
-import { MenuOnDemand } from "@/components/ui/menuOnDemand"
+import { loadMenuOnDemand, MenuOnDemand } from "@/components/ui/menuOnDemandLazy"
 import { installPointerEvent } from "@/lib/testing/pointerEvent"
+
+// Its code is in before the first press (a press made earlier: menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 // The menu mounts on the press or key that opens it (F-1 #2), so Radix's root
 // never heard the opening key: Enter on a card's "⋯" left focus on the menu,
@@ -76,5 +79,23 @@ describe("a menu that joins the tree as it opens", () => {
     const menu = await screen.findByRole("menu")
     await waitFor(() => expect(document.activeElement).toBe(menu))
     expect(screen.getAllByRole("menuitem")).not.toContain(document.activeElement)
+  })
+
+  // WZFIX-1: the message keys' A opened Save for later's menu (a MenuOnDemand since fluid-inbox) and waited for the
+  // menu its button names in aria-controls, which only Radix's hidden trigger carried: the menu opened, and Save was
+  // never pressed. The button a person and a screen reader meet names the open menu, as Radix's own trigger does.
+  it("while open, its button names the menu in aria-controls, as Radix's trigger does, and names nothing once closed", async () => {
+    render(<Menu />)
+    const button = screen.getByRole("button", { name: "Card actions" })
+    expect(button.getAttribute("aria-controls")).toBeNull()
+    button.focus()
+    fireEvent.keyDown(button, { key: "Enter" })
+    const menu = await screen.findByRole("menu")
+    expect(menu.id).not.toBe("")
+    expect(button.getAttribute("aria-controls")).toBe(menu.id)
+    expect(document.querySelectorAll(`[aria-controls="${CSS.escape(menu.id)}"]`)).toHaveLength(2)
+    fireEvent.keyDown(menu, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+    expect(button.getAttribute("aria-controls")).toBeNull()
   })
 })

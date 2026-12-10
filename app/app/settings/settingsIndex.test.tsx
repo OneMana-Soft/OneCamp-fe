@@ -48,18 +48,18 @@ describe("the settings index", () => {
     caps.isLoading = true
     ai.state = "unknown"
     render(<SettingsPage />)
-    // All four places, one of them waiting.
-    expect(rows()).toHaveLength(4)
-    expect(screen.getByRole("navigation", { name: "Settings" }).querySelectorAll("a")).toHaveLength(3)
+    // All five places, one of them waiting.
+    expect(rows()).toHaveLength(5)
+    expect(screen.getByRole("navigation", { name: "Settings" }).querySelectorAll("a")).toHaveLength(4)
     // API tokens sits where it will stay.
-    expect(rows()[2]).toHaveTextContent("API tokens")
+    expect(rows()[3]).toHaveTextContent("API tokens")
   })
 
   // QA SH-17 (14 Oct 2026): the phone listed Workflows before API tokens, the
   // settings nav after. One list now: the nav's.
   it("lists your sections in the settings nav's order", () => {
     render(<SettingsPage />)
-    expect([...rows()].map((r) => r.textContent)).toEqual(["Notifications", "Connectors", "API tokens", "Workflows"])
+    expect([...rows()].map((r) => r.textContent)).toEqual(["Notifications", "Connectors", "Custom emoji", "API tokens", "Workflows"])
   })
 
   it("leaves out what this person can't use once the answers are in", () => {
@@ -67,7 +67,7 @@ describe("the settings index", () => {
     ai.state = "unavailable"
     render(<SettingsPage />)
     expect(screen.queryByRole("link", { name: /^Workflows/ })).toBeNull()
-    expect(rows()).toHaveLength(3)
+    expect(rows()).toHaveLength(4)
   })
 
   it("opens with who you are, a card that opens your profile", () => {

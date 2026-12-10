@@ -24,8 +24,24 @@ const RULES = {
 // Named by the one rule (lib/personName displayNameOf): the name a member chose.
 const ASHA = { user_uuid: "u-asha", user_name: "Asha Rao" }
 const RAVI = { user_uuid: "u-ravi", user_name: "Ravi Iyer" }
+// A deactivated member: the server keeps them on holds (business/Retention knownPeople), and lists them only to admins.
+const MEERA = { user_uuid: "u-meera", user_name: "Meera Shah", user_deleted_at: "2026-11-01T10:00:00Z" }
+const PEOPLE = [ASHA, RAVI, MEERA]
 const HOLD = { id: "h1", name: "Acme v. Rivera", note: "Board minutes", created_by: "u-asha", created_at: "2026-10-01T10:00:00Z", updated_at: "2026-10-01T10:00:00Z", people: ["u-asha", "u-ravi"] }
 const OLD = { ...HOLD, id: "h0", name: "Old matter", people: [], released_at: "2026-09-01T10:00:00Z", released_by: "u-asha" }
+const FORMER = { ...HOLD, id: "h2", name: "Rivera discovery", note: "", people: ["u-meera"] }
+
+/** A read of the members, by either people route: the admin's members list or the everyday /user/allUsers. */
+const membersRead = (url: string) => url === "/user/allUsers" || url.startsWith("/admin/getAllUsersList?")
+/**
+ * The people routes' answers. /user/allUsers lists live people only (GetDgraphUsersFirst); the admin's members list
+ * (/admin/getAllUsersList, GetMembersPage) keeps deactivated people, and pages: here by two, so Meera is on the second.
+ */
+function peopleAnswer(url: string, people: typeof PEOPLE) {
+  if (url === "/user/allUsers") return { users: people.filter((p) => !("user_deleted_at" in p)) }
+  const at = Number(new URLSearchParams(url.split("?")[1]).get("pageIndex") ?? 0)
+  return { data: people.slice(at * 2, at * 2 + 2), has_more: people.length > at * 2 + 2 }
+}
 
 type Call = { method: string; url: string; params?: Record<string, unknown>; body?: unknown }
 /** Calls that would also raise the client's shared error toast: the card says every failure in place, so none may (main, 3 Nov 02:0x). */
@@ -52,6 +68,10 @@ function fakeHttp(over: Partial<Record<string, (c: Call) => unknown>> = {}) {
       const config = (method === "get" ? a : b) as { suppressErrorToast?: boolean } | undefined
       if (!config?.suppressErrorToast) loud.push(`${method} ${url}`)
       calls.push(c)
+      if (method === "get" && membersRead(url)) {
+        const own = over["get members"]
+        return { data: peopleAnswer(url, own ? ((await own(c)) as typeof PEOPLE) : PEOPLE) }
+      }
       const own = over[`${method} ${url}`]
       if (own) {
         const got = await own(c)
@@ -61,7 +81,6 @@ function fakeHttp(over: Partial<Record<string, (c: Call) => unknown>> = {}) {
       if (url === "/admin/retention/rules/calendar/preview") return { data: { data: { days: Number(c.params?.days), would_remove: 42 } } }
       if (method === "put") return { data: { data: { ...RULES.rules[0], days: (a as { days: number }).days } } }
       if (url === "/admin/retention/holds" && method === "get") return { data: { data: [HOLD, OLD] } }
-      if (url === "/user/allUsers") return { data: { users: [ASHA, RAVI] } }
       if (url.endsWith("/items/calendar")) return { data: { data: [{ id: "e1", title: "Board review", start: "2026-10-02T09:00:00Z", repeats: false, deleted_at: "2026-10-05T09:00:00Z" }] } }
       if (url.includes("/export/")) return { data: new Blob(["BEGIN:VCALENDAR"], { type: "text/calendar" }) }
       return { data: { data: HOLD } }
@@ -142,6 +161,25 @@ describe("the legal holds card", () => {
     expect(within(old).queryAllByRole("button")).toEqual([])
   })
 
+  it("names a deactivated person on a hold and offers them for a new one: the admin's members list keeps them, every page of it", async () => {
+    const { http, calls } = fakeHttp({ "get /admin/retention/holds": () => ({ data: [FORMER] }) })
+    render(<LegalHoldsCard http={http} />)
+    const list = await screen.findByRole("list", { name: "Legal holds" })
+    const row = within(list).getByRole("listitem", { name: "Rivera discovery" })
+    expect(await within(row).findByText("Meera Shah")).toBeTruthy()
+    expect(row.textContent).not.toContain("A former member")
+    // The list pages: it is read to its last page, never cut at the first.
+    expect(calls.filter((c) => c.url.startsWith("/admin/getAllUsersList?")).map((c) => new URLSearchParams(c.url.split("?")[1]).get("pageIndex"))).toEqual(["0", "1"])
+
+    // A departed person can be put on a new hold: the classic legal hold.
+    fireEvent.click(screen.getByRole("button", { name: "Place a hold" }))
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Exit review" } })
+    fireEvent.click(await screen.findByRole("button", { name: "Add people" }))
+    fireEvent.click(await screen.findByRole("option", { name: "Meera Shah" }))
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Place the hold" })))
+    expect(calls.find((c) => c.method === "post")).toEqual({ method: "post", url: "/admin/retention/holds", body: { name: "Exit review", note: "", add: ["u-meera"] } })
+  })
+
   it("places a hold with its name and note, and changes one by who joined and who left", async () => {
     const { http, calls } = fakeHttp()
     render(<LegalHoldsCard http={http} />)
@@ -191,7 +229,7 @@ describe("the legal holds card", () => {
 
   it("says a failed member read in the hold's dialog, and reads the members again on Try again", async () => {
     let down = true
-    const { http, calls } = fakeHttp({ "get /user/allUsers": () => (down ? Promise.reject(refused(503, "Down")) : { users: [ASHA, RAVI] }) })
+    const { http, calls } = fakeHttp({ "get members": () => (down ? Promise.reject(refused(503, "Down")) : PEOPLE) })
     render(<LegalHoldsCard http={http} />)
     fireEvent.click(await screen.findByRole("button", { name: "Place a hold" }))
     const retry = await screen.findByRole("button", { name: "Couldn't load the members. Try again" })
@@ -199,12 +237,13 @@ describe("the legal holds card", () => {
     down = false
     await act(async () => fireEvent.click(retry))
     await waitFor(() => expect(screen.getByRole("button", { name: "Add people" })).not.toBeDisabled())
-    expect(calls.filter((c) => c.url === "/user/allUsers").length).toBe(2)
+    // Read twice from the top: the failed read, then Try again.
+    expect(calls.filter((c) => membersRead(c.url) && !c.url.includes("pageIndex=1")).length).toBe(2)
   })
 
   it("reads a hold's names again and takes a person off it with the shared controls, each with a finger's reach (DB-99, 390)", async () => {
     let down = true
-    const { http } = fakeHttp({ "get /user/allUsers": () => (down ? Promise.reject(refused(503, "Down")) : { users: [ASHA, RAVI] }) })
+    const { http } = fakeHttp({ "get members": () => (down ? Promise.reject(refused(503, "Down")) : PEOPLE) })
     render(<LegalHoldsCard http={http} />)
     // The row says how many when the names can't be read, and offers them again: the shared Button, which carries the reach.
     const again = await screen.findByRole("button", { name: "Show their names" })

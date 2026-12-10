@@ -10,7 +10,8 @@ import path from "path"
 // A1). Step 1 put the hosts in front of the stacks; CHAT-A1B moves the stacks
 // in and deletes them, the channel's first (ChannelView is the conversation
 // body with the channel's kind now, and every kind's list is the
-// conversation's: components/conversation).
+// conversation's: components/conversation), then the DM's and the group's
+// (ChatView and GroupChatView are DmConversation and GroupConversation, slack-23 W1).
 //
 // So the split can't harden into a third copy, nothing new may reach into a
 // stack from outside it: new work builds on the hosts. Today's importers are
@@ -32,7 +33,6 @@ const STACKS: Record<string, string[]> = {
     "hooks/usePostMessageHandlers.ts",
   ],
   dm: [
-    "components/views/ChatView.tsx",
     "components/chat/chatIdDesktop.tsx",
     "components/chat/chatIdMobile.tsx",
     "components/chat/chatMessage.tsx",
@@ -46,7 +46,6 @@ const STACKS: Record<string, string[]> = {
     "hooks/useChatMessageHandlers.ts",
   ],
   group: [
-    "components/views/GroupChatView.tsx",
     "components/groupChat/chatGrpIdDesktop.tsx",
     "components/groupChat/grpChatIdMobile.tsx",
     "components/groupChat/groupChatMessage.tsx",
@@ -81,27 +80,25 @@ const BASELINE: Record<string, string[]> = {
   "components/textInput/mobileChannelPostTextInput.tsx": ["app/app/channel/[channel-id]/[post-id]/page.tsx"],
   "components/textInput/mobileChatMessageTextInput.tsx": ["app/app/chat/[chat-id]/[message-id]/page.tsx"],
   "components/textInput/mobileGroupChatMessageTextInput.tsx": ["app/app/chat/group/[chat-grp-id]/[message-id]/page.tsx"],
-  "components/views/ChatView.tsx": ["app/app/chat/[chat-id]/page.tsx", "components/split/SplitPane.tsx"],
-  "components/views/GroupChatView.tsx": ["app/app/chat/group/[chat-grp-id]/page.tsx", "components/split/SplitPane.tsx"],
   "hooks/useChatMessageHandlers.ts": ["hooks/useMqttMessageHandler.ts"],
   "hooks/usePostMessageHandlers.ts": ["hooks/useMqttMessageHandler.ts"],
   "store/slice/channelCommentSlice.ts": ["hooks/useSaveEdit.ts", "hooks/useUploadFile.ts", "store/slice/chatCommentSlice.ts", "store/slice/createTaskCommentSlice.ts"],
   "store/slice/channelSlice.ts": [
-    "app/app/channel/[channel-id]/[post-id]/page.tsx", "components/ai/ActionConfirmation.tsx", "components/message/emptyConversations.tsx",
+    "app/app/channel/[channel-id]/[post-id]/page.tsx", "components/message/emptyConversations.tsx",
     "components/onboarding/ChannelWelcome.tsx", "hooks/useDeleteMessage.ts", "hooks/useHydrateUserSidebar.ts",
     "hooks/useLinkTarget.ts", "hooks/useSaveEdit.ts", "hooks/useUploadFile.ts", "store/slice/chatCommentSlice.ts", "store/slice/chatSlice.ts",
-    "store/slice/createTaskCommentSlice.ts", "store/slice/fwdMessageSlice.ts", "store/slice/groupChatSlice.ts", "store/slice/taskInfoSlice.ts",
+    "store/slice/createTaskCommentSlice.ts", "store/slice/groupChatSlice.ts", "store/slice/taskInfoSlice.ts",
   ],
   "store/slice/chatCommentSlice.ts": ["hooks/useSaveEdit.ts", "hooks/useUploadFile.ts"],
   "store/slice/chatSlice.ts": [
-    "app/app/chat/[chat-id]/[message-id]/page.tsx", "components/ai/ActionConfirmation.tsx",
+    "app/app/chat/[chat-id]/[message-id]/page.tsx",
     "components/chat/chatUserList.tsx", "components/drawers/groupChatOptionsDrawer.tsx", "components/groupChat/chatGrpIdDesktop.tsx",
     "components/message/emptyConversations.tsx", "components/rightPanel/groupChatComments.tsx",
-    "components/views/GroupChatView.tsx", "hooks/useDeleteMessage.ts", "hooks/useHydrateUserSidebar.ts", "hooks/useLinkTarget.ts",
+    "hooks/useDeleteMessage.ts", "hooks/useHydrateUserSidebar.ts", "hooks/useLinkTarget.ts",
     "hooks/useSaveEdit.ts", "hooks/useUploadFile.ts", "store/slice/groupChatSlice.ts",
   ],
   "store/slice/groupChatSlice.ts": [
-    "app/app/chat/group/[chat-grp-id]/[message-id]/page.tsx", "components/ai/ActionConfirmation.tsx", "components/dialog/createChatMessageDialog.tsx",
+    "app/app/chat/group/[chat-grp-id]/[message-id]/page.tsx", "components/dialog/createChatMessageDialog.tsx",
     "components/message/emptyConversations.tsx", "hooks/useDeleteMessage.ts", "hooks/useLinkTarget.ts", "hooks/useSaveEdit.ts", "hooks/useUploadFile.ts",
   ],
 }
@@ -175,9 +172,28 @@ describe("the chat stacks (chat A1, until CHAT-A1B folds them into the Conversat
   })
 
   it("would see a new one: a file outside the stacks reaching an internal is found", () => {
-    // The rule's own check: the split pane reaches the views (baselined), and
-    // the hosts' MessageList reaches today's list, which isn't counted.
-    expect(found.get("components/views/ChatView.tsx")?.has("components/split/SplitPane.tsx")).toBe(true)
+    // The rule's own check: the live handler reaches the chat stacks' handlers
+    // (baselined), and the hosts' MessageList reaches today's list, which isn't counted.
+    expect(found.get("hooks/useChatMessageHandlers.ts")?.has("hooks/useMqttMessageHandler.ts")).toBe(true)
     expect(found.get("components/message/MessageListVirtua.tsx")).toBeUndefined()
+  })
+})
+
+/** Each kind's media endpoint: the files a kind's attachments are read through. */
+const MEDIA: Record<string, string> = { channel: "GetChannelMedia", dm: "GetChatMedia", group: "GetGroupChatMedia" }
+
+describe("a stack's files read attachments through their own kind's endpoint", () => {
+  it("names no other kind's media endpoint (a DM thread's replies asked /ch/getFile/undefined)", () => {
+    const owners = new Map<string, string[]>()
+    for (const [stack, files] of Object.entries(STACKS)) for (const f of files) owners.set(f, [...(owners.get(f) ?? []), stack])
+    const wrong: string[] = []
+    for (const [file, stacks] of owners) {
+      if (!existsSync(file)) continue
+      const src = readFileSync(file, "utf8")
+      for (const [kind, endpoint] of Object.entries(MEDIA)) {
+        if (!stacks.includes(kind) && new RegExp(`\\b${endpoint}\\b`).test(src)) wrong.push(`${file} (${stacks.join(", ")}) names ${endpoint}`)
+      }
+    }
+    expect(wrong).toEqual([])
   })
 })

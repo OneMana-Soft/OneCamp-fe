@@ -53,7 +53,7 @@ export function BoardCodeBlock({ block, pointer = null, onEdit }: { block: CodeB
       )}
     >
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
-        <span className="min-w-0 flex-1 truncate text-body font-[590] text-ink-1">{block.title || "Code"}</span>
+        <span className="min-w-0 flex-1 truncate text-body font-[590] text-ink">{block.title || "Code"}</span>
         <UseHint pointer={pointer} />
         <span data-code-language="" className="shrink-0 rounded-sm bg-sunken px-1.5 text-meta font-[510] text-ink-2">
           {languageLabel(block.language)}
@@ -63,7 +63,7 @@ export function BoardCodeBlock({ block, pointer = null, onEdit }: { block: CodeB
             type="button"
             onClick={onEdit}
             aria-label="Edit code"
-            className="grid size-7 shrink-0 place-items-center rounded-md text-ink-2 transition-colors hover:bg-sunken hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-brand"
+            className="grid size-7 shrink-0 place-items-center rounded-md text-ink-2 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
           >
             <Pencil className="size-4" aria-hidden />
           </button>
@@ -72,12 +72,12 @@ export function BoardCodeBlock({ block, pointer = null, onEdit }: { block: CodeB
           type="button"
           onClick={copy}
           aria-label={copied ? "Copied" : "Copy code"}
-          className="grid size-7 shrink-0 place-items-center rounded-md text-ink-2 transition-colors hover:bg-sunken hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-brand"
+          className="grid size-7 shrink-0 place-items-center rounded-md text-ink-2 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
         >
           {copied ? <Check className="size-4 text-brand-text" aria-hidden /> : <Copy className="size-4" aria-hidden />}
         </button>
       </div>
-      <pre className="code-tokens min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-xs leading-5 text-ink-1">
+      <pre className="code-tokens min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-xs leading-5 text-ink">
         <code className="block min-w-max">
           {lines.map((pieces, i) => (
             <span key={i} data-code-line="" className="flex">

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
-import { selectionPaletteEntries, taskPaletteEntries, UNASSIGNED, type SelectionForPalette, type TaskForPalette } from "./taskPaletteEntries"
+import { selectionCopy, selectionPaletteEntries, taskPaletteEntries, UNASSIGNED, type SelectionForPalette, type TaskForPalette } from "./taskPaletteEntries"
 import type { PaletteEntry } from "@/lib/ui/paletteEntries"
 import { taskBranchName } from "./taskBranchName"
 import { taskPageHref, taskPageUrl } from "./taskLinks"
 import { displayNameOf } from "@/lib/personName"
 import { pinTestClock } from "@/lib/testing/testClock"
+import { PALETTE_WORDS } from "@/lib/work/workWords"
 
 // linear-28: what the open task offers the palette, made from what its panel
 // holds; each pick goes to the panel's own handler.
@@ -18,6 +19,7 @@ const bo = { user_uuid: "u-bo", user_name: "bo" }
 
 function task(over: Partial<TaskForPalette> = {}): TaskForPalette {
   return {
+    words: PALETTE_WORDS,
     taskUUID: "0a1b2c3d-4e5f-6789-abcd-ef0123456789",
     taskKey: "ENG-12",
     taskName: "Fix the login page!",
@@ -228,17 +230,10 @@ describe("the task's tags, cycle and milestone, read as their page opens", () =>
 // task's, built by the same code, each with the bar's key, and each pick going
 // to the bar's own change (which leaves out the tasks this person can't change).
 describe("the selection's palette actions", () => {
-  const BAR_FIELDS: SelectionForPalette["fields"] = [
-    { field: "status", key: "S" },
-    { field: "assignee", key: "A" },
-    { field: "tags", key: "T" },
-    { field: "priority", key: "P" },
-    { field: "due", key: "D" },
-    { field: "cycle", key: "⇧C" },
-    { field: "milestone", key: "⇧M" },
-  ]
+  const BAR_FIELDS: SelectionForPalette["fields"] = ["status", "assignee", "tags", "priority", "due", "cycle", "milestone"]
   function selection(over: Partial<SelectionForPalette> = {}): SelectionForPalette {
     return {
+      words: PALETTE_WORDS,
       fields: BAR_FIELDS,
       statusOptions: task().statusOptions,
       onStatus: vi.fn(),
@@ -264,14 +259,32 @@ describe("the selection's palette actions", () => {
       onCycle: vi.fn(),
       milestones: vi.fn(async () => [{ value: "m-beta", label: "Beta · in 2 weeks" }]),
       onMilestone: vi.fn(),
+      remindTimes: () => [{ value: "2026-10-15T03:30:00.000Z", label: "Tomorrow · 9:00" }],
+      onRemind: vi.fn(),
+      copied: [
+        { taskUUID: "0a1b2c3d", taskName: "Fix the login page", link: "https://app.example/app/task/ENG-12" },
+        { taskUUID: "9f8e7d6c", taskName: "Ship it", link: "https://app.example/app/task/ENG-13" },
+      ],
+      copy: vi.fn(),
       ...over,
     }
   }
   const entry = (s: SelectionForPalette, id: string) => selectionPaletteEntries(s).find((e) => e.id === id)!
+
+  it("copies one line a task, links or branch names, and says how many", () => {
+    const s = selection()
+    entry(s, "copy-link").run!()
+    expect(s.copy).toHaveBeenLastCalledWith("https://app.example/app/task/ENG-12\nhttps://app.example/app/task/ENG-13", "Link copied (2)")
+    entry(s, "copy-branch").run!()
+    expect(s.copy).toHaveBeenLastCalledWith("feature/0a1b2c3d-fix-the-login-page\nfeature/9f8e7d6c-ship-it", "Branch name copied (2)")
+    const one = selection({ copied: [s.copied[0]] })
+    selectionCopy(one, "copy-branch")
+    expect(one.copy).toHaveBeenLastCalledWith("feature/0a1b2c3d-fix-the-login-page", "Branch name copied")
+  })
   const rows = async (e: PaletteEntry) => (await listed(e)).map((c) => [c.value, c.label, !!c.current])
 
   it("offers the bar's fields in its order, each with the bar's key as the palette draws keys", () => {
-    const entries = selectionPaletteEntries(selection())
+    const entries = selectionPaletteEntries(selection()).slice(0, 7)
     expect(entries.map((e) => [e.id, e.label, e.keys])).toEqual([
       ["status", "Change status…", "S"],
       ["assignee", "Assign to…", "A"],
@@ -287,17 +300,50 @@ describe("the selection's palette actions", () => {
   it("is the task's own actions where they share a field: the same words, the same marks", () => {
     const one = taskPaletteEntries(task())
     const shared = selectionPaletteEntries(selection()).filter((e) => one.some((o) => o.id === e.id))
-    expect(shared.map((e) => e.id)).toEqual(["status", "assignee", "tags", "priority", "cycle", "milestone"])
+    expect(shared.map((e) => e.id)).toEqual(["status", "assignee", "tags", "priority", "cycle", "milestone", "copy-link", "copy-branch"])
     for (const e of shared) {
       const same = one.find((o) => o.id === e.id)!
       expect([e.label, e.keywords, e.mark]).toEqual([same.label, same.keywords, same.mark])
     }
   })
 
-  it("offers only the fields the bar hands in, and nothing when it hands in none", () => {
-    const fields = BAR_FIELDS.filter((f) => f.field === "status" || f.field === "priority")
-    expect(selectionPaletteEntries(selection({ fields })).map((e) => e.id)).toEqual(["status", "priority"])
-    expect(selectionPaletteEntries(selection({ fields: [] }))).toEqual([])
+  it("offers only the fields the bar hands in; with none (nothing this person may change), a reminder and the copies alone", () => {
+    const fields = BAR_FIELDS.filter((f) => f === "status" || f === "priority")
+    expect(selectionPaletteEntries(selection({ fields })).map((e) => e.id)).toEqual(["status", "priority", "remind", "copy-link", "copy-branch"])
+    expect(selectionPaletteEntries(selection({ fields: [] })).map((e) => e.id)).toEqual(["remind", "copy-link", "copy-branch"])
+  })
+
+  // linear-27: the selection's other Work Commands, each listed only where the bar hands its handler in (the
+  // person may: one project, editable tasks, delete), with its words and keys from its one definition.
+  it("offers take, the relations and delete only when the bar hands them in, with the Work Commands' keys", async () => {
+    const take = vi.fn()
+    const onBlockedBy = vi.fn()
+    const onBlocking = vi.fn()
+    const onDelete = vi.fn()
+    const relatable = () => [{ value: "t9", label: "Ship the invoice" }]
+    const s = selection({ take, relatable, onBlockedBy, onBlocking, onDelete })
+    const all = selectionPaletteEntries(s)
+    expect(all.slice(7).map((e) => [e.id, e.label, e.keys])).toEqual([
+      ["take", "Assign to me", "I"],
+      ["blocked-by", "Mark as blocked by…", "M B"],
+      ["blocking", "Mark as blocking…", "M X"],
+      ["remind", "Remind me…", "H"],
+      ["copy-link", "Copy link", "Ctrl ⇧ ,"],
+      ["copy-branch", "Copy branch name", "Ctrl ⇧ ."],
+      ["delete", "Delete task", "Ctrl ⌫"],
+    ])
+    entry(s, "take").run!()
+    expect(take).toHaveBeenCalledOnce()
+    expect(await rows(entry(s, "blocked-by"))).toEqual([["t9", "Ship the invoice", false]])
+    entry(s, "blocked-by").apply!("t9")
+    entry(s, "blocking").apply!("t9")
+    expect([onBlockedBy.mock.calls, onBlocking.mock.calls]).toEqual([[["t9"]], [["t9"]]])
+    entry(s, "remind").apply!("2026-10-15T03:30:00.000Z")
+    expect(s.onRemind).toHaveBeenCalledWith("2026-10-15T03:30:00.000Z")
+    entry(s, "delete").run!()
+    expect(onDelete).toHaveBeenCalledOnce()
+    // Not handed in: not offered.
+    expect(selectionPaletteEntries(selection()).filter((e) => ["take", "blocked-by", "blocking", "delete"].includes(e.id))).toEqual([])
   })
 
   it("marks nothing current, since the tasks may differ, and hands a pick to the bar", async () => {

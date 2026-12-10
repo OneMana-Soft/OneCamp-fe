@@ -46,6 +46,8 @@ interface UseMqttMessageHandlerProps {
     refreshTopics?: () => void
 }
 
+const QUIET = new Set([MqttMessageType.Channel_Typing, MqttMessageType.Chat_Typing, MqttMessageType.User_Emoji_Status, MqttMessageType.User_Status, MqttMessageType.User_Device])
+
 export const useMqttMessageHandler = ({ connectionConfig, userUuid, refreshTopics }: UseMqttMessageHandlerProps) => {
     const dispatch = useDispatch()
     const typingTimeouts = useRef<Map<string, TypingTimeout>>(new Map())
@@ -71,6 +73,9 @@ export const useMqttMessageHandler = ({ connectionConfig, userUuid, refreshTopic
             try {
                 const messageStr = message.toString()
                 const parsedMessage: msgType = JSON.parse(messageStr)
+                // Says what changed to whatever holds a conversation read ahead (lib/conversation/warmNext LIVE_EVENT),
+                // which lets go of the one it names; typing and presence change nothing there.
+                if (!QUIET.has(parsedMessage.type)) window.dispatchEvent(new CustomEvent("onecamp:live", { detail: messageStr }))
 
                 switch (parsedMessage.type) {
                     case MqttMessageType.Post:

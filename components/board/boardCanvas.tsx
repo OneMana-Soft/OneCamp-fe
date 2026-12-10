@@ -34,6 +34,7 @@ import { findFromSearch, linkedFromSearch } from "@/lib/board/frames"
 import { frameDrawing, loadBoardViewport, saveBoardViewport } from "@/lib/board/camera"
 import { LOCAL_ORIGIN, applyShared, followShared, guardOf, liveCount, type BoardElement, type SharedElements } from "@/lib/board/binding"
 import { NOTE_AUTHORS, storeWithMakers } from "@/lib/board/authors"
+import { BOARD_WARN_ELEMENTS } from "@/lib/board/boardLimits"
 import { privateNotesKey, usePrivateMode } from "@/lib/board/privateMode"
 import type { PrivateNotesHandle } from "@/components/board/privateNotesHost"
 import { useBoardPresence } from "@/components/board/boardPresence"
@@ -53,6 +54,7 @@ import type { DrawnApi } from "@/components/board/boardExcalidraw"
 import { saysWriteFailure } from "@/lib/http/writeSaid"
 // What the drawing shares with a parent, held here as by the other canvas: the drawing is cut once (V-1167).
 import "@/components/board/drawingShared"
+import { moveCamera } from "@/lib/board/cameraJump"
 
 // Cards, live (boardCard).
 const MemberEmbedView = lazyPiece(() => import("@/components/board/boardCard").then((m) => ({ default: m.BoardEmbedView })))
@@ -90,7 +92,6 @@ function isAllowedLibraryHost(url: string): boolean {
     return false
   }
 }
-const BOARD_WARN_ELEMENTS = 4000
 
 // uploadBoardImage sends a pasted/dropped image's bytes to the backend
 // (avscan + MinIO) and returns the stored object uuid. The dataURL is only used
@@ -466,9 +467,8 @@ function BoardCanvas({
 
     const saved = loadBoardViewport(boardId)
     if (saved) {
-      api.updateScene({
-        appState: { scrollX: saved.scrollX, scrollY: saved.scrollY, zoom: { value: saved.zoom as number } } as never,
-      })
+      // No jump: the camera this person left the board at (lib/board/cameraJump).
+      moveCamera(api, { scrollX: saved.scrollX, scrollY: saved.scrollY, zoom: { value: saved.zoom as number } })
       viewportRestoredRef.current = true
       return
     }

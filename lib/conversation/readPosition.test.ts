@@ -20,15 +20,15 @@ afterEach(() => {
 describe("Mark unread", () => {
   it("asks the server from that message, applies where you now are and holds the conversation unread", async () => {
     post.mockResolvedValue({ data: { data: { unread: 2, first_unread: "p2" } } })
-    expect(await markUnreadFrom(vi.fn(), "channel", "c1", "p2")).toBe(true)
+    await markUnreadFrom(vi.fn(), "channel", "c1", "p2")
     expect(post).toHaveBeenCalledWith("/conversations/channel/c1/unread", { from: "p2" }, OWN_ERRORS)
     expect(applied).toEqual([{ kind: "channel", id: "c1", unread: 2, first_unread: "p2" }])
     expect(isHeldUnread("c1")).toBe(true)
   })
 
-  it("lets go when the server says no, and moves nothing", async () => {
+  it("lets go when the server says no, moves nothing and hands on the error", async () => {
     post.mockRejectedValue(new Error("404"))
-    expect(await markUnreadFrom(vi.fn(), "channel", "c1", "p2")).toBe(false)
+    await expect(markUnreadFrom(vi.fn(), "channel", "c1", "p2")).rejects.toThrow("404")
     expect(applied).toEqual([])
     expect(isHeldUnread("c1")).toBe(false)
   })

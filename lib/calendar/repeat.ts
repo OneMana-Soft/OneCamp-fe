@@ -13,6 +13,8 @@
  * the event will say. Pure.
  */
 
+import { andList } from "@/lib/utils/andList"
+
 export type Weekday = "MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU"
 export type Freq = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY"
 /** What a change to one instance is for (D-CAL-6), as the server names it. */
@@ -174,12 +176,6 @@ export function parseCustom(rule: string, start: Date): CustomRepeat | null {
   return c
 }
 
-/** "Tuesday and Thursday", "Monday, Wednesday and Friday". */
-function list(items: string[]): string {
-  if (items.length <= 1) return items.join("")
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
-}
-
 const UNITS: Record<Freq, string> = { DAILY: "day", WEEKLY: "week", MONTHLY: "month", YEARLY: "year" }
 const ONCE: Record<Freq, string> = { DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly", YEARLY: "Annually" }
 
@@ -204,7 +200,7 @@ export function describeCustom(c: CustomRepeat, start: Date): string {
     out = "Daily"
   } else {
     out = interval > 1 ? `Every ${interval} ${UNITS[c.freq]}s` : ONCE[c.freq]
-    if (c.freq === "WEEKLY") out += ` on ${list(shown.map(dayName))}`
+    if (c.freq === "WEEKLY") out += ` on ${andList(shown.map(dayName))}`
     if (c.freq === "MONTHLY") {
       out += c.monthly === "date" ? ` on day ${start.getDate()}` : ` on the ${placeWord(placeInMonth(start))} ${dayName(weekdayOf(start))}`
     }

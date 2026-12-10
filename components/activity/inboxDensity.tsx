@@ -20,7 +20,8 @@ export const INBOX_DENSITY_KEY = "oc_inbox_density"
  */
 export function useInboxDensity(): { compact: boolean; densitySwitch: React.ReactNode } {
     const phone = usePhone()
-    const [density, setDensity] = useStoredState<InboxDensity>(INBOX_DENSITY_KEY, "comfortable", isDensity)
+    // Not read on a phone, which never uses it: a second render of the Inbox (fluid-02).
+    const [density, setDensity] = useStoredState<InboxDensity>(phone ? undefined : INBOX_DENSITY_KEY, "comfortable", isDensity)
     const densitySwitch = phone ? undefined : (
         <HubSegmented
             label="Row size"

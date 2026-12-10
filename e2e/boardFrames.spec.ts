@@ -280,8 +280,11 @@ async function addSize(b: Opened, device: "computer" | "phone") {
   const { page } = b
   const had = new Set(b.frames().map((f) => f.id))
   if (device === "computer") {
-    await page.getByRole("button", { name: "Frame", exact: true }).click()
-    await page.locator("[data-frame-presets]").getByRole("button", { name: /^16:9/ }).click()
+    // The sizes stay open after a pick, and a press on Frame then shuts them: it opens them only when they are not open
+    // (shut, or in their exit, where a closing popover takes no press: app/overlay.css).
+    const presets = page.locator('[data-frame-presets][data-state="open"]')
+    if (!(await presets.isVisible())) await page.getByRole("button", { name: "Frame", exact: true }).click()
+    await presets.getByRole("button", { name: /^16:9/ }).click()
   } else {
     const sheet = await openFrames(b, device)
     await sheet.getByRole("button", { name: "Add a frame" }).tap()
@@ -294,6 +297,9 @@ async function addSize(b: Opened, device: "computer" | "phone") {
 
 for (const device of ["computer", "phone"] as const) {
   test(`a frame added at a size goes beside the notes, and a note, Tab's next and a pasted list join it (${device})`, async ({ browser }) => {
+    // The phone390 project's phone shape (touch, isMobile) reaches this case's own context too, so its computer board is a touch phone
+    // 1280 wide and Lay out in grid never settles; the phone case covers 390, the chromium project the computer (CR 5038).
+    test.skip(device === "computer" && test.info().project.name === "phone390", "the computer case runs in the chromium project; phone390 runs the phone case")
     test.setTimeout(150_000)
     const b = await open(browser, device, note("agenda", 40, 40, "Agenda"))
     const { page } = b

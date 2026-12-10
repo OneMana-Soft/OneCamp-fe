@@ -9,6 +9,7 @@ import * as React from "react"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import { bringsIn } from "@/lib/board/hereNow"
 import { followScene, viewOf } from "@/lib/board/viewport"
+import { cameraBack, jumpToCamera } from "@/lib/board/cameraJump"
 import { useAtFirstSync } from "@/components/docEditor/presence/firstSync"
 import { useToast } from "@/hooks/use-toast"
 import { ToastAction } from "@/components/ui/toast"
@@ -44,17 +45,17 @@ export function useBringReceiver(awareness: Live | null | undefined, api: Excali
     const onChange = () => {
       for (const b of bringsIn(awareness.getStates(), awareness.clientID, seen.current)) {
         const s = api.getAppState()
-        const back = { scrollX: s.scrollX, scrollY: s.scrollY, zoom: s.zoom }
         brought.current?.()
         const next = followScene(b.view, viewOf(s))
-        if (next) api.updateScene({ appState: next })
+        // A jump (lib/board/cameraJump): the toast's Go back is Back's, to where this screen was.
+        if (next) jumpToCamera(api, next)
         toast({
           title: `${b.name || "Someone"} brought everyone here`,
-          action: (
-            <ToastAction altText="Go back to where you were" onClick={() => api.updateScene({ appState: back })}>
+          action: next ? (
+            <ToastAction altText="Go back to where you were" onClick={() => cameraBack(api)}>
               Go back
             </ToastAction>
-          ),
+          ) : undefined,
         })
       }
     }

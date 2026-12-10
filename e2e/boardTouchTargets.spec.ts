@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { frame, note, ordered, shape } from "../scripts/fluidity/fakeBoard.mjs"
 import { openBoard, type OpenBoard } from "./boardOpen"
 import { boxOf, overlap, type Box } from "./boxes"
-import { missed, settle } from "./touchTarget"
+import { missed, probeTouch, settle } from "./touchTarget"
 
 // EVERY CONTROL ON A BOARD TAKES A FINGER (V-1106, design-22 "Whiteboard against Miro"). On a phone with touch, a
 // finger 21 px out from a control's centre on any side still lands on it: the facilitation bar's Facilitation
@@ -12,6 +12,9 @@ import { missed, settle } from "./touchTarget"
 // a template" card (V-1107). And every other sheet and bar a finger meets on a board (V-1175): the notes bar's More
 // (Excalidraw's font buttons) and Tags (its field), the Frames sheet's grips, Share,
 // Layers, Save as template and a new comment, each control scrolled to first, as a finger scrolls a sheet to it.
+// And the Library sheet's header, its search and library tabs and Close, which the probe once passed over (the sheet
+// is drawn out of Excalidraw's canvas box). And at 1280 that header is clear of the board's toolbar: its tabs and
+// Close sat under Mind map, Add from OneCamp and Board tools' end, so a mouse met the toolbar there (V-1317).
 const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 390, height: 844 } }
 // A native radio or checkbox is drawn by its label (Excalidraw's own take no pointer), so the label is what a finger
 // meets; a disabled control takes no tap (a lone layer's Hide and Move), so it isn't held to one.
@@ -45,6 +48,9 @@ async function findWithMatch(page: Page, phone: boolean) {
   await expect(page.getByRole("button", { name: "Next match" })).toBeEnabled()
   return find
 }
+
+/** The Library sheet's header: its search and library tabs and Close. */
+const HEADER = ".sidebar__header :is([role=tab], .sidebar__close)"
 
 /** The board's Library (Excalidraw's sidebar on its library tab). */
 async function library(page: Page, phone: boolean) {
@@ -140,6 +146,8 @@ test.describe("on a phone, 390x844 with touch", () => {
     await openBoard(page)
     const sheet = await library(page, true)
     await settle(sheet)
+    const probed = (await probeTouch(sheet, CONTROLS, { scroll: true })).map((p) => p.name)
+    expect(probed.filter((name) => /sidebar-tab-trigger|^Close$/.test(name)), "the Library's header: two tabs and Close").toHaveLength(3)
     expect(await missed(sheet, CONTROLS, { scroll: true }), "the Library").toEqual([])
   })
 
@@ -155,7 +163,8 @@ test.describe("on a phone, 390x844 with touch", () => {
 })
 
 test.describe("on a computer, 1280 with a mouse", () => {
-  test.use({ viewport: { width: 1280, height: 800 } })
+  // A mouse whatever the project: a phone project's touch (the 390 config's hasTouch) made these sizes a finger's (V-1342).
+  test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false })
 
   // A mouse keeps today's sizes: what a finger grows to (44, app/phone.css F3d and the Library's rule) is a phone's
   // alone. (At 1280 the facilitation bar draws no Facilitation options; its segment icons share F3d's rule with Find's.)
@@ -166,7 +175,12 @@ test.describe("on a computer, 1280 with a mouse", () => {
       for (const name of ["Match case", "Whole word", "Previous match", "Next match"]) sizes.push(await size(page.getByRole("button", { name, exact: true })))
       return sizes
     }],
-    ["the Library", async (page) => [`browse ${Math.round((await boxOf((await library(page, false)).getByText("Browse libraries"))).height)}`]],
+    ["the Library", async (page) => {
+      const sheet = await library(page, false)
+      const sizes = [`browse ${Math.round((await boxOf(sheet.getByText("Browse libraries"))).height)}`]
+      for (const control of await sheet.locator(HEADER).all()) sizes.push(await size(control))
+      return sizes
+    }],
     ["the notes bar's fonts and Tags", async (page) => {
       await page.mouse.click(...(await noteAt(page)))
       const bar = page.locator("[data-notes-bar]")
@@ -182,7 +196,7 @@ test.describe("on a computer, 1280 with a mouse", () => {
   ]
   const TODAY: Record<string, string[]> = {
     "Find and replace": ["field 32", "28x28", "28x28", "28x28", "28x28"],
-    "the Library": ["browse 36"],
+    "the Library": ["browse 36", "36x36", "36x36", "36x36"],
     "the notes bar's fonts and Tags": ["32x32", "tag field 20"],
     "the Frames sheet's grips": ["20x32"],
   }
@@ -190,6 +204,25 @@ test.describe("on a computer, 1280 with a mouse", () => {
     test(`${what} keeps its sizes`, async ({ page }) => {
       await openBoard(page, what.includes("Frames") ? { elements: FRAMED() } : {})
       expect(await measure(page), `${what} under a mouse`).toEqual(TODAY[what])
+    })
+  }
+
+  // The Library sheet opens under the board's toolbar, not beneath it (V-1317): each of its header's controls is what
+  // a mouse meets at its centre (probeTouch at reach 0), and so is every button of the toolbar, which stays drawn over
+  // the canvas while the sheet is open.
+  for (const theme of ["light", "dark"] as const) {
+    test(`the Library sheet's header is clear of the board's toolbar, ${theme} (V-1317)`, async ({ page }) => {
+      await openBoard(page, { theme })
+      const sheet = await library(page, false)
+      // Board options hides the rest of the page from a pointer and from the accessibility tree until it has gone.
+      await expect(page.getByRole("menu")).toHaveCount(0)
+      await settle(sheet)
+      const header = await probeTouch(sheet, HEADER, { reach: 0 })
+      expect(header.map((p) => p.name), "the Library's header in view: two tabs and Close").toHaveLength(3)
+      expect(await missed(sheet, HEADER, { reach: 0 }), "the Library's header under a mouse").toEqual([])
+      const tools = page.getByRole("toolbar", { name: "Board tools", exact: true })
+      await expect(tools.getByRole("button", { name: "Share", exact: true }), "the board's toolbar").toBeVisible()
+      expect(await missed(tools, "button", { reach: 0 }), "the board's toolbar with the Library open").toEqual([])
     })
   }
 

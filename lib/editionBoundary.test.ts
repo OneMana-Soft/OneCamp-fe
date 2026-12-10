@@ -28,10 +28,35 @@ const AI_ONLY = [
   "lib/glossaryAi.ts",
   "lib/glossaryAi.test.ts",
   "app/glossaryAi.baseline.json",
+  // zoom-05 C2 (meet-06): translated live captions and a transcript in another language, by the workspace's own model.
+  "components/ai/captionsTranslateAddOn.tsx",
+  "components/ai/captionsTranslateAddOn.test.tsx",
+  "components/ai/captionsTranslator.ts",
+  "components/ai/captionsTranslator.test.ts",
+  "components/ai/captionsNote.ts",
+  "components/ai/transcriptTranslateAddOn.tsx",
+  "components/ai/transcriptTranslateAddOn.test.tsx",
+  "components/ai/transcriptTranslator.ts",
+  "components/ai/transcriptTranslator.test.ts",
+  "components/ai/transcriptExportIn.test.tsx",
+  "components/ai/languageRadios.tsx",
+  "services/aiTranslate.ts",
+  "lib/ai/languages.ts",
+  "e2e/captionsTranslated.spec.ts",
+  "e2e/transcriptTranslated.spec.ts",
   // Mind maps (miro-15): Expand with AI is the AI edition's add-on to the shared bar (lib/addOns/mindMap.ts).
   "components/board/mindMapAI.tsx",
   "lib/board/boardAI.ts",
   "e2e/boardMindMapAI.spec.ts",
+  // Write this up (claude-boards-09 1, miro-30 2): the AI panel's hook, its lazy preview, their route slice and checks.
+  // The AI-free line strips the panel's lines that name them (logs/board-136/writeup/cr-request-web.txt STRIP LIST).
+  "components/board/useBoardWriteUp.ts",
+  "components/board/boardWriteUp.tsx",
+  "components/board/boardWriteUp.test.tsx",
+  "services/endpoints/boards.writeup.ts",
+  "e2e/boardWriteUp.spec.ts",
+  // The extract dialog's owner and date editors load only by import() (claude-boards-02).
+  "lib/ai/extractTasksChunkGuard.test.ts",
 ]
 /** The edition: the AI-free public line has no components/ai. */
 const AI_EDITION = existsSync(join(ROOT, "components/ai"))

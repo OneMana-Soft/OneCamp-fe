@@ -87,6 +87,9 @@ const CASES: { name: string; data: PushNotificationData; expected: string }[] = 
     data: { type: "task", type_id: "task-1" },
     expected: "/app/task/task-1",
   },
+  // A push naming several tasks (business/Task urgent.go's digest: "Sam marked
+  // 3 tasks Urgent") carries no id: it opens the Inbox, where each is a row.
+  { name: "task with no id opens the Inbox", data: { type: "task" }, expected: "/app/inbox" },
   {
     name: "task_comment reads the task id from thread_id, not the project in type_id",
     data: { type: "task_comment", type_id: "project-1", thread_id: "task-2" },
@@ -123,7 +126,6 @@ const DEGRADED: { name: string; data: PushNotificationData | null | undefined }[
   { name: "undefined data", data: undefined },
   { name: "no type", data: { type_id: "x" } },
   { name: "unknown type", data: { type: "something_new", type_id: "x" } },
-  { name: "task with no id", data: { type: "task" } },
   { name: "task_comment with only a project", data: { type: "task_comment", type_id: "project-1" } },
   { name: "channel with no id", data: { type: "channel" } },
   { name: "doc_comment with no id", data: { type: "doc_comment" } },

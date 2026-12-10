@@ -86,9 +86,12 @@ describe("every composer with a Send button and a paperclip", () => {
   // (conversation/ThreadReplyBox), which passes hasAttachments as each did.
   // 6 since chat A1 step 2c: a channel's, a DM's and a group's message box, on
   // a computer and a phone, is one (conversation/Composer), where it was six.
+  // 4 since the UX review of 7 Dec (A3): a phone thread's three composers are
+  // one (conversation/PhoneThreadReplyBox), on the computer box's send.
   it("were found", () => {
-    expect(composers.length).toBeGreaterThanOrEqual(6)
+    expect(composers.length).toBeGreaterThanOrEqual(4)
     expect(composers.some((f) => f.endsWith("conversation/ThreadReplyBox.tsx"))).toBe(true)
+    expect(composers.some((f) => f.endsWith("conversation/PhoneThreadReplyBox.tsx"))).toBe(true)
     expect(composers.some((f) => f.endsWith("conversation/Composer.tsx"))).toBe(true)
   })
 

@@ -6,7 +6,7 @@ import { useDebounce } from "@/hooks/useDebounce"
 import { useFetch } from "@/hooks/useFetch"
 import { OWN_ERRORS } from "@/lib/axiosInstance"
 import { loadFailure } from "@/lib/http/loadFailure"
-import { GlobalSearchGet } from "@/services/searchService"
+import { SEARCH_PATH, searchRead } from "@/services/searchService"
 import { EmptyState } from "@/components/ui/empty-state"
 import { SearchInput } from "@/components/ui/search-input"
 import { ErrorState } from "@/components/ui/error-state"
@@ -44,11 +44,15 @@ export function ConnectionFinder({ kind, id, subject, onNavigate }: { kind: Grap
   const [text, setText] = React.useState("")
   const [picked, setPicked] = React.useState<PickHit | null>(null)
   const query = useDebounce(text.trim(), SETTLE_MS)
+  const asking = !picked && query.length >= 2
+  // A POST of the words to the search's one address, kept under its body's key (services/searchService searchRead):
+  // useFetch sends what the request config says, a GET without a method, and keys a read by its URL without a key.
+  const read = searchRead(query)
   const search = useFetch<{ data?: { page?: Array<{ type: string } & Record<string, unknown>> } }>(
-    !picked && query.length >= 2 ? GlobalSearchGet(query) : "",
+    asking ? SEARCH_PATH : "",
     undefined,
-    { revalidateOnFocus: false, keepPreviousData: true },
-    OWN_ERRORS,
+    { revalidateOnFocus: false, keepPreviousData: true, key: asking ? read.key : "" },
+    { ...OWN_ERRORS, ...read.config },
   )
   const hits = picksOf(search.data?.data?.page, { kind, id }).slice(0, 12)
   const roving = useRovingRows()

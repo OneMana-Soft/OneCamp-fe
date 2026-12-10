@@ -30,7 +30,7 @@ import { displayNameOf } from "@/lib/personName"
 import { UnifiedActivityItem } from "@/types/activity"
 import { IdentityMark } from "@/components/ui/graphics/IdentityMark"
 import { AgentAvatar, BotAvatar } from "@/components/ui/graphics/PrincipalAvatar"
-import { ArrowUpRight, Bot, Check, ChevronDown, CircleDot, FileText, Flag, FlagOff } from "@/lib/icons"
+import { ArrowUpRight, Bot, Check, ChevronDown, CircleDot, Clock, FileText, Flag, FlagOff } from "@/lib/icons"
 import { UserProfileInterface } from "@/types/user"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
 import { GetEndpointUrl } from "@/services/endPoints"
@@ -79,13 +79,24 @@ interface ActivityCardProps {
     cursor?: boolean
     /** A fold of shares shows its docs. */
     expanded?: boolean
-    onToggleExpanded?: () => void
+    /** Opens or shuts a fold, by its entry's key (one function for every row: a memoised row keeps it). */
+    onToggleExpanded?: (key: string) => void
+    /**
+     * Snoozes the row, a folded one whole (linear-45): asks until when. Without it, or the server's keys, no such tool.
+     * Given the row's entry: one function for every row, so a memoised row keeps it (fluid-02).
+     */
+    onSnooze?: (entry: FeedEntry) => void
 }
 
 /** A plain click: a modifier or another button opens the page as a link does, in a new tab or window. */
 const plainClick = (e: React.MouseEvent) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
-export const ActivityCard: React.FC<ActivityCardProps> = ({
+/**
+ * Memoised: a list draws again on a read mark, a page or the address's tab,
+ * and a row given the same item, entry and marks draws nothing (fluid-02). Its
+ * props are values and functions that keep their identity (activityFeedList).
+ */
+export const ActivityCard = React.memo(function ActivityCard({
     activity,
     entry,
     unread,
@@ -101,8 +112,11 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
     cursor = false,
     expanded = false,
     onToggleExpanded,
-}) => {
-    const emojiData = useEmojiMartData()
+    onSnooze,
+}: ActivityCardProps) {
+    // Only a reaction draws an emoji: the catalogue (420 KB of script) loads for
+    // a reaction row, and its arrival draws no other row again (fluid-02).
+    const emojiData = useEmojiMartData(activity.activity_type === "REACTION")
     const { data: selfProfile } = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
     const currentUserId = selfProfile?.data?.user_uuid
 
@@ -209,7 +223,12 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
     const whyId = useMemo(() => whyMessageId(activity), [activity])
 
     const time = s.at ? (underDay ? timeUnderDay(s.at) : formatListTimestamp(s.at)) : ""
-    const stretched = "absolute inset-0 z-[1] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+    // A snooze takes the row out by the server's keys, every one a fold holds.
+    const snooze = onSnooze && entry && priorityKeys.length > 0 ? () => onSnooze(entry) : undefined
+    // `visible`: virtua draws a row hidden until it has measured it (its item's visibility), and a hidden control
+    // takes no focus. A row focused as soon as it comes (J/K's focusRow, or H on a row at 1280: inboxBadge.spec :441,
+    // the fold's focus() a no-op, H fell on the sidebar) keeps its control focusable; the control draws nothing but its ring.
+    const stretched = "visible absolute inset-0 z-[1] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
     const docs = shares && entry && expanded ? sharedDocs(entry, activityKey) : []
 
     return (
@@ -249,7 +268,7 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
                 separated && !compact && "after:pointer-events-none after:absolute after:left-14 after:right-4 after:top-0 after:h-px after:bg-line hover:after:opacity-0",
             )}
             tools={
-                onToggleRead || href || whyId || priorityOut !== undefined ? (
+                onToggleRead || href || whyId || priorityOut !== undefined || snooze ? (
                     <>
                         {onToggleRead && unread !== undefined ? (
                             <HubToolButton
@@ -273,6 +292,18 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
                                 }}
                             >
                                 {priorityOut ? <FlagOff /> : <Flag />}
+                            </HubToolButton>
+                        ) : null}
+                        {snooze ? (
+                            <HubToolButton
+                                label="Snooze…"
+                                shortcut="H"
+                                onClick={(e) => {
+                                    e.preventDefault()
+                                    snooze()
+                                }}
+                            >
+                                <Clock />
                             </HubToolButton>
                         ) : null}
                         {saveTarget ? <SaveForLaterButton target={saveTarget} className="size-6 [&_svg]:size-3.5" /> : null}
@@ -301,7 +332,7 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
                     aria-label={`${label}. ${expanded ? "Hide" : "Show"} them`}
                     onClick={() => {
                         if (!expanded) onToggleRead?.(keys, true)
-                        onToggleExpanded?.()
+                        if (entry) onToggleExpanded?.(entry.key)
                         onClick?.()
                     }}
                     className={stretched}
@@ -356,7 +387,7 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
             ) : null}
         </HubRow>
     )
-}
+})
 
 /** Up to two reactors, 20px, offset diagonally inside the 32px lead (A6). */
 function ReactionStack({ entry }: { entry: FeedEntry }) {

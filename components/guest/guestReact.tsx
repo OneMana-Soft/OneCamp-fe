@@ -20,7 +20,7 @@ export default function GuestReact({ hereKey, host }: { hereKey: string; host: H
   // Until Excalidraw has drawn its UI there is nothing to join, and a computer's would be drawn twice.
   if (!board?.classList.contains(PHONE_UI)) return null
   return (
-    <ChromeCluster label="React" className="absolute bottom-3 right-3 z-30">
+    <ChromeCluster label="React" className="absolute bottom-3 right-3 z-30 h-12 rounded-[14px] p-0.5 [&_button]:size-11">
       <BoardReact hereKey={hereKey} />
     </ChromeCluster>
   )

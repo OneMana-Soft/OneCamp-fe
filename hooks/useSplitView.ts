@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react"
 import { shallowEqual, useDispatch, useSelector, useStore } from "react-redux"
-import { useAppRouter } from "@/lib/navigation/appRouter"
+import { fromAway, useAppRouter } from "@/lib/navigation/appRouter"
 import { injectSlice, type RootState } from "@/store/store"
 import splitSlice, { type SplitState } from "@/store/slice/splitSlice"
 import { closeSplit, evenOut, moveView, openInSplit, replacePane, restoreSplit, setActive, setFocused, setSplitOn } from "@/store/slice/splitActions"
@@ -175,7 +175,8 @@ export function useSplitView(enabled: boolean) {
       e.stopPropagation()
       // Split off (a phone): the page, not the browser's Alt-click download.
       if (enabled) dispatch(openInSplit(pane))
-      else router.push(a.pathname + a.search + a.hash)
+      // A link's press: it asks before it leaves unsaved work as one does (components/ui/unsavedGuard).
+      else fromAway(() => router.push(a.pathname + a.search + a.hash))
     }
     document.addEventListener("click", onClick, true)
     if (!enabled) return () => document.removeEventListener("click", onClick, true)

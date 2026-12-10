@@ -14,7 +14,8 @@ import { useSaveStatus } from "@/components/ui/saveStatus"
 import { useFetch } from "@/hooks/useFetch"
 import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { appMutate } from "@/lib/swrMutate"
-import { ADMIN_POLICIES_KEY, type PolicyInfo } from "@/services/workAccessService"
+import type { PolicyInfo } from "@/services/workAccessService"
+import { ADMIN_POLICIES_KEY } from "@/components/admin/adminPolicies"
 
 export const HISTORY_DAYS = "docs.history.days"
 

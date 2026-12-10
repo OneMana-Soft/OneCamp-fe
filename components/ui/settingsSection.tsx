@@ -492,7 +492,11 @@ export { SAVE_NUDGE_EVENT }
  * editor, a provider's editor): a dock floating at the bottom of the sheet,
  * on --pop at e3, r12, 48px, at most 560px wide, with an unsaved dot, the
  * words, Discard and Save. Also asks before the tab is closed or reloaded with
- * them unsaved. A way off the page nudges it once (x ±6px) before it asks.
+ * them unsaved. A link's press off the page nudges it (x ±6px) instead of
+ * asking, once for each stretch of changes, and its line then says why the
+ * press stopped ("Save or discard to leave", told by its live region, so the
+ * words carry it under reduced motion too) until they are saved or discarded;
+ * the next press, and every other way out, asks (components/ui/unsavedGuard).
  *
  * On a phone the page's scroll area keeps the bottom navigation's room free,
  * and a sticky offset counts from inside that room: bottom-2 puts the dock a
@@ -513,7 +517,8 @@ export function SaveBar({
   what?: string
 }) {
   const id = useId()
-  const [nudge, setNudge] = useState(false)
+  // Nudged in this stretch of changes: the dock shakes once as it says so (app/styles/admin/core.css [data-told]).
+  const [told, setTold] = useState(false)
   useEffect(() => {
     if (!dirty) return
     markUnsaved(id, what)
@@ -533,12 +538,13 @@ export function SaveBar({
 
   useEffect(() => {
     if (!dirty) return
-    const onNudge = () => {
-      setNudge(false)
-      requestAnimationFrame(() => setNudge(true))
-    }
+    const onNudge = () => setTold(true)
     window.addEventListener(SAVE_NUDGE_EVENT, onNudge)
-    return () => window.removeEventListener(SAVE_NUDGE_EVENT, onNudge)
+    return () => {
+      window.removeEventListener(SAVE_NUDGE_EVENT, onNudge)
+      // Saved or discarded: the stretch is over, and the next changes' first press nudges again.
+      setTold(false)
+    }
   }, [dirty])
 
   if (!dirty && !saving) return null
@@ -546,14 +552,13 @@ export function SaveBar({
     <div
       role="region"
       aria-label="Unsaved changes"
-      data-save-dock=""
-      data-nudge={nudge ? "true" : undefined}
-      onAnimationEnd={() => setNudge(false)}
+      data-save-dock={dirty ? "" : undefined}
+      data-told={told ? "" : undefined}
       className="set-dock sticky bottom-2 md:bottom-4"
     >
       <span className="set-dock-dot" aria-hidden="true" />
       <p className="min-w-0 flex-1 text-xs font-medium text-foreground" aria-live="polite">
-        {saving ? "Saving…" : "Unsaved changes"}
+        {saving ? "Saving…" : told ? "Save or discard to leave" : "Unsaved changes"}
         <span className="sr-only">: {what}</span>
       </p>
       <div className="flex shrink-0 items-center gap-1.5">

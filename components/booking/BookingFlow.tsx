@@ -20,7 +20,9 @@ import { AlertCircle, ArrowLeft, CalendarDays, Clock } from "@/lib/icons"
 import type { Slot } from "@/lib/calendar/availability"
 import { browserTZ } from "@/lib/utils/timeZone"
 import { cn } from "@/lib/utils/helpers/cn"
+import { andList } from "@/lib/utils/andList"
 import { bookSlot, type Booked, type PublicBookingPage } from "@/services/bookingService"
+import { lazyPiece } from "@/lib/lazy/lazyPiece"
 import { retryingText } from "@/services/publicApi"
 import { readsTwelveHour } from "@/lib/utils/date/clock"
 import { bookLabel, shortDay, slotTime } from "@/components/booking/bookingTime"
@@ -113,11 +115,32 @@ function usePhoneFoot(ref: React.RefObject<HTMLElement | null>, on = true) {
 // The flow.
 // ----------------------------------------------------------------------------
 
+// Questions and answers (gcal-7 H3): one chunk for both pages, loaded only when a page has some.
+const loadQuestions = () => import("@/components/booking/guestQuestions")
+const GuestQuestions = lazyPiece(() => loadQuestions().then((m) => ({ default: m.GuestQuestions })), { failed: QuestionsDown })
+export const BookingAnswers = lazyPiece(() => loadQuestions().then((m) => ({ default: m.BookingAnswers })))
+
+function QuestionsDown({ retry }: { retry: () => void }) {
+  return (
+    <p role="alert" className="text-meta text-danger-ink">
+      The questions didn&apos;t load.{" "}
+      <button type="button" className="inline-flex items-center underline max-sm:min-h-11" onClick={retry}>
+        Try again
+      </button>
+    </p>
+  )
+}
+
 export function BookingFlow({ slug }: { slug: string }) {
   const [tz, setTz] = React.useState("UTC")
   const [h24, setH24] = React.useState(false)
   const picker = useSlotPicker(slug, tz)
   const { page, state, trouble } = picker
+  // Fetched while the guest picks a time.
+  const asks = !!page?.questions?.length
+  React.useEffect(() => {
+    if (asks) GuestQuestions.warm()
+  }, [asks])
   const [slot, setSlot] = React.useState<Slot | null>(null)
   const [booked, setBooked] = React.useState<Booked | null>(null)
   // One time zone picker, where the layout puts it: the aside on a computer,
@@ -230,6 +253,7 @@ function HostAside({
         </span>
         <div className="min-w-0">
           <p className="text-ui font-medium text-ink-2">{page.owner_name}</p>
+          {!!page.host_names?.length && <p className="text-ui-sm text-ink-3">with {andList(page.host_names)}</p>}
           <h1 className="text-title-2 text-ink [text-wrap:balance] sm:mt-1">{page.title}</h1>
         </div>
       </div>
@@ -300,7 +324,8 @@ function GuestForm({
   const [note, setNote] = React.useState("")
   const [website, setWebsite] = React.useState("")
   const [busy, setBusy] = React.useState(false)
-  const [errors, setErrors] = React.useState<{ name?: string; email?: string }>({})
+  const [answers, setAnswers] = React.useState<Record<string, string>>({})
+  const [errors, setErrors] = React.useState<{ name?: string; email?: string; answers?: Record<string, string> }>({})
   const [failed, setFailed] = React.useState("")
   const first = (page.owner_name || "").split(/\s+/)[0] || "they"
 
@@ -309,11 +334,16 @@ function GuestForm({
     const errs: typeof errors = {}
     if (!name.trim()) errs.name = "Add your name."
     if (!EMAIL.test(email.trim())) errs.email = email.trim() ? "That email doesn't look right." : "Add your email."
+    // The questions' own checks, said first (with no chunk, the server says them).
+    const questions = page.questions ?? []
+    const asked = questions.length ? await loadQuestions().catch(() => null) : null
+    const problems = asked?.answerProblems(questions, answers)
+    if (problems) errs.answers = problems
     setErrors(errs)
-    if (errs.name || errs.email) return
+    if (errs.name || errs.email || errs.answers) return
     setBusy(true)
     setFailed("")
-    const res = await bookSlot(slug, { start: slot.start, name: name.trim(), email: email.trim(), note, tz, website })
+    const res = await bookSlot(slug, { start: slot.start, name: name.trim(), email: email.trim(), note, tz, website, ...(asked ? { answers: asked.guestAnswers(questions, answers) } : {}) })
     setBusy(false)
     if (res.ok) return onBooked(res.data)
     if (res.status === 409 || /taken/i.test(res.msg)) return onTaken(slot)
@@ -327,6 +357,7 @@ function GuestForm({
   }
 
   const field = "h-9 w-full rounded-lg bg-raised px-3 text-ui text-ink shadow-e1 outline-none placeholder:text-ink-3 focus-visible:focus-halo aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-destructive max-sm:h-11 max-sm:text-base"
+  const area = cn(field, "h-[88px] resize-none py-2 max-sm:h-[88px]")
   return (
     <form onSubmit={submit} noValidate className="content-slide-in flex min-w-0 flex-col gap-4 px-5 pb-0 pt-2 sm:w-[440px] sm:shrink-0 sm:px-7 sm:pb-7 sm:pt-6" data-guest-form="">
       <Button type="button" variant="ghost" size="sm" className="-ml-2 h-7 gap-1 self-start px-2" onClick={onBack}>
@@ -347,11 +378,16 @@ function GuestForm({
           <p id="g-email-hint" className="text-meta text-ink-3">For the invite, and a link to cancel.</p>
         )}
       </div>
+      {page.questions?.length ? (
+        <React.Suspense fallback={null}>
+          <GuestQuestions questions={page.questions} answers={answers} errors={errors.answers} field={field} area={area} onChange={(id, v) => setAnswers((a) => ({ ...a, [id]: v }))} />
+        </React.Suspense>
+      ) : null}
       <div className="grid gap-1.5">
         <label htmlFor="g-note" className="text-ui-sm font-medium text-ink-2">
           Anything {first} should know? <span className="font-normal text-ink-3">(optional)</span>
         </label>
-        <textarea id="g-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} className={cn(field, "h-[88px] resize-none py-2 max-sm:h-[88px]")} />
+        <textarea id="g-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} className={area} />
       </div>
       <SpamTrap id="g-website" value={website} onChange={setWebsite} />
       {failed ? (

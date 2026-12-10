@@ -5,15 +5,10 @@ import axiosInstance from "@/lib/axiosInstance"
 import { useFetch } from "@/hooks/useFetch"
 import { ProjectsGet } from "@/services/endpoints/projects"
 import { savedIn } from "@/lib/rules/draft"
-import type { Rule, RuleDraft, RuleRun, RulesPayload } from "@/lib/rules/types"
+import type { Rule, RuleDraft, RulesPayload } from "@/lib/rules/types"
 import { browserTZ } from "@/lib/utils/timeZone"
-import { listOnceRead } from "@/lib/utils/listOf"
 
 const base = (projectId: string) => `${ProjectsGet.ProjectRules}/${projectId}/rules`
-
-/** The runs list's key: the project's, or one rule's. */
-export const runsKey = (projectId: string, ruleId?: string) =>
-  `${base(projectId)}/runs${ruleId ? `?rule=${encodeURIComponent(ruleId)}` : ""}`
 
 /**
  * A project's rules, whether the reader may keep them, the ready-made ones,
@@ -60,20 +55,9 @@ export function useProjectRules(projectId: string | undefined) {
     [projectId, mutate],
   )
 
-  return { payload: data?.data, error, isLoading, save, setActive, remove, refresh: mutate }
+  // Where the rules are: their runs are under it (useRuleRuns).
+  return { payload: data?.data, error, isLoading, save, setActive, remove, refresh: mutate, url: projectId ? base(projectId) : undefined }
 }
 
-/** A project's runs (or one rule's), newest first, and Undo. */
-export function useRuleRuns(projectId: string | undefined, ruleId?: string) {
-  const key = projectId ? runsKey(projectId, ruleId) : ""
-  const { data, isError: error, isLoading, mutate } = useFetch<{ data: RuleRun[] | null }>(key, undefined, { revalidateOnFocus: false })
-  const undo = useCallback(
-    async (runId: string): Promise<RuleRun> => {
-      const res = await axiosInstance.post<{ data: RuleRun }>(`${base(projectId!)}/runs/${runId}/undo`)
-      await mutate()
-      return res.data.data
-    },
-    [projectId, mutate],
-  )
-  return { runs: listOnceRead<{ data: RuleRun[] | null }, RuleRun>(data, (a) => a.data), error, isLoading, undo, refresh: mutate }
-}
+// A place's runs: one hook for a project's and a table's (hooks/useRuleRuns), handed on from here.
+export { useRuleRuns } from "@/hooks/useRuleRuns"

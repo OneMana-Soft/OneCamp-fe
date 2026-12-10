@@ -6,6 +6,7 @@ import { CollabRelay } from "./collabRelay"
 import { more } from "./docWith"
 import { docx, pdf, png } from "./fileBytes"
 import { PRIYA } from "./twoPeople"
+import { toast } from "../toasts"
 
 // Docs & Files (docs F1b), in a real browser on the production build: a
 // project's Docs & Files holding a folder, files (a two-page PDF, a PNG, a
@@ -514,7 +515,7 @@ for (const m of MODES) {
       await replace.getByRole("textbox", { name: "What changed (optional)" }).fill("Signed by the client")
       await reviewShot(page, "09-replace-version", m.theme)
       await replace.getByRole("button", { name: "Upload new version" }).click()
-      await expect(page.getByText("“Launch brief.pdf” is now version 3", { exact: true })).toBeVisible({ timeout: 30_000 })
+      await expect(toast(page, "“Launch brief.pdf” is now version 3")).toBeVisible({ timeout: 30_000 })
       expect(w.notes).toEqual(["Signed by the client"])
       await expect(replace).toHaveCount(0)
       // Its versions, newest first, each with what changed.

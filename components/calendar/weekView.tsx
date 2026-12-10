@@ -21,12 +21,13 @@ import { placedByDates } from "@/lib/calendar/allDay";
 import { DEFAULT_VIEW_MINUTES, openingMinute } from "@/lib/calendar/openAt";
 import { daySpan, daySpanWords } from "@/components/calendar/calendarLayout";
 import { onDragCancel } from "@/lib/ui/dragCancel";
-import { PRESS_LIFT, holdLifted, pressBecomes } from "@/lib/ui/pressLift";
+import { PRESS_LIFT, heldAtRelease, holdLifted, pressBecomes } from "@/lib/ui/pressLift";
 import type { edgeScroller } from "@/lib/ui/edgeScroll";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import { waitingOn } from "@/lib/tasks/waitingOn";
 import { swallowReleaseClick } from "@/lib/ui/releaseClick";
 import { once } from "@/lib/lazy/once";
+import { useFirstReveal } from "@/lib/calendar/firstReveal";
 
 /** The edge scroll's code (lib/ui/edgeScroll), a chunk of its own: off the calendar's first load, asked for by a press. */
 let edgeScroll: { edgeScroller: typeof edgeScroller } | null = null;
@@ -275,6 +276,8 @@ type Drag =
       /** A finger, held for PRESS_LIFT.hold. */
       touch: boolean;
       held: boolean;
+      /** The press's own event time: its release judges the hold by it, as the hold's timer may run late. */
+      pressedAt: number;
       /** Strayed past PRESS_LIFT.slop since the press: let go, it isn't a still hold. */
       moved: boolean;
       el: HTMLElement;
@@ -343,11 +346,7 @@ export const WeekView = memo(function WeekView({
   const [hoverMin, setHoverMin] = useState<{ day: number; min: number } | null>(null);
   // Blocks enter (event-in) on the first reveal of a period only: this grid is
   // remounted per period, and a live refresh later never replays it.
-  const [revealing, setRevealing] = useState(true);
-  useEffect(() => {
-    const t = setTimeout(() => setRevealing(false), 600);
-    return () => clearTimeout(t);
-  }, []);
+  useFirstReveal(colsRef);
 
   const { timedByDay, allDayByDay } = useMemo(() => {
     const timed: TimedItem[][] = days.map(() => []);
@@ -624,6 +623,7 @@ export const WeekView = memo(function WeekView({
       active: kind !== "move",
       touch,
       held: false,
+      pressedAt: e.timeStamp,
       moved: false,
       el,
     };
@@ -721,7 +721,7 @@ export const WeekView = memo(function WeekView({
     (edge.current ??= edgeScroll.edgeScroller(grid, placeAgain)).follow(x, y, touch);
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: React.PointerEvent) => {
     clearTimeout(holdTimer.current);
     const d = dragRef.current;
     setD(null);
@@ -753,14 +753,17 @@ export const WeekView = memo(function WeekView({
       return;
     }
     // Nothing changed: a click opens the event (CA-01: held or not), and a
-    // finger held still opens its menu (D16).
-    if (d.touch && d.held && !d.moved && onEventMenu) {
+    // finger held still opens its menu (D16). The click a finger's release is
+    // followed by lands on what this opens, the sheet (which it closed, V-38)
+    // or the menu: swallowed.
+    if (d.touch) swallowReleaseClick();
+    // Held by the timer or by the two events' own times: on a slow phone the
+    // hold's timer can run after the release, and the hold is still a hold
+    // (V-1714).
+    if (d.touch && heldAtRelease(d, d.pressedAt, e.timeStamp) && !d.moved && onEventMenu) {
       onEventMenu(d.uuid, d.el);
       return;
     }
-    // The click a finger's release is followed by lands on the sheet this
-    // opens and closes it (V-38): swallowed, as a long press's is.
-    if (d.touch) swallowReleaseClick();
     onEventClick(d.uuid, d.el);
   };
 
@@ -1001,7 +1004,7 @@ export const WeekView = memo(function WeekView({
               {/* Day columns */}
               <div
                 ref={colsRef}
-                data-reveal={revealing || undefined}
+                data-reveal=""
                 data-dragging={moving ? "" : undefined}
                 className={cn("group/cols relative flex flex-1", moving && (moving.kind === "move" ? "cursor-grabbing" : "cursor-ns-resize"))}
                 onPointerMove={onPointerMove}

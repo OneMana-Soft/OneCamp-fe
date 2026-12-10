@@ -63,6 +63,9 @@ export function DateProperty({ isAdmin, label, value, onSelect, onClear, classNa
         </button>
     ) : (
         <Button
+            // A button, not a submit: in a goal's form on a phone the picker's sheet path draws this
+            // trigger as it is, and with no type a tap on Due or Starts sent the goal's form (9 Dec).
+            type="button"
             variant={compact ? "outline" : "ghost"}
             // Named with its label in every form: a compact one in a dialog
             // (a goal's dates) read only "31 Dec".

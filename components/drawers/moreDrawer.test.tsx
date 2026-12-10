@@ -305,4 +305,25 @@ describe("the More sheet's places", () => {
         expect(screen.queryByText("Recent boards")).toBeNull()
         expect(screen.getByText("Work")).toBeTruthy()
     })
+
+    // fluid-02: the tab bar renders again on every move, and vaul's Root reads
+    // window.innerWidth in each render, so the closed sheet made a phone lay
+    // out the new page inside the route's commit.
+    it("stays out of its parent's renders while its props hold, so a move never reads the window's width", () => {
+        const setOpen = vi.fn()
+        let reads = 0
+        const own = Object.getOwnPropertyDescriptor(window, "innerWidth")
+        const width = window.innerWidth
+        Object.defineProperty(window, "innerWidth", { configurable: true, get: () => (reads++, width) })
+        try {
+            const { rerender } = render(<UserProfileDrawer drawerOpenState={false} setOpenState={setOpen} />)
+            const mounted = reads
+            expect(mounted).toBeGreaterThan(0)
+            rerender(<UserProfileDrawer drawerOpenState={false} setOpenState={setOpen} />)
+            rerender(<UserProfileDrawer drawerOpenState={false} setOpenState={setOpen} />)
+            expect(reads).toBe(mounted)
+        } finally {
+            if (own) Object.defineProperty(window, "innerWidth", own)
+        }
+    })
 })

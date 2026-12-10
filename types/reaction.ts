@@ -5,6 +5,7 @@ import {CommentInfoInterface} from "@/types/comment";
 
 type ReactionCategoryType =
     | 'frequent'
+    | 'custom'
     | 'people'
     | 'nature'
     | 'foods'
@@ -93,10 +94,11 @@ interface ReactionsData {
     reactions: { [key: string]: ReactionDataInterface }
 }
 
-// No "custom": a workspace's own emoji have no store yet, and the group asked
-// for them with an empty address, so it never loaded (hooks/reactions/useReactionsData).
+// The workspace's own emoji (chat B25b) come first after the frequent ones,
+// when a picker read them (hooks/reactions/useReactionsData useCustomReactions).
 const ALL_REACTION_CATEGORIES: Readonly<ReactionCategoryType[]> = [
     'frequent',
+    'custom',
     'people',
     'nature',
     'foods',
@@ -113,6 +115,8 @@ function getReactionCategoryLabel(id: string) {
             return 'Search results'
         case 'frequent':
             return 'Frequently used'
+        case 'custom':
+            return 'Custom'
         case 'people':
             return 'Smileys and people'
         case 'nature':

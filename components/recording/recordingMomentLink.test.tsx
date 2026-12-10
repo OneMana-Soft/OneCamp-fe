@@ -13,7 +13,11 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/app/channel/c1/recording",
 }))
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isDesktop: true, isMobile: false }) }))
-vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: undefined, isLoading: false, isError: undefined, mutate: vi.fn() }) }))
+vi.mock("@/hooks/useFetch", () => ({
+  useFetch: () => ({ data: undefined, isLoading: false, isError: undefined, mutate: vi.fn() }),
+  // The page reads who you are for a direct conversation's Delete right (UXA6 item 4).
+  useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "u-me", user_is_admin: false } } }),
+}))
 
 import uiSlice, { openUI } from "@/store/slice/uiSlice"
 import { playerUrls } from "@/lib/calls/playerUrls"

@@ -67,6 +67,8 @@ describe("type to confirm", () => {
     const hook = readFileSync(resolve(__dirname, "../../hooks/useConfirm.ts"), "utf8")
     expect(hook).toMatch(/requireText: opts\.requireText/)
     const manager = readFileSync(resolve(__dirname, "UnifiedUIManager.tsx"), "utf8")
-    expect(manager).toMatch(/requireText=\{ui\.confirmAlert\.data\.requireText\}/)
+    // The dialog is drawn through its exit (components/ui/keptOverlay): its props read the kept slot.
+    expect(manager).toMatch(/<Kept slot=\{ui\.confirmAlert\}>\{\(slot\) => \(\s*<ConfirmAlertDialog/)
+    expect(manager).toMatch(/requireText=\{slot\.data\.requireText\}/)
   })
 })

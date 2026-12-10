@@ -10,7 +10,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { displayNameOf } from "@/lib/personName"
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
-import SvgChart from "@/components/charts/SvgChart"
+import { SvgChartPart, warmSvgChart } from "@/components/charts/svgChartPart"
 import { TaskAssigneeCell } from "@/components/task/taskAssigneeCell"
 import { Button } from "@/components/ui/button"
 import {
@@ -171,6 +171,8 @@ function DoneByProject({ projects, weeks }: { projects: Report["projects"]; week
 }
 
 export function ReportsView({ compact }: { compact?: boolean }) {
+  // Its charts' code (V-1320) is asked for as the view is first drawn, beside the report it reads.
+  void warmSvgChart()
   const [weeks, setWeeks, weeksLoaded] = useStoredState<number>("oc_report_weeks", 12, isWeeks)
   const [chosen, setChosen, chosenLoaded] = useStoredState<string[]>("oc_report_projects", [], isIdList)
   const tz = useMemo(() => browserTZ(), [])
@@ -273,7 +275,7 @@ export function ReportsView({ compact }: { compact?: boolean }) {
           // section's chunk; without that chunk (offline), the rest still downloads.
           const more = report.insights ? Insights.warm().then((m) => m.insightsCSV(report), () => "") : ""
           Promise.all([import("@/lib/reportCSV"), more]).then(
-            ([m, rest]) => downloadTextFile(`onecamp-report-${report.weeks[report.weeks.length - 1]}.csv`, m.reportCSV(report, personName) + rest, "text/csv"),
+            ([m, rest]) => downloadTextFile(`onecamp-report-${report.weeks[report.weeks.length - 1]}.csv`, m.reportAnswerCSV(report, personName) + rest, "text/csv"),
             () => toast({ tone: "error", title: "The CSV couldn't load", description: "Check the connection and try again." }),
           )
         }}
@@ -379,11 +381,11 @@ export function ReportsView({ compact }: { compact?: boolean }) {
       ) : (
         <>
           <div className={cn("grid gap-4", !compact && (hours || flow) && "lg:grid-cols-2")}>
-            <SvgChart chart={throughputChart(report)} variant="card" className="my-0" subtitle="Tasks finished each week, beside the tasks added." empty={`Nothing done or added in these ${weeks} weeks.`} />
-            {hours ? <SvgChart chart={hours} variant="card" className="my-0" /> : report.hours && <p className="self-center text-sm text-ink-2">No hours logged in these {weeks} weeks.</p>}
+            <SvgChartPart chart={throughputChart(report)} variant="card" className="my-0" subtitle="Tasks finished each week, beside the tasks added." empty={`Nothing done or added in these ${weeks} weeks.`} />
+            {hours ? <SvgChartPart chart={hours} variant="card" className="my-0" /> : report.hours && <p className="self-center text-sm text-ink-2">No hours logged in these {weeks} weeks.</p>}
             {flow && (
               <div className="grid content-start gap-1">
-                <SvgChart chart={flow} variant="card" className="my-0" />
+                <SvgChartPart chart={flow} variant="card" className="my-0" />
                 <p className="px-1 text-xs text-ink-3">
                   Where the tasks stood at the end of each week. A band that keeps widening is work piling up at that step; done rising steadily is work getting through.
                 </p>

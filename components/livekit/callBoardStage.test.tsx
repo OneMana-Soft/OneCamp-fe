@@ -3,7 +3,7 @@
 // presenter's bar, for exactly who may use it (lib/calls/control's
 // boardControls): who draws, guests' drawing, and taking it down.
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { act as during, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act as during, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useEffect } from "react"
 import * as Y from "yjs"
 import type { BoardControls } from "@/lib/calls/control"
@@ -16,6 +16,23 @@ let collab: { provider: { document?: Y.Doc }; synced: boolean; readOnly: boolean
 }
 vi.mock("@/hooks/useCollaborationProvider", () => ({ useCollaborationProvider: () => collab }))
 vi.mock("@/hooks/useFetch", () => ({ useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "u-sam", user_name: "Sam Rivera" } } }) }))
+// The mind map watcher (V-1207, lib/board/mindMapFollow), as its chunk hands it over.
+const { followFolds } = vi.hoisted(() => ({ followFolds: vi.fn((_: unknown) => () => {}) }))
+vi.mock("@/lib/board/mindMapFollow", () => ({ followFolds }))
+// The follow's own piece (V-1207 fix 2), as the stage's lazy part loads it: what it is drawn with, and a chunk that
+// can't come, once, when a test says so.
+const { piece } = vi.hoisted(() => ({ piece: { drawn: vi.fn(), fails: false } }))
+vi.mock("@/components/board/branchFollow", async (importOriginal) => {
+  const real = (await importOriginal()) as { default: (props: object) => null }
+  const Drawn = (props: object) => (piece.drawn(props), real.default(props))
+  return {
+    get default() {
+      if (!piece.fails) return Drawn
+      piece.fails = false
+      throw new Error("offline")
+    },
+  }
+})
 /** Excalidraw's API, once a test puts a scene on the canvas (the stage's slides read it). */
 let canvasApi: unknown = null
 vi.mock("@/components/board/boardCanvas", () => ({
@@ -42,6 +59,7 @@ afterEach(() => {
   vi.clearAllMocks()
   collab = { provider: {}, synced: true, readOnly: false, openError: null }
   canvasApi = null
+  piece.fails = false
 })
 
 describe("the board on a call's stage", () => {
@@ -154,7 +172,7 @@ describe("the board on a call's stage", () => {
   it("opens the board at the room's slide, with the slides beside a mover's controls and the slide for everyone else", async () => {
     const frames = ["f1", "f2"].map((id, i) => ({ id, type: "frame", x: i * 500, y: 0, width: 400, height: 300, name: null }))
     const scrollToContent = vi.fn()
-    canvasApi = { getSceneElements: () => frames, onChange: () => () => {}, scrollToContent, getAppState: () => ({ selectedElementIds: {}, width: 1000, height: 600 }) }
+    canvasApi = { getSceneElements: () => frames, getSceneElementsIncludingDeleted: () => frames, onChange: () => () => {}, scrollToContent, getAppState: () => ({ selectedElementIds: {}, width: 1000, height: 600 }) }
     render(stage({ board: { ...BOARD, slide: "f2" }, controls: { present: "yes", stop: true, run: true, mine: true } }))
     expect(document.querySelector("[data-canvas]")).toHaveAttribute("data-opens-at", "f2")
     // Shown as a slide: fitted both ways, the zoom pinned (components/board/presentFrame).
@@ -168,6 +186,71 @@ describe("the board on a call's stage", () => {
     render(stage({ board: { ...BOARD, slide: "f2" } }))
     expect(screen.queryByRole("toolbar")).toBeNull()
     expect(screen.getByRole("button", { name: "Slide 2 of 2: show it again" })).toBeTruthy()
+  })
+
+  /** A canvas holding a deleted folded mind map node, as Excalidraw's API hands it over. */
+  const foldedDeleted = () => {
+    const scene = [{ id: "a", type: "rectangle", isDeleted: true, customData: { mindMap: { map: "m", parent: "r", folded: true } } }]
+    return { getSceneElements: () => [], getSceneElementsIncludingDeleted: () => scene, onChange: () => () => {}, scrollToContent: vi.fn(), getAppState: () => ({ selectedElementIds: {}, width: 1000, height: 600 }) }
+  }
+
+  it("hears the board for a deleted folded node's branch on a member's stage they may draw on, never on one they only see (V-1207)", async () => {
+    const doc = new Y.Doc()
+    canvasApi = foldedDeleted()
+    collab = { ...collab, provider: { document: doc } }
+    render(stage())
+    await waitFor(() => expect(followFolds).toHaveBeenCalledWith(doc))
+    cleanup()
+    followFolds.mockClear()
+    collab = { ...collab, readOnly: true }
+    render(stage())
+    await during(async () => {})
+    expect(followFolds).not.toHaveBeenCalled()
+  })
+
+  // V-1207 fix 2 (V-1167's cut-once rule): the stage holds none of the drawing's mind map code, so the follow is a
+  // piece of its own, drawn (and so fetched) only once the canvas is up, and only for a member who may draw.
+  it("draws the follow as a piece of its own once the canvas is up, for a member who may draw, never for one who only sees (V-1207)", async () => {
+    const doc = new Y.Doc()
+    collab = { ...collab, provider: { document: doc } }
+    render(stage())
+    await during(async () => {})
+    expect(piece.drawn).not.toHaveBeenCalled()
+    cleanup()
+    canvasApi = foldedDeleted()
+    collab = { ...collab, readOnly: true }
+    render(stage())
+    await during(async () => {})
+    expect(piece.drawn).not.toHaveBeenCalled()
+    cleanup()
+    collab = { ...collab, readOnly: false }
+    render(stage())
+    await waitFor(() => expect(piece.drawn).toHaveBeenCalledWith({ api: canvasApi, doc }))
+    await waitFor(() => expect(followFolds).toHaveBeenCalledWith(doc))
+  })
+
+  // A chunk that can't come (lib/lazy/lazyPart): the part draws nothing and fetches again when it is next drawn (edit
+  // rights back, a new board) or the browser is back online; the follow then starts, and its first pass marks what was
+  // deleted meanwhile (lib/board/mindMapFollow followFolds: once at start too). A fresh stage module, so its part has
+  // not fetched yet.
+  it("fetches the follow's piece again when it is next drawn after its chunk couldn't come, and the follow starts then (V-1207)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.resetModules()
+    const { default: Fresh } = await import("./CallBoardStage")
+    const fresh = () => <Fresh board={BOARD} presenter="Maya Chen" controls={NOTHING} guestsInCall={false} act={act} />
+    const doc = new Y.Doc()
+    canvasApi = foldedDeleted()
+    collab = { ...collab, provider: { document: doc } }
+    piece.fails = true
+    const { rerender } = render(fresh())
+    await during(async () => {})
+    expect(piece.fails).toBe(false)
+    expect(followFolds).not.toHaveBeenCalled()
+    collab = { ...collab, readOnly: true }
+    rerender(fresh())
+    collab = { ...collab, readOnly: false }
+    rerender(fresh())
+    await waitFor(() => expect(followFolds).toHaveBeenCalledWith(doc))
   })
 
   it("lets its presenter stop presenting, and whoever else may take it down", async () => {

@@ -45,9 +45,11 @@ export interface CallEffects {
   touchUp: TouchUp
   /** Brightens the picture when the room is dark (look.ts). */
   lowLight: boolean
+  /** Rebuilds a narrowband microphone's highs on this device (studio.ts); a fullband one is left alone. */
+  studio: boolean
 }
 
-export const NO_EFFECTS: CallEffects = { background: { kind: "none" }, noise: "standard", touchUp: "off", lowLight: false }
+export const NO_EFFECTS: CallEffects = { background: { kind: "none" }, noise: "standard", touchUp: "off", lowLight: false, studio: true }
 
 /** What the camera's one processor is told: what is behind someone, their touch-up and low light. */
 export type CameraLook = Pick<CallEffects, "background" | "touchUp" | "lowLight">
@@ -86,6 +88,7 @@ export const settersFor = (change: (part: Partial<CallEffects>) => void) => ({
   setNoise: (noise: NoiseLevel) => change({ noise }),
   setTouchUp: (touchUp: TouchUp) => change({ touchUp }),
   setLowLight: (lowLight: boolean) => change({ lowLight }),
+  setStudio: (studio: boolean) => change({ studio }),
 })
 
 /** A touch-up level read from anywhere, or off. Pure. */
@@ -113,8 +116,8 @@ const KEY = "onecamp.call.effects"
 export function readEffects(): CallEffects {
   try {
     const raw = window.localStorage.getItem(KEY)
-    const v = raw ? (JSON.parse(raw) as { background?: unknown; noise?: unknown; touchUp?: unknown; lowLight?: unknown }) : null
-    return { background: readBackground(v?.background), noise: readNoise(v?.noise), touchUp: readTouchUp(v?.touchUp), lowLight: v?.lowLight === true }
+    const v = raw ? (JSON.parse(raw) as { background?: unknown; noise?: unknown; touchUp?: unknown; lowLight?: unknown; studio?: unknown }) : null
+    return { background: readBackground(v?.background), noise: readNoise(v?.noise), touchUp: readTouchUp(v?.touchUp), lowLight: v?.lowLight === true, studio: v?.studio !== false }
   } catch {
     return NO_EFFECTS
   }

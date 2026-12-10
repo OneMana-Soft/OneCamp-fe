@@ -33,7 +33,7 @@ vi.mock("@/hooks/useProjectCycles", () => ({
 }))
 const toast = vi.fn()
 vi.mock("@/hooks/use-toast", () => ({ toast: (t: unknown) => toast(t), useToast: () => ({ toast }) }))
-vi.mock("@/components/task/cycleBurndownDialog", () => ({ CycleBurndownDialog: () => null }))
+vi.mock("@/components/task/cycleBurndownDialog", () => ({ CycleBurndownDialog: () => null, ready: () => Promise.resolve(true) }))
 const celebrateRing = vi.fn((el: Element | null | undefined) => (void el, 10))
 vi.mock("@/lib/celebrate", () => ({ celebrateRing: (el: Element | null | undefined) => celebrateRing(el) }))
 

@@ -34,7 +34,8 @@ import { appMutate } from "@/lib/swrMutate"
 import { apiErrorMessage } from "@/lib/utils/apiError"
 import { avatarSeed } from "@/lib/utils/getAvatarColor"
 import { EMBED_SITE_NAMES } from "@/lib/embeds/origins"
-import { ADMIN_POLICIES_KEY, type PolicyInfo } from "@/services/workAccessService"
+import type { PolicyInfo } from "@/services/workAccessService"
+import { ADMIN_POLICIES_KEY } from "@/components/admin/adminPolicies"
 import {
   DEPARTED_KEY,
   DOCS_EXPORT_MEMBERS,

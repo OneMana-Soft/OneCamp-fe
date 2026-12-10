@@ -21,6 +21,7 @@ import { GuestLinkSection } from "@/components/guest/GuestLinkSection"
 import { AddMemberCombobox } from "@/components/combobox/addMemberCombobox"
 import { useChannelMembers } from "@/components/member/channelMemberContent"
 import { BroadcastSetting } from "@/components/channel/details/broadcastSetting"
+import { IdleExemptRow, isKeptActive, keptActive } from "@/components/channel/details/idleExemptRow"
 import { MemberRow } from "@/components/channel/details/memberRow"
 import { DetailsRow as Row, DetailsSection as Section, InlineConfirm } from "@/components/channel/details/detailsParts"
 import { ChannelNameRow } from "@/components/channel/details/channelNameRow"
@@ -133,7 +134,8 @@ export default function ChannelDetailsSheet({ channelId, open, onOpenChange, ...
     const creatorId = info?.ch_created_by?.user_uuid ?? membersInfo.data?.channel_info.ch_created_by?.user_uuid
     const archived = !!info?.ch_deleted_at && !isZeroEpoch(info.ch_deleted_at)
     // An archived channel comes back by its admins or a workspace admin.
-    const canRestore = archived && (isAdmin || !!selfProfile.data?.data?.user_is_admin)
+    const workspaceAdmin = !!selfProfile.data?.data?.user_is_admin
+    const canRestore = archived && (isAdmin || workspaceAdmin)
     const [restoring, setRestoring] = useState(false)
     const announcement = info?.ch_post_policy === "admins_only"
     const name = info?.ch_name ?? ""
@@ -200,7 +202,11 @@ export default function ChannelDetailsSheet({ channelId, open, onOpenChange, ...
     const saveTopic = async () => {
         const next = topic.trim()
         if (next === (info?.ch_about ?? "")) return setEditingTopic(false)
-        if (await save({ channel_about: next }, { failed: "Couldn't save the description", done: "Description saved" })) setEditingTopic(false)
+        // Saved empty, the description is removed: the server takes it away
+        // and the channel's history says "<name> removed the topic.".
+        if (await save({ channel_about: next }, next
+            ? { failed: "Couldn't save the description", done: "Description saved" }
+            : { failed: "Couldn't remove the description", done: "Description removed" })) setEditingTopic(false)
     }
 
     const leaveChannel = async () => {
@@ -408,12 +414,13 @@ export default function ChannelDetailsSheet({ channelId, open, onOpenChange, ...
                             </Section>
                         )}
 
-                        {isAdmin && !archived && (
+                        {(isAdmin || workspaceAdmin) && !archived && (
                             <Section title="Settings">
+                                {isAdmin && (<>
                                 <PrivacyRow
                                     name={name}
                                     isPrivate={!!info?.ch_private}
-                                    workspaceAdmin={!!selfProfile.data?.data?.user_is_admin}
+                                    workspaceAdmin={workspaceAdmin}
                                     disabled={!info}
                                     busy={update.isSubmitting}
                                     onChange={(makePrivate) => save(
@@ -435,6 +442,16 @@ export default function ChannelDetailsSheet({ channelId, open, onOpenChange, ...
                                     />
                                 </Row>
                                 <BroadcastSetting channelId={channelId} />
+                                </>)}
+                                {/* Quiet channels: a workspace admin's, whoever manages the channel. */}
+                                {workspaceAdmin && info && (
+                                    <IdleExemptRow
+                                        channelId={channelId}
+                                        name={name}
+                                        exempt={isKeptActive(info)}
+                                        onSaved={(exempt) => basic.mutate({ ...basic.data!, channel_info: keptActive(info, exempt) }, false)}
+                                    />
+                                )}
                             </Section>
                         )}
 

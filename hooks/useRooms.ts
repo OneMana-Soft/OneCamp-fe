@@ -5,10 +5,9 @@
 // server (403), so the form never offers them a room.
 
 import { useFetch, useFetchOnlyOnce } from "@/hooks/useFetch"
-import { GetEndpointUrl } from "@/services/endPoints"
 import { OWN_ERRORS } from "@/lib/axiosInstance"
 import { freeRoomsUrl, ROOMS, type Room } from "@/lib/calendar/rooms"
-import type { UserProfileInterface } from "@/types/user"
+import { useIsMember } from "@/hooks/useIsMember"
 
 /** The longest span the server finds free rooms over (B314 FreeRooms: 14 days). */
 const FREE_SPAN_MS = 14 * 24 * 60 * 60 * 1000
@@ -38,9 +37,7 @@ export function useRoomDirectory(ask: boolean): { rooms: Room[] | undefined; fai
   return { rooms: read.data?.data?.filter((r) => !r.retired), failed: !!read.isError, retry: () => void read.mutate() }
 }
 
-/** A member may book rooms; a guest or a bot never, and nobody before the profile is read. */
+/** A member may book rooms; a guest or a bot never, and nobody before the profile is read (hooks/useIsMember). */
 export function useMayBookRooms(): boolean {
-  const self = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
-  const me = self.data?.data
-  return !!me?.user_uuid && !me.is_external && !me.is_bot
+  return useIsMember()
 }

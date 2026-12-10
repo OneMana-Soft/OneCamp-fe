@@ -36,6 +36,15 @@ function stops(el: HTMLElement, group: (r: HTMLInputElement) => boolean): boolea
 }
 
 /**
+ * The elements inside `root` the browser's Tab stops at, as the page reads
+ * them (a positive tabindex and a radio group's one stop aside, which a
+ * table's cell never has): a grid cell's chips, which its keys walk.
+ */
+export function tabStopsIn(root: Element): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(CANDIDATES)).filter((el) => stops(el, () => true))
+}
+
+/**
  * Where the browser's Tab (Shift+Tab, `back`) would take the focus from
  * `from`, which may be an element no Tab stops at itself (tabindex -1): the
  * next element it stops at in the page's order, or null when there's none
@@ -70,9 +79,11 @@ export function tabStop(from: Element, back = false): HTMLElement | null {
  * `from` (tabStop), a text field's text selected, as a Tab selects it. With
  * nowhere to stop, the focus leaves `from` (its blur), as a Tab out to the
  * browser's own controls takes it. The element the focus went to, or null.
+ * `at` reads the order from elsewhere than `from`: a table's grid leaves a
+ * cell as a whole, from its last element, so never into its own chips.
  */
-export function pressTab(from: HTMLElement, back = false): HTMLElement | null {
-  const to = tabStop(from, back)
+export function pressTab(from: HTMLElement, back = false, at: Element = from): HTMLElement | null {
+  const to = tabStop(at, back)
   if (!to) {
     from.blur()
     return null

@@ -5,6 +5,7 @@ import type { ConversationRef } from "@/lib/conversation/types"
 import { calendarRoute } from "@/lib/calendar/route"
 import { firstHitWords } from "@/lib/search/highlight"
 import { momentQuery } from "@/lib/calls/callMoment"
+import { tablePath } from "@/lib/tables/route"
 
 /** A channel, at one of its messages when there is one (the Link Router). */
 const channelPath = (channel: string, message?: string) => route({ conversation: { kind: "channel", id: channel }, ...(message ? { message } : {}) })
@@ -65,6 +66,11 @@ export function resultPath(result: SearchResult, selfUUID: string): string | nul
       return result.channel?.ch_id ? channelPath(result.channel.ch_id) : null
     case "event":
       return result.event?.event_uuid ? calendarRoute({ event: result.event.event_uuid }) : null
+    case "table":
+      return result.table?.table_uuid ? tablePath(result.table.table_uuid) : null
+    case "row":
+      // A row opens in its record, over its table (the tables' one link rule).
+      return result.row?.row_uuid && result.row.row_table_id ? tablePath(result.row.row_table_id, { row: result.row.row_uuid }) : null
     case "transcript": {
       // A line said in a call (zoom-13) opens its conversation's recordings, the player at that moment: ids and a
       // time only. A call nobody recorded asks for no picture; its recording id is then the call's key.

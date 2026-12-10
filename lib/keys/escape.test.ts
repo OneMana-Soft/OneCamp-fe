@@ -62,6 +62,45 @@ describe("the one Escape", () => {
     expect(got).toEqual(["newer"])
   })
 
+  it("asks a modified Escape only of what takes one: Shift+Esc goes past an open panel and the page to its key", () => {
+    const panel = vi.fn()
+    const page = vi.fn()
+    const key = vi.fn((e: KeyboardEvent) => e.shiftKey)
+    offs.push(onEscape("toast", Object.assign(key, { modified: true as const })))
+    on("page", page)
+    on("panel", panel)
+    for (const held of ["shiftKey", "ctrlKey", "altKey", "metaKey"] as const) {
+      expect(press(document.body, { [held]: true }).defaultPrevented, held).toBe(held === "shiftKey")
+    }
+    expect(panel).not.toHaveBeenCalled()
+    expect(page).not.toHaveBeenCalled()
+    expect(key).toHaveBeenCalledTimes(4)
+    // Escape alone is still the panel's, first.
+    expect(press().defaultPrevented).toBe(true)
+    expect(panel).toHaveBeenCalledTimes(1)
+    expect(key).toHaveBeenCalledTimes(4)
+  })
+
+  it("lets Shift+Esc past a front toast newer than its key: the key takes it and the toast stays; Escape alone closes the toast", () => {
+    const key = vi.fn((e: KeyboardEvent) => e.shiftKey)
+    offs.push(onEscape("toast", Object.assign(key, { modified: true as const })))
+    const toast = vi.fn()
+    on("toast", toast)
+    expect(press(document.body, { shiftKey: true }).defaultPrevented).toBe(true)
+    expect(key).toHaveBeenCalledTimes(1)
+    expect(toast, "the front toast took Shift+Esc").not.toHaveBeenCalled()
+    press()
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(key).toHaveBeenCalledTimes(1)
+  })
+
+  it("lets a drag hear Escape with a key held, a key held being part of a drag", () => {
+    const drag = vi.fn()
+    on("drag", drag)
+    expect(press(document.body, { shiftKey: true }).defaultPrevented).toBe(true)
+    expect(drag).toHaveBeenCalledTimes(1)
+  })
+
   it("leaves a press a layer took, or that has a menu or a dialog open, to that layer", () => {
     const panel = vi.fn()
     on("panel", panel)

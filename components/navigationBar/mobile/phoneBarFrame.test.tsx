@@ -71,12 +71,21 @@ describe("the phone's top bar frame", () => {
       render(<MobileTopNavigationBarThird />)
       expect(screen.getByRole("button", { name: label }).className).toMatch(/\bh-11\b/)
       cleanup()
-      // A member's list had one project's filter and options, for no project.
-      isAdmin = false
-      render(<MobileTopNavigationBarThird />)
-      expect(screen.queryAllByRole("button")).toHaveLength(0)
-      cleanup()
     }
+    // Making a team is an admin's: a member's team list has no control.
+    pathname = "/app/team"
+    isAdmin = false
+    render(<MobileTopNavigationBarThird />)
+    expect(screen.queryAllByRole("button")).toHaveLength(0)
+    cleanup()
+  })
+
+  it("gives a member New project too, as the computer's sidebar does: the dialog lists the teams they may use, or says why there are none (UX-PROJECTS-H2)", () => {
+    pathname = "/app/project"
+    isAdmin = false
+    render(<MobileTopNavigationBarThird />)
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["New project"])
+    cleanup()
   })
 
   it("gives Home search and your menu, and no bell (design v3, Ph1)", () => {

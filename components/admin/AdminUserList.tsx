@@ -42,7 +42,7 @@ export function memberColumns(users: MemberRow[]): { twoFactor: boolean; lastAct
 
 interface AdminUserListProps {
   users: MemberRow[]
-  /** Who is an admin, by uuid; the Role column says "Admin" with a shield for them. */
+  /** Who holds the admin role, by uuid, deactivated holders included; the Role column says "Admin" with a shield for them. */
   adminIds: Set<string>
   columns: { twoFactor: boolean; lastActive: boolean }
   onDeactivate: (email: string, userId: string) => void

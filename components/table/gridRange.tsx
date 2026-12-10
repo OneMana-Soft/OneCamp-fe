@@ -17,7 +17,8 @@ import * as React from "react"
 import { toast } from "@/hooks/use-toast"
 import { ToastAction } from "@/components/ui/toast"
 import { useStableCallback } from "@/hooks/useStableCallback"
-import { apiErrorMessage, apiErrorStatus } from "@/lib/utils/apiError"
+import { apiErrorMessage } from "@/lib/utils/apiError"
+import { refusalWords } from "@/lib/tables/tableEdit"
 import { fieldKind } from "@/lib/fieldTypes/registry"
 import { blockText } from "@/lib/tables/cellText"
 import { formatLocale } from "@/lib/tables/numberFormat"
@@ -52,7 +53,7 @@ const kitOf = (g: GridWrites): RangeWrites => ({
       ),
     }),
   batch: (input) => ledger().then((m) => m.batchRows(g.tableId, input, true)),
-  failure: (e, fallback) => ({ status: apiErrorStatus(e), message: apiErrorMessage(e, fallback) }),
+  failure: (e, fallback) => ({ words: refusalWords(e), message: apiErrorMessage(e, fallback) }),
   writable: (f) => fieldKind(f.type).stored,
   read: (f, text) => {
     const read = fieldKind(f.type).parse?.(text, f)
@@ -67,7 +68,9 @@ const onHeld = () => void feedback("impact")
 
 /** A key the piece takes from a cell at rest, kept until it lands: Shift+arrows, Ctrl/Cmd+D. */
 const waits = (e: React.KeyboardEvent) =>
-  e.ctrlKey || e.metaKey ? !e.altKey && !e.shiftKey && e.key.toLowerCase() === "d" : e.shiftKey && !e.altKey && e.key.startsWith("Arrow")
+  e.ctrlKey || e.metaKey
+    ? !e.altKey && !e.shiftKey && e.key.toLowerCase() === "d"
+    : e.shiftKey && !e.altKey && e.key.startsWith("Arrow")
 /** A cell at rest's box ("row:col"), where a key, a copy or a paste came from. */
 const atRest = (t: EventTarget | null) => (t instanceof HTMLElement && t.hasAttribute("data-rest") ? t.dataset.cell : undefined)
 

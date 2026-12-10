@@ -113,7 +113,7 @@ for (const device of [
 
   // CODE-REVIEWER-53's MF2: a pick of New view left the focus on the views trigger, behind the open sheet. The menu
   // handed it back as it went, after the sheet had put it in its Name field, and a phone's keyboard went with it.
-  test(`${device.name}, New view picked ${device.touch ? "by touch" : "by keyboard"} keeps the focus in its Name field`, async ({ browser }, testInfo) => {
+  test(`${device.name}, New view picked ${device.touch ? "by touch keeps the focus in its sheet, the keyboard down until Name is tapped" : "by keyboard keeps the focus in its Name field"}`, async ({ browser }, testInfo) => {
     const sam = await deals().open(browser, testInfo, SAM, device.options)
     const page = sam.page
     const trigger = page.getByRole("button", { name: "View: Everything", exact: true })
@@ -132,6 +132,13 @@ for (const device of [
     // finds none at once: wait for its element to go, then type as a person would.
     await expect(page.locator('[role="menu"]')).toHaveCount(0)
     const name = page.getByRole("dialog", { name: "New view" }).getByRole("textbox", { name: "Name" })
+    if (device.touch) {
+      // A sheet opened under a finger keeps the phone's keyboard down (UX-REVIEW A15, 8 Dec): the focus waits in the
+      // sheet, never on the trigger behind it, and a tap on Name brings the keyboard.
+      await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true)
+      await expect(name).not.toBeFocused()
+      await press(name)
+    }
     await page.keyboard.type("Launch week")
     await expect(name).toHaveValue("Launch week")
     await expect(name).toBeFocused()

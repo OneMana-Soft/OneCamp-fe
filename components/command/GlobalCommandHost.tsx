@@ -6,17 +6,21 @@
 // cards are handled by CommandSurface; this host catches the "global" ones.
 //
 // Mount once near the app root (inside MqttProvider so the socket is live).
-// It renders a small stack of dismissible cards pinned bottom-right plus a
-// toast for immediate awareness.
+// It renders a small stack of dismissible cards pinned bottom-right, each
+// answer once: the card, said to a screen reader as it lands. Every answer was
+// a toast AND a card with the same words in the same corner until 8 Dec 2026.
 
 import { CornerCard } from "@/components/ui/CornerStack"
 import React, { useEffect, useState, useCallback } from "react"
-import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
+import { announce } from "@/lib/ui/announce"
 import { Bell, X, Zap } from "@/lib/icons"
-import type { Block, CommandResponse } from "@/types/command"
+import type { CommandResponse } from "@/types/command"
+import type { HostedCardProps } from "./HostedCard"
 import { LazyMemberInviteDialog } from "@/components/invite/LazyMemberInviteDialog"
 import { lazyPart } from "@/lib/lazy/lazyPart"
+import store from "@/store/store"
+import { dismissCard, upsertCard } from "@/store/slice/commandSlice"
 
 // The host's rare pieces come when they are wanted: the invite dialog when it
 // is asked for (LazyMemberInviteDialog), a late answer's card or text when one
@@ -34,7 +38,8 @@ const CardUnavailable = ({ retry }: { retry: () => void }) => (
         </Button>
     </div>
 )
-const answerCard = lazyPart<{ blocks: Block[] }>(() => import("./BlockKitCard").then((m) => m.default), {
+// The card and its press (HostedCard: POST /cards/act with the card's token) come together, with the first card.
+const answerCard = lazyPart<HostedCardProps>(() => import("./HostedCard").then((m) => m.default), {
     placeholder: NoCardYet,
     failed: CardUnavailable,
 })
@@ -45,7 +50,7 @@ interface HostedCard {
 }
 
 /**
- * A late answer's toast title, from what the server says it is. Every one was
+ * A late answer's title, from what the server says it is. Every one was
  * titled "Reminder", an app's answer too (MC-BUG-8); one that doesn't say has
  * no title.
  */
@@ -55,8 +60,13 @@ function lateAnswerTitle(kind: CommandResponse["kind"]): string | undefined {
     return undefined
 }
 
+/** A late answer's words under its title: a reminder's "⏰ Reminder: " is the title already. */
+function answerWords(resp: CommandResponse): string {
+    const text = (resp.text ?? "").replace(/^⏰\s*/, "")
+    return resp.kind === "reminder" ? text.replace(/^Reminder:\s*/, "") : text
+}
+
 const GlobalCommandHost: React.FC = () => {
-    const { toast } = useToast()
     const [cards, setCards] = useState<HostedCard[]>([])
     const [inviteOpen, setInviteOpen] = useState(false)
 
@@ -76,18 +86,41 @@ const GlobalCommandHost: React.FC = () => {
             const resp = (e as CustomEvent).detail as CommandResponse
             if (!resp) return
 
-            // Toast for immediate awareness (especially reminders).
-            if (resp.text) {
-                toast({ title: lateAnswerTitle(resp.kind), description: resp.text.replace(/^⏰\s*/, "") })
-            }
+            // Said once, as it lands: the card is the answer, there is no toast beside it.
+            const title = lateAnswerTitle(resp.kind)
+            const words = answerWords(resp)
+            if (title || words) announce([title, words].filter(Boolean).join(": "))
 
-            // Also keep a dismissible card so the user can act on blocks.
-            const id = resp.trigger_id || `ev_${Date.now()}_${Math.random().toString(36).slice(2)}`
-            setCards((prev) => [...prev.slice(-4), { id, response: resp }])
+            // An app's later answer carries the trigger of the card it answers
+            // (a press's, over MQTT), and takes that card's place only when it
+            // says so (replace_original); anything else joins the card. An app
+            // may answer five times at one response URL: "Deploy started", then
+            // "Deploy finished". A card in a conversation is answered there, so
+            // the card pressed doesn't stay live beside its answer (CR 4929);
+            // replaced by an action alone, it goes, as useCommandRunner has it.
+            const stamp = `${Date.now()}_${Math.random().toString(36).slice(2)}`
+            const held = resp.trigger_id && Object.values(store.getState().command.cards).flat().find((c) => c.trigger_id === resp.trigger_id)
+            if (held) {
+                const shows = !!resp.blocks?.length || !!resp.text
+                const card = { ...held, response: resp, created_at: Date.now() }
+                if (resp.replace_original) store.dispatch(shows ? upsertCard(card) : dismissCard(held))
+                else if (shows) store.dispatch(upsertCard({ ...card, trigger_id: `${held.trigger_id}~${stamp}` }))
+                return
+            }
+            const id = resp.trigger_id || `ev_${stamp}`
+            setCards((prev) =>
+                resp.replace_original && prev.some((c) => c.id === id)
+                    ? prev.map((c) => (c.id === id ? { id, response: resp } : c))
+                    : [...prev.slice(-4), { id: prev.some((c) => c.id === id) ? `${id}~${stamp}` : id, response: resp }],
+            )
         }
         window.addEventListener("command-ephemeral", handler)
         return () => window.removeEventListener("command-ephemeral", handler)
-    }, [toast])
+    }, [])
+
+    const replace = useCallback((id: string, next: CommandResponse) => {
+        setCards((prev) => prev.map((c) => (c.id === id ? { id, response: next } : c)))
+    }, [])
 
     return (
         <>
@@ -107,11 +140,16 @@ const GlobalCommandHost: React.FC = () => {
                                     {card.response.kind === "reminder" ? <Bell className="h-3 w-3" /> : <Zap className="h-3 w-3" />}
                                 </span>
                                 <div className="min-w-0 flex-1">
+                                    {lateAnswerTitle(card.response.kind) ? (
+                                        <p data-late-answer-title="" className="text-meta font-medium text-ink-2">
+                                            {lateAnswerTitle(card.response.kind)}
+                                        </p>
+                                    ) : null}
                                     {card.response.blocks && card.response.blocks.length > 0 ? (
-                                        <answerCard.Part blocks={card.response.blocks} />
-                                    ) : card.response.text ? (
+                                        <answerCard.Part response={card.response} onReplace={(next) => replace(card.id, next)} />
+                                    ) : answerWords(card.response) ? (
                                         <div className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-                                            {card.response.text}
+                                            {answerWords(card.response)}
                                         </div>
                                     ) : null}
                                 </div>

@@ -8,7 +8,8 @@
  * sends it.
  */
 
-import type { CalendarEventInterface } from '@/types/calendar'
+import type { KeyedMutator } from 'swr'
+import type { CalendarEventInterface, GetEventsResponse } from '@/types/calendar'
 
 /** One event on the calendar: today's, as the API sends it. */
 export type CalendarEvent = CalendarEventInterface
@@ -21,12 +22,20 @@ export interface CalendarRange {
 
 /** What useCalendarRange answers for a range. */
 export interface CalendarRangeState {
+  /** The range's months' events, each once, in time order; the last answer while the next loads. */
   events: CalendarEvent[]
   /**
-   * 'loading' before the first answer and 'error' when it failed: the
+   * 'loading' while a month of the range has no answer of its own yet (the
+   * last answer may still be on screen) and 'error' when one failed: the
    * calendar says so over its grid, and never shows a failed range as free.
    */
   status: 'loading' | 'ready' | 'error'
-  /** Asks again. */
+  /** Some answer is on screen: this range's, or the last one while it loads. */
+  answered: boolean
+  /** What failed, for the words over the grid. */
+  error?: unknown
+  /** Asks again: the view's one read over its months, as mutate() with no change does (the calendar's Try again). */
   retry(): void
+  /** Changes every month of the range the way SWR's mutate changes one answer. */
+  mutate: KeyedMutator<GetEventsResponse>
 }

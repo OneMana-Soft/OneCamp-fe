@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils/helpers/cn"
 import { ix } from "@/lib/ui/interactive"
 import { useSheetMode } from "@/components/ui/overlayMode"
 import { sheetEdge, useSheetMark } from "@/components/ui/sheetMark"
-import { openFocus, useReturnFocus } from "@/components/ui/returnFocus"
+import { openFocus, useOpenFocusRef, useReturnFocus } from "@/components/ui/returnFocus"
 
 const Dialog = DialogPrimitive.Root
 
@@ -44,7 +44,8 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
  * the filled primary button, which reads as "about to submit" (and Enter
  * would). Without a field, Radix's default stands. On a touch screen it is the
  * dialog itself, and a caller's onOpenAutoFocus runs first and wins with
- * preventDefault (openFocus). React's autoFocus would take it before either.
+ * preventDefault (openFocus). React's autoFocus takes it before either, but
+ * on a touch screen the dialog's ref takes it back (useOpenFocusRef).
  * A select (a Select hides one), file, range or colour input is picked, not
  * typed in.
  */
@@ -105,7 +106,7 @@ const DialogContent = React.forwardRef<
   const sheet = useSheetMode() ? "" : undefined
   const back = useReturnFocus({ onFocusCapture, onCloseAutoFocus })
   // Drawn as a sheet, it marks the page as every sheet does (components/ui/sheetMark).
-  const marks = useSheetMark(ref)
+  const marks = useSheetMark(useOpenFocusRef(ref))
   return (
     <DialogPortal>
       <DialogOverlay data-v3-scrim={sheet} onClick={sheetEdge()} />
@@ -126,6 +127,14 @@ const DialogContent = React.forwardRef<
         onOpenAutoFocus={openFocus(onOpenAutoFocus, focusFirstField)}
         {...back}
         {...props}
+        // A submit stops at the dialog's edge. React carries it on up its tree,
+        // through the portal, to a form the dialog is drawn in, which a form in
+        // the dialog is no part of: Custom repeat's Done made New event's event,
+        // Add widget applied the filter sheet's picks (app/buttonTypeInFormGuard).
+        onSubmit={(e) => {
+          e.stopPropagation()
+          props.onSubmit?.(e)
+        }}
       >
         {children}
         {!hideClose && <CornerClose />}

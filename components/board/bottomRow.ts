@@ -1,6 +1,6 @@
 import * as React from "react"
 import { PHONE_FOOTER, TOOL_ROW, TOOL_SECTION, ZOOM_CLUSTER, useExcalidrawParts } from "@/components/board/excalidrawPart"
-import { placeBottomRow } from "@/lib/board/bottomRow"
+import { CLUSTER_ROOM, placeBottomRow } from "@/lib/board/bottomRow"
 
 // The board's bottom row on a computer, one measured layout at every width:
 // the rules are lib/board/bottomRow's; this finds the islands, measures them
@@ -65,7 +65,8 @@ export function useBottomRow(page: HTMLElement | null, on: boolean): void {
         width: p.width,
         height: p.height,
         tools: { left: t.left - p.left, width: t.width, top: t.top - p.top, height: t.height },
-        cluster: c ? { left: c.left - p.left, top: c.top - p.top + lift, width: c.width, height: c.height } : null,
+        // Read at each pass: Back's stand-in comes and goes with Back, and the cluster's size changes with it.
+        cluster: c ? { left: c.left - p.left, top: c.top - p.top + lift, width: c.width, height: c.height, room: cluster?.querySelector(`[${CLUSTER_ROOM}]`)?.getBoundingClientRect().width ?? 0 } : null,
         map: m ? { left: m.left - p.left, top: m.top - p.top + lift, width: m.width, height: m.height } : null,
         // Layout boxes, not drawn ones: the pill and the bar rise in at 98% (content-float).
         pill: pill ? { width: pill.offsetWidth, height: pill.offsetHeight } : null,

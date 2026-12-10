@@ -20,3 +20,11 @@ export const isFirebaseConfigured = !!(
   firebaseConfig.messagingSenderId &&
   firebaseConfig.appId
 )
+
+/**
+ * Said on window when a press has just granted push (lib/push/askPush): the
+ * shell's components/fcm/FCMHandler registers the device at once. It lives here,
+ * in the light module both already read, so lib/push/askPush stays out of the
+ * shell (lib/lazy/lazyStaticGuard, V-1571).
+ */
+export const PUSH_GRANTED_EVENT = "onecamp:push-granted"

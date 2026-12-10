@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { SAM } from "../stubbedApp"
 import { TableServer } from "./tableServer"
+import { toast } from "../toasts"
 
 // Print or save as PDF (scorecard gsheets-import-02, item 2): the table's More
 // menu prints the view as the page shows it, through the browser's print
@@ -125,7 +126,7 @@ for (const device of devices) {
     await print(page)
     await expect.poll(async () => (await printed(page)).length, { timeout: 30_000 }).toBe(1)
     // The rows the page lacked were read first: the toast that counts them says so (4 s).
-    await expect(page.getByText("Printing 600 rows")).toBeVisible()
+    await expect(toast(page, "Printing 600 rows")).toBeVisible()
     const [p] = await printed(page)
     expect(p.title).toBe("Deals — Won by spend")
     expect(p.heading).toBe("Deals — Won by spend")
@@ -185,8 +186,8 @@ for (const device of devices) {
     await page.route((url) => url.pathname.endsWith(`/tables/${server.id}/rows`), (route) => (route.request().method() === "GET" ? route.fulfill({ status: 500, json: { msg: "down" } }) : route.fallback()))
     await standIn(page)
     await print(page)
-    // Exact: the toast's own words, not the screen reader's announcement of them.
-    const said = [page.getByText("Couldn't print the table", { exact: true }), page.getByText("Not every row could be read. Try again.", { exact: true })]
+    // Read in the toast list: the screen reader's announcement says the same words outside it.
+    const said = [toast(page, "Couldn't print the table"), toast(page, "Not every row could be read. Try again.")]
     await expect(said[0]).toBeVisible({ timeout: 30_000 })
     await inBothThemes(page, `print-failed-${device.short}`, said)
     // The print dialog never opened, and no print was ever drawn.
@@ -213,13 +214,13 @@ for (const device of devices) {
     )
     await standIn(page)
     await print(page)
-    const reading = [page.getByText("Getting the print ready", { exact: true }), page.getByText("Reading rows: 2,000 of 2,400", { exact: true })]
+    const reading = [toast(page, "Getting the print ready"), toast(page, "Reading rows: 2,000 of 2,400")]
     await expect(reading[1]).toBeVisible({ timeout: 30_000 })
     await inBothThemes(page, `print-reading-${device.short}`, reading)
     expect(await printed(page)).toEqual([])
     release()
     await expect.poll(async () => (await printed(page)).length, { timeout: 30_000 }).toBe(1)
-    await expect(page.getByText("Printing 1,200 rows")).toBeVisible()
+    await expect(toast(page, "Printing 1,200 rows")).toBeVisible()
     await close()
   })
 
@@ -231,7 +232,7 @@ for (const device of devices) {
     await expect(page.locator("[data-table-frame]").getByText("Deal 0000", { exact: true }).first()).toBeVisible({ timeout: 60_000 })
     await standIn(page)
     await print(page)
-    const said = [page.getByText("Too many rows to print", { exact: true }), page.getByText("This view shows 5,001 rows, and a print takes up to 5,000. Filter the view, or export CSV.", { exact: true })]
+    const said = [toast(page, "Too many rows to print"), toast(page, "This view shows 5,001 rows, and a print takes up to 5,000. Filter the view, or export CSV.")]
     await expect(said[0]).toBeVisible({ timeout: 60_000 })
     // One toast: the one that counted the rows became the refusal.
     await expect(page.getByText("Getting the print ready", { exact: true })).toHaveCount(0)
@@ -253,8 +254,8 @@ for (const device of devices) {
     // The print's chunk is read on use: from here on no chunk comes.
     await page.route(/\/_next\/static\/chunks\//, (route) => route.abort("internetdisconnected"))
     await press(item)
-    await expect(page.getByText("Couldn't print the table", { exact: true })).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText("Check your connection and try again.", { exact: true })).toBeVisible()
+    await expect(toast(page, "Couldn't print the table")).toBeVisible({ timeout: 30_000 })
+    await expect(toast(page, "Check your connection and try again.")).toBeVisible()
     expect(await printed(page)).toEqual([])
     expect(await hosted(page)).toBe(0)
     await close()

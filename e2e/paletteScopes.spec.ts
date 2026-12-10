@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test"
 
 import { SHOT_THEMES, expectHomeSettled, reviewShot, stubBackend, type Answers } from "./stubbedApp"
 
@@ -18,8 +18,9 @@ const NO_PROJECTS: Answers = { "/project/overview": { msg: "ok", data: { project
 /** The workspace's search, as the server reads its text: a type: lists only that kind (business/SearchQuery). */
 function searchAnswers(asked: string[]): Answers {
   return {
-    "/search/unifiedSearch": (url: URL) => {
-      const text = decodeURIComponent(url.pathname.split("/search/unifiedSearch/")[1] ?? "")
+    // The palette sends its text in a POST's body to the search's one address (fluid-13).
+    "/search/unifiedSearch": (_url: URL, request: Request) => {
+      const text = (request.postDataJSON() as { global_search_text?: string } | null)?.global_search_text ?? ""
       asked.push(text)
       return { msg: "ok", data: { page: text.includes("type:task") ? [TASK_HIT] : [TASK_HIT, DOC_HIT] } }
     },

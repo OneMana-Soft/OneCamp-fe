@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import useSWR, { SWRConfig } from "swr"
 import { SWRMutateBridge } from "@/components/providers/SWRMutateBridge"
-import { useWorkChanges } from "@/hooks/useWorkChanges"
+import { PROJECT_TASKS_EVENT, useWorkChanges } from "@/hooks/useWorkChanges"
 import { projectFieldsKey } from "@/hooks/useProjectFields"
 import { pinTestClock } from "@/lib/testing/testClock"
 import { workloadKey } from "@/lib/workloadKey"
@@ -308,5 +308,65 @@ describe("a catch-up's lot of built-in changes in a project with a formula field
   it("with no formula field, the lot is patched in place, with no read", async () => {
     const server = await lotOfThree(NUMBER, { task_due_date: LATER })
     expect(reads(server)).toEqual([1, 1, 1])
+  })
+})
+
+// V-1242 C: each change the feed applies, heard live or caught up, anyone's
+// or the reader's own, is told for its project (tellProjectTasks), so the
+// project's glance line reads its counts again on whichever view shows it; a
+// catch-up that reads every list again tells every project.
+describe("each change applied is told for its project (V-1242 C)", () => {
+  afterEach(() => vi.restoreAllMocks())
+  /** The projects told, in order (null: every project, a CustomEvent's detail when none is given). */
+  function told() {
+    const got: (string | null)[] = []
+    const hear = (e: Event) => void got.push((e as CustomEvent<string | null>).detail)
+    window.addEventListener(PROJECT_TASKS_EVENT, hear)
+    onTestFinished(() => window.removeEventListener(PROJECT_TASKS_EVENT, hear))
+    return got
+  }
+
+  it("a teammate's new task and the reader's own change, heard live", async () => {
+    const got = told()
+    const server = teammateServer()
+    const views = openViews(server)
+    await settled(server, views, "Draft launch email")
+    act(() => views.current.live.onTaskChanged(heard(2, "task.created", "x")))
+    await waitFor(() => expect(got).toEqual([P]))
+    act(() => views.current.live.onTaskChanged({ ...heard(3, "task.updated", "a", { task_priority: "high" }), by: "me" }))
+    await waitFor(() => expect(got).toEqual([P, P]))
+  })
+
+  it("a teammate's task moved to done, heard live", async () => {
+    const got = told()
+    const server = teammateServer()
+    const views = openViews(server)
+    await settled(server, views, "Draft launch email")
+    act(() => views.current.live.onTaskChanged(heard(2, "task.updated", "a", { task_status: "done" })))
+    await waitFor(() => expect(got).toEqual([P]))
+  })
+
+  it("a task deleted while the connection was away, caught up", async () => {
+    const page = [{ sequence: 2, kind: "task.deleted", resource_kind: "task", resource_uuid: "a", project_uuid: P }]
+    vi.spyOn(axiosInstance, "get").mockImplementation((async () => ({ data: { data: { entries: page, cursor: "c2" } } })) as never)
+    const got = told()
+    const server = teammateServer()
+    const views = openViews(server)
+    await settled(server, views, "Draft launch email")
+    act(() => views.current.live.catchUp())
+    await waitFor(() => expect(got).toEqual([P]))
+  })
+
+  it("a catch-up from a place the log no longer has reads every list again, and tells every project", async () => {
+    vi.spyOn(axiosInstance, "get").mockImplementation((async (_url: string, config: { params: { cursor: string } }) => {
+      if (config.params.cursor === "c1") throw { response: { status: 410 } }
+      return { data: { data: { entries: [], cursor: "c9" } } }
+    }) as never)
+    const got = told()
+    const server = teammateServer()
+    const views = openViews(server)
+    await settled(server, views, "Draft launch email")
+    act(() => views.current.live.catchUp())
+    await waitFor(() => expect(got).toEqual([null]))
   })
 })

@@ -34,6 +34,7 @@ import { app_channel_path, app_chat_path, app_grp_chat_path } from "@/types/path
 import { EyeOff, Lock, Pencil, Users, X } from "@/lib/icons"
 import { focusDialogItself } from "@/components/ui/overlayFocus"
 import type { ReturnFocus } from "@/components/ui/returnFocus"
+import { ErrorState } from "@/components/ui/error-state"
 import type { RootState } from "@/store/store"
 import type { RawUserDMInterface, UserProfileDataInterface, UserProfileInterface } from "@/types/user"
 
@@ -216,6 +217,9 @@ export default function ConversationDetailsSheet({ place, adding = false, open, 
                             <div className="space-y-1 p-2">
                                 {info.isLoading && !people.length ? (
                                     <ListSkeleton className="px-0 py-2" />
+                                ) : info.isError && !info.data ? (
+                                    // Its people couldn't be read: said, with Try again, not an empty list under "People".
+                                    <ErrorState compact subject="its people" onRetry={() => void info.mutate()} />
                                 ) : (
                                     people.map((p) => <PersonRow key={p.user_uuid} user={p} isSelf={p.user_uuid === self} />)
                                 )}

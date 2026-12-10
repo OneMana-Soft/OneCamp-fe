@@ -102,6 +102,23 @@ describe("C2. the large title", () => {
     expect(CSS).toMatch(/\[data-phone-topbar\]\[data-large="true"\]:not\(\[data-large-passed="true"\]\) \[data-phone-bar\] > :nth-child\(2\) \{\s*opacity: 0;\s*translate: 0 4px;/)
     expect(CSS).toMatch(/transition: opacity 180ms var\(--ease-out\), translate 180ms var\(--ease-out\)/)
   })
+
+  // PHONE-HEADER-1 (7 Dec): on [data-large] alone the fade also ran as a page ARRIVED on a large title, so its
+  // bar title faded out from the page left's opacity. The fade is the scroll's: it waits for the page's observer.
+  it("fades the bar's title only once the page's observer has said, so a page arrives with it held", () => {
+    expect(CSS).toMatch(/\[data-phone-topbar\]\[data-large="true"\]\[data-large-passed\] \[data-phone-bar\] > :nth-child\(2\) \{\s*transition: opacity 180ms/)
+    expect(CSS).not.toMatch(/\[data-phone-topbar\]\[data-large="true"\] \[data-phone-bar\] > :nth-child\(2\) \{\s*transition/)
+  })
+
+  // PHONE-HEADER-3 (7 Dec): under reduced motion the global backstop's 0.01ms transition-duration, with
+  // transition-property at its initial "all", made every change of the bar's title a transition, so from Home the
+  // Inbox's title was drawn at the page left's opacity 1 for 1-3 frames before its hold.
+  it("never transitions the bar's title under reduced motion, so a page draws it held or shown from its first frame", () => {
+    const reduced = CSS.split("@media (prefers-reduced-motion: reduce)").slice(1)
+    expect(reduced.some((b) => /^\s*\{\s*\[data-phone-bar\] > :nth-child\(2\) \{\s*transition-property: none !important;/.test(b))).toBe(true)
+    // The backstop sets only the duration, so the property is ours to clear.
+    expect(read("app/globals.css")).not.toMatch(/\*, \*::before, \*::after \{[^}]*transition-property/)
+  })
 })
 
 describe("L4. a pull is not a press", () => {
@@ -113,8 +130,9 @@ describe("L4. a pull is not a press", () => {
 
 describe("§7. the phone's motion rules", () => {
   it("moves only transform, opacity, scale, translate, rotate, a filter and small colours", () => {
-    // --ix-a is the interaction layer's tint alpha (app/interaction.css): a colour.
-    const allowed = new Set(["transform", "opacity", "scale", "translate", "rotate", "background-color", "color", "box-shadow", "filter", "stroke-dashoffset", "border-radius", "--ix-a"])
+    // --ix-a is the interaction layer's tint alpha (app/interaction.css): a colour. none moves nothing (C2's
+    // reduced-motion title).
+    const allowed = new Set(["transform", "opacity", "scale", "translate", "rotate", "background-color", "color", "box-shadow", "filter", "stroke-dashoffset", "border-radius", "--ix-a", "none"])
     for (const m of CSS.matchAll(/transition(?:-property)?:\s*([^;]+);/g)) {
       for (const part of m[1].split(",")) {
         const prop = part.trim().split(/\s+/)[0].replace("!important", "")

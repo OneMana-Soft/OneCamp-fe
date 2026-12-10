@@ -15,16 +15,16 @@ import { PanelErrorBoundary } from "@/components/error/PanelErrorBoundary"
 import { FocusPill } from "@/components/split/FocusPill"
 import { TuckedViews } from "@/components/split/TuckedViews"
 import { KIND, useViewLook } from "@/components/split/paneLook"
+import { DocView, ProjectView } from "@/components/split/lazy"
 import { ConversationView, useDmConversation } from "@/components/conversation/ConversationView"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 // Each view loads only when it is first split, so the split costs nothing until used.
 const Loading = () => <div className="h-full w-full animate-pulse bg-press" />
 const ChannelConversation = dynamic(() => import("@/components/conversation/ChannelConversation").then((m) => m.ChannelConversation), { loading: Loading })
-const ChatView = dynamic(() => import("@/components/views/ChatView").then((m) => m.ChatView), { loading: Loading })
-const GroupChatView = dynamic(() => import("@/components/views/GroupChatView").then((m) => m.GroupChatView), { loading: Loading })
-const DocView = dynamic(() => import("@/components/views/DocView").then((m) => m.DocView), { loading: Loading })
-const ProjectView = dynamic(() => import("@/components/views/ProjectView").then((m) => m.ProjectView), { loading: Loading })
+const DmConversation = dynamic(() => import("@/components/conversation/DmConversation").then((m) => m.DmConversation), { loading: Loading })
+const GroupConversation = dynamic(() => import("@/components/conversation/GroupConversation").then((m) => m.GroupConversation), { loading: Loading })
+// A doc and a project: their one lazy entry each, in the layout's module (components/split/lazy), which a conversation's tab draws too.
 // A task beside the page loads the right panel's task chunks (rightPanel's panelLoaders.task, which PreloadPanels
 // fetches ahead): the import is named outside dynamic(), so it is that same lazy group. Written inside dynamic(), it
 // is a next/dynamic entry, a group of its own whose ~300 small parts Turbopack re-pairs when the task panel changes
@@ -52,7 +52,7 @@ const PaneBody = memo(function PaneBody({ pane, onClose }: { pane: Pane; onClose
     case "chat":
       return <DmPane other={pane.id} />
     case "group":
-      return <ConversationView conversation={{ kind: "group", id: pane.id }}><GroupChatView grpId={pane.id} /></ConversationView>
+      return <ConversationView conversation={{ kind: "group", id: pane.id }}><GroupConversation grpId={pane.id} /></ConversationView>
     case "doc":
       return <DocView docId={pane.id} />
     case "project":
@@ -64,7 +64,7 @@ const PaneBody = memo(function PaneBody({ pane, onClose }: { pane: Pane; onClose
 
 /** A DM beside the page, in its host once who reads it is known. */
 function DmPane({ other }: { other: string }) {
-  return <ConversationView conversation={useDmConversation(other)}><ChatView chatId={other} /></ConversationView>
+  return <ConversationView conversation={useDmConversation(other)}><DmConversation chatId={other} /></ConversationView>
 }
 
 const barButton =
@@ -123,6 +123,8 @@ export const SplitPane = memo(function SplitPane({ pane, index, at, count, activ
     <section
       aria-label={`${title}, view ${at + 1} of ${count}`}
       data-split-view={index}
+      // The active view, for keys that answer only there (lib/work/listCommands pageOf); none marked: the main page.
+      data-split-active={active || undefined}
       data-split-sheet={key}
       tabIndex={-1}
       className={cn("app-sheet shell-panel-sheet relative flex h-full min-w-0 flex-col overflow-hidden outline-none", active && "shell-sheet-focused")}

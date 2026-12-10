@@ -29,8 +29,12 @@ import { createSelectionStore } from "@/lib/listSelection"
 import { shortAgo } from "@/lib/tasks/activityStream"
 import { apiErrorMessage } from "@/lib/utils/apiError"
 import { cn } from "@/lib/utils/helpers/cn"
-import { reminderChoices, reminderPill } from "@/lib/utils/later"
-import { decidePath, nextAfter, requesterOf, sourceWord, triageKey, triageKeyOf, type TriageChoice, type TriageQueueRead, type TriageRequest } from "@/lib/work/triage"
+import { lazyPiece } from "@/lib/lazy/lazyPiece"
+import { messageLink, reminderChoices, reminderPill } from "@/lib/utils/later"
+import type { TaskSla } from "@/lib/work/sla"
+import { decidePath, nextAfter, requesterOf, triageKey, triageKeyOf, type TriageChoice, type TriageQueueRead, type TriageRequest } from "@/lib/work/triage"
+import { sourceWord } from "@/lib/work/triageSources"
+import { isSnoozed, queueLine } from "@/lib/work/triageSnooze"
 import { changeWords, memberNames, nameOf, rotaPath, type RotaMember, type RotaRead } from "@/lib/work/triageRota"
 import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints"
 
@@ -243,7 +247,7 @@ export default function TriageQueue({ projectId, calls, canManage, onSettings, s
     <div className="flex min-h-0 flex-col">
       <div className="flex items-center gap-2 px-4 py-2 md:px-6">
         <p className="min-w-0 flex-1 text-meta text-ink-2">
-          {read.data && requests.length > 0 && (canDecide ? `${requests.length} waiting, oldest first` : "You can read what waits here; deciding needs someone who can change its tasks.")}
+          {read.data && requests.length > 0 && (canDecide ? queueLine(requests, new Date()) : "You can read what waits here; deciding needs someone who can change its tasks.")}
         </p>
         {canManage && (
           <Button type="button" size="sm" variant="ghost" onClick={onSettings}>
@@ -257,8 +261,10 @@ export default function TriageQueue({ projectId, calls, canManage, onSettings, s
         {body}
       </div>
       {read.data && requests.length > 0 && canDecide && current && (
-        // The lit row's decisions, pinned at the foot: on a phone the row is tapped, then one of these.
-        <div data-triage-actions="" className="sticky bottom-0 flex flex-wrap items-center gap-1.5 border-t border-line bg-surface px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:px-6">
+        // The lit row's decisions, pinned at the foot: on a phone the row is tapped, then one of these. On a
+        // phone they sit closer, each as tall and no narrower than its word, so all five keep one row at 360,
+        // each a 44 px tap up and down through the bar's padding (never sideways); a narrower screen wraps.
+        <div data-triage-actions="" className="sticky bottom-0 flex flex-wrap items-center gap-1.5 border-t max-md:gap-1 max-md:[&_button]:relative max-md:[&_button]:px-1 max-md:[&_button]:after:absolute max-md:[&_button]:after:[inset:-8px_0] border-line bg-surface px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:px-6">
           <div className="flex items-center">
             <Button type="button" size="sm" busy={busy} onClick={() => void decide({ decision: "accept" })} className="rounded-r-none">
               Accept <kbd aria-hidden className="kbd max-md:hidden">1</kbd>
@@ -318,11 +324,33 @@ export default function TriageQueue({ projectId, calls, canManage, onSettings, s
   )
 }
 
-/** A request's row: its name with the Triage mark beside its status (DECISION-L21 1), where it came from, who asked, how long ago. */
-function TriageRow({ r, status, refused }: { r: TriageRequest; status: string; refused?: string }) {
+// The SLA chip as the lists load it: a chunk of its own, fetched only where a request carries a timer.
+const SlaChip = lazyPiece(() => import("@/components/task/SlaChip"))
+
+/** The message a request was sent from: a channel post (with its channel) or a direct or group message (with its path). */
+interface TriageMessage {
+  kind: "post" | "chat"
+  id: string
+  channel_id?: string
+  path?: string
+}
+
+/** A request as the queue shows it: its SLA timer, for the project's members while its SLAs are on (business/SLA StatesOf), and the
+ *  message it was sent from (the chat door), only for a reader who may read that message. Laid on here, not on lib/work/triage's
+ *  TriageRequest: only this chunk reads them, and that file is in the project and task pages' first loads (app/firstLoad.test). */
+type QueueRequest = TriageRequest & { sla?: TaskSla; message?: TriageMessage }
+
+/** Where the message a request was sent from opens: a post in its channel, a direct or group message by its path. */
+const messageHref = (m: TriageMessage) => (m.kind === "post" ? messageLink({ channelUUID: m.channel_id, postUUID: m.id }) : m.path || null)
+
+/** A request's row: its name with the Triage mark and its SLA timer beside its status (DECISION-L21 1), where it came from (the message, for
+ *  one who may read it), who asked, how long ago. */
+function TriageRow({ r, status, refused }: { r: QueueRequest; status: string; refused?: string }) {
   const selected = useRowSelected(r.task_uuid)
   const who = requesterOf(r)
-  const snoozed = r.snoozed_until ? reminderPill(new Date(r.snoozed_until), new Date()) : null
+  const now = new Date()
+  const snoozed = isSnoozed(r, now) ? reminderPill(new Date(r.snoozed_until!), now) : null
+  const sentFrom = r.message ? messageHref(r.message) : null
   return (
     <div
       role="option"
@@ -331,17 +359,24 @@ function TriageRow({ r, status, refused }: { r: TriageRequest; status: string; r
       aria-selected={selected}
       className={cn(
         "group/row flex min-h-12 cursor-default flex-col gap-1 border-b border-line px-4 py-2.5 outline-none md:px-6",
-        "data-[highlighted]:bg-hover focus-visible:bg-hover aria-selected:bg-accent-soft",
+        "data-[highlighted]:bg-hover focus-visible:bg-hover aria-selected:bg-sel",
         snoozed && "opacity-70",
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{r.name}</span>
-        <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-ink">Triage</span>
+        <span className="shrink-0 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">Triage</span>
+        {r.sla && <SlaChip sla={r.sla} />}
         {status && <span className="shrink-0 text-xs text-ink-2 max-md:hidden">{status}</span>}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-2">
         <span>{sourceWord(r.source)}</span>
+        {sentFrom && (
+          // The task's own description links there too, for keyboards (the row is an option, its link a pointer's).
+          <a href={sentFrom} tabIndex={-1} onClick={(e) => e.stopPropagation()} className="text-ink underline-offset-2 hover:underline">
+            · the message
+          </a>
+        )}
         {who && <span className="min-w-0 truncate">· {who}</span>}
         <span className="tabular-nums">· {shortAgo(r.arrived_at)}</span>
         {snoozed && <span className="text-ink-3">· Snoozed until {snoozed.text}</span>}

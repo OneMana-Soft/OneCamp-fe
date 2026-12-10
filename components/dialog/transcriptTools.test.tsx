@@ -6,9 +6,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 
 const patch = vi.fn()
 vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { patch: (...a: unknown[]) => patch(...a) } }))
+const download = vi.fn(async () => undefined)
+vi.mock("@/lib/utils/download", () => ({ downloadFrom: (...a: unknown[]) => download(...(a as [])) }))
 
 import type { TranscriptLine } from "@/types/transcriptLine"
-import { CorrectedMark, LineCorrection } from "./transcriptTools"
+import { CorrectedMark, LineCorrection, LineWords, TranscriptExport } from "./transcriptTools"
 import { pinTestClock } from "@/lib/testing/testClock"
 
 // Its lines carry dates (a correction's time): the clock is pinned, as every such test's is.
@@ -101,5 +103,37 @@ describe("the corrected mark (B5)", () => {
         fireEvent.click(mark)
         expect(screen.getByText("Said: ship it fried eh")).toBeInTheDocument()
         expect(screen.getByText(/^Corrected by Asha Rao, /)).toBeInTheDocument()
+    })
+})
+
+// zoom-05 C2b: the transcript in a language picked (?lang=, C1).
+describe("a line in the language picked", () => {
+    it("shows its translation; Show original shows what was said, and Show translation goes back", () => {
+        render(<LineWords line={{ ...line, translation: "envíalo el viernes" }} />)
+        expect(screen.getByText("envíalo el viernes")).toBeInTheDocument()
+        expect(screen.queryByText("ship it fried eh")).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "Show original" }))
+        expect(screen.getByText("ship it fried eh")).toBeInTheDocument()
+        fireEvent.click(screen.getByRole("button", { name: "Show translation" }))
+        expect(screen.getByText("envíalo el viernes")).toBeInTheDocument()
+    })
+
+    it("a line not translated yet (or no language picked) is its words, with nothing to tap", () => {
+        render(<LineWords line={line} />)
+        expect(screen.getByText("ship it fried eh")).toBeInTheDocument()
+        expect(screen.queryByRole("button")).toBeNull()
+    })
+})
+
+describe("Export in the language picked", () => {
+    afterEach(() => download.mockReset())
+    const open = () => fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" })
+
+    // Its asks again while lines wait are the AI edition's poller's (components/ai/transcriptExportIn.test.tsx).
+    it("the file is asked in that language (lang=)", async () => {
+        render(<TranscriptExport source="/channel/getRecordingTranscript/ch1/eg1" fileName="call.mp4" lang="Spanish" />)
+        open()
+        fireEvent.click(await screen.findByRole("menuitem", { name: "SubRip (.srt)" }))
+        await waitFor(() => expect(download).toHaveBeenCalledWith("/channel/getRecordingTranscript/ch1/eg1?format=srt&lang=Spanish", "call.srt"))
     })
 })

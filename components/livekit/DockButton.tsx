@@ -49,6 +49,11 @@ interface DockButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElem
   icon: React.ReactNode
   /** A device menu, as the attached chevron segment. */
   menu?: React.ReactNode
+  /**
+   * Open or shut, for a control whose name stays the same (Chat, People). A
+   * control whose name says what a press does (Mute, Unmute) passes none:
+   * "Mute, pressed" read as the opposite of the truth (livekitPressedGuard).
+   */
   pressed?: boolean
   badge?: React.ReactNode
   /** The tooltip's words in place of the name and key: why the control can't work here. */

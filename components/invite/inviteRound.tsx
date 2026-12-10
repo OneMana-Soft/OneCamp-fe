@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { AlertCircle, Check, Copy, Link2, Loader2 } from "@/lib/icons"
 import { invite, type InvitationAnswer } from "@/services/invitationService"
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard"
-import { couldntEmail } from "@/components/invite/InvitationOutcome"
+import { couldntEmail } from "@/components/invite/invitationWords"
 import { COPY_LINKS, linksCopied, linksText } from "@/lib/invite/inviteCopy"
 
 export type InviteResult =

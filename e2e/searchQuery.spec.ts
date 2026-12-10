@@ -87,7 +87,8 @@ for (const theme of SHOT_THEMES) {
         await expect(chips.getByRole("tab", { name: /Tasks\s*1/ })).toBeVisible()
         await expect(page.locator("[data-search-notes]")).toContainText("Files can't be filtered by date yet")
         await expect(page.locator("[data-query-filters]").getByRole("button", { name: /^Remove / })).toHaveCount(1)
-        await expect(page.locator("[data-query-filters]").locator("[data-query-filter]")).toHaveCount(2)
+        // From, In and Task (asana-13): the date is in the text already.
+        await expect(page.locator("[data-query-filters]").locator("[data-query-filter]")).toHaveCount(3)
         await reviewShot(page, "search-query", theme)
 
         await press(page, page.getByRole("button", { name: "Show more" }))

@@ -1,16 +1,22 @@
 import { Extension } from "@tiptap/core"
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from "@tiptap/suggestion"
 import { PluginKey } from "@tiptap/pm/state"
-import { forwardRef, useEffect, useId, useImperativeHandle, useState } from "react"
+import { forwardRef, useEffect, useId, useImperativeHandle, useState, type ReactNode } from "react"
 import type { EmojiMartData } from "@emoji-mart/data"
 import { cn } from "@/lib/utils/helpers/cn"
 import { useAnnounceList } from "@/components/ui/CommandList"
 import { inCode, suggestionPopup, type SuggestionListExtras } from "../suggestion-popup"
+import type { Get } from "@/lib/emoji/customEmoji"
 
 export interface EmojiHit {
     id: string
     native: string
+    /** A custom emoji's picture (lib/emoji/customEmoji makes it): its native is its `:name:`, what goes in. */
+    pic?: ReactNode
 }
+
+// The workspace's own emoji (chat B25b): the one catalogue, loaded when the `:` suggestions first ask.
+const custom = () => import("@/lib/emoji/customEmoji")
 
 let catalogue: EmojiMartData | null = null
 async function load(): Promise<EmojiMartData> {
@@ -92,7 +98,7 @@ const EmojiRow = forwardRef<Ref, SuggestionProps<EmojiHit> & SuggestionListExtra
                         onClick={() => pick(i)}
                         className={cn("flex size-8 items-center justify-center rounded-md text-[1.25rem] leading-none", i === index ? "bg-press" : "hover:bg-hover")}
                     >
-                        {hit.native}
+                        {hit.pic ?? hit.native}
                     </button>
                 ))}
             </div>
@@ -103,16 +109,23 @@ const EmojiRow = forwardRef<Ref, SuggestionProps<EmojiHit> & SuggestionListExtra
 
 export const EmojiSuggestPluginKey = new PluginKey("emojiSuggest")
 
-export const EmojiSuggest = Extension.create({
+/** The API's get the custom emoji are read with (BlockContext customFrom); without it, emoji-mart's alone. */
+interface EmojiSuggestOptions {
+    customFrom?: Get
+}
+
+export const EmojiSuggest = Extension.create<EmojiSuggestOptions>({
     name: "emojiSuggest",
     addProseMirrorPlugins() {
+        const from = this.options.customFrom
         return [
             Suggestion<EmojiHit>({
                 editor: this.editor,
                 char: ":",
                 pluginKey: EmojiSuggestPluginKey,
                 allowSpaces: false,
-                items: async ({ query }) => (query.length < 2 ? [] : searchEmoji(await load(), query)),
+                // The workspace's own emoji first, then emoji-mart's.
+                items: async ({ query }) => (query.length < 2 ? [] : [...(from ? await custom().then((m) => m.suggest(from, query), () => []) : []), ...searchEmoji(await load(), query)].slice(0, 8)),
                 command: ({ editor, range, props }) => {
                     editor.chain().focus().deleteRange(range).insertContent(props.native).run()
                 },

@@ -5,6 +5,7 @@ import ts from "typescript"
 import { lineProblem, sourceMeasure } from "../scripts/fluidity/routes.mjs"
 
 import { chainOf, dynamicImportRe, firstScreen, firstScreenEntries, importRe, resolve, routeReach, sourceOf, walk } from "../scripts/fluidity/reach.mjs"
+import { sourceFiles } from "@/lib/testing/sourceFiles"
 
 // What a visitor's first screen downloads. A new visitor waited 8 to 9
 // seconds for Home, a good part of it on code Home never runs: the editor
@@ -305,7 +306,16 @@ const BOOKING_ROUTE_SOURCE_CEILINGS: Record<string, number> = Object.fromEntries
   ["app/book/[slug]/page.tsx", "app/booking/[token]/page.tsx", "app/rsvp/[token]/page.tsx"].map((route) => [route, sourceCeiling(route)]),
 )
 /** What an outsider's booking page brings only when it is wanted: the gone or failed page, and the booked burst. */
-const BOOKING_LAZY = ["components/guest/publicStates.tsx", "components/ui/load-failure-state.tsx", "lib/celebrate.ts"]
+const BOOKING_LAZY = [
+  "components/guest/publicStates.tsx",
+  "components/ui/load-failure-state.tsx",
+  "lib/celebrate.ts",
+  // gcal-7 H3: a page's own questions, and the answers on the booking's page, come only when the page has some.
+  "components/booking/guestQuestions.tsx",
+  "lib/booking/questions.ts",
+]
+/** The questions' chunk reaches nothing a booking page already has: a lazy chunk that imports the shared core regroups it. */
+const QUESTIONS_CHUNK_CLOSURE = ["components/booking/guestQuestions.tsx", "lib/booking/questionTypes.ts", "lib/booking/questions.ts", "react"]
 
 describe("the calendar's first screen", () => {
   const reached = reach(CALENDAR_ROUTE)
@@ -336,8 +346,15 @@ describe("the calendar's first screen", () => {
     expect(sourceOf("app/booking/[token]/page.tsx")).toMatch(/from "@\/components\/booking\/BookingFlow"/)
     const files = [...pagesAndLayouts("components/booking", /^[^.]+\.tsx?$/), "app/book/[slug]/page.tsx", "app/booking/[token]/page.tsx"]
     const lazy = files.flatMap((f) => [...sourceOf(f).matchAll(dynamicImportRe)].map((m) => `${f} => ${resolve(m[1], f) ?? m[1]}`))
-    // The burst is LIVE's own; the gone or failed page comes through components/guest/publicGoneLater.
-    expect(lazy).toEqual(["components/booking/bookingConfirmation.tsx => lib/celebrate.ts"])
+    // The burst is LIVE's own; the gone or failed page comes through components/guest/publicGoneLater; the
+    // questions (gcal-7 H3) through BookingFlow's one import, which both pages reach, so the pool stays one.
+    expect(lazy).toEqual(["components/booking/BookingFlow.tsx => components/booking/guestQuestions.tsx", "components/booking/bookingConfirmation.tsx => lib/celebrate.ts"])
+    // The questions' chunk reaches only React, the pure checks and their types: never a control or the core. Its
+    // whole closure, walked as reach does (an `export ... from` is an edge too), plus every type line in it.
+    const { files: chunk, packages } = walk(["components/booking/guestQuestions.tsx"]) as { files: Map<string, string | null>; packages: [string, string][] }
+    const typeLineRe = /^\s*(?:import|export)\s+type\b[^'";]*?\s+from\s+['"]([^'"]+)['"]/gm
+    const typeLines = [...chunk.keys()].flatMap((f) => [...sourceOf(f).matchAll(typeLineRe)].map((m) => `${resolve(m[1], f) ?? m[1]}`))
+    expect([...new Set([...chunk.keys(), ...packages.map(([spec]) => spec), ...typeLines])].sort()).toEqual(QUESTIONS_CHUNK_CLOSURE)
   })
 
   it("keeps each public booking page under its own ceiling", () => {
@@ -376,6 +393,12 @@ const TABLE_LAZY = [
   "components/table/rowPage/RowPage.tsx",
   "components/table/rowPage/RowPageEditor.tsx",
   "components/table/trash/TableTrash.tsx",
+  // A table's named versions: the trash's Versions part, and their calls (gsheets-collab-03 item 3).
+  "components/table/trash/TableVersions.tsx",
+  "lib/tables/versions.ts",
+  // Its lazy copies (MAIN 02:5x 3 Dec): Faces and its avatar, the name field, its label and History, in the trash's chunk.
+  "components/table/trash/versionFaces.tsx",
+  "components/table/trash/versionFields.tsx",
   "components/marketplace/PublishTemplateDialog.tsx",
   "components/guest/GuestLinkSection.tsx",
   "components/table/columnMenu/ColumnMenuBody.tsx",
@@ -416,6 +439,8 @@ const TABLE_LAZY = [
   // menus with the dropdown they're drawn in, and the save dot by the name.
   "components/table/TableRowList.tsx",
   "components/table/TableMenus.tsx",
+  // Its own copy of the Bookmark icon (MAIN 02:5x 3 Dec), in the menus' chunk.
+  "components/table/tableMenuIcons.ts",
   "components/ui/dropdown-menu.tsx",
   "components/docEditor/SaveDot.tsx",
   // B4: the gallery, and the timeline with the Gantt, are chunks of their own (the
@@ -681,6 +706,26 @@ describe("a board's slides", () => {
   })
 })
 
+// A doc's and a project's view (chat B16): ONE lazy entry each, issued from the layout's own module
+// (components/split/lazy), which the split pane and a conversation's doc or project tab both draw. The tab's code
+// loads in more than one place, and Turbopack cuts a lazy group's chunks once per place its import() is issued from:
+// with the entries beside the tab, the build's static files grew about 720 KB gzip. A view's import() written anywhere
+// else is a second entry, and the layout keeps the module on every signed-in first screen.
+describe("a doc's and a project's view", () => {
+  it("load through one lazy entry each, in the layout's split module", () => {
+    // Each import() resolved to its file, so a relative path ("../../views/DocView") counts as the alias does.
+    const views = new Set(["components/views/DocView.tsx", "components/views/ProjectView.tsx"])
+    const found = sourceFiles(["app", "components", "lib", "hooks"], /\.[jt]sx?$/).flatMap((f) =>
+      [...sourceOf(f).matchAll(dynamicImportRe)].flatMap((m) => {
+        const file = resolve(m[1], f)
+        return file && views.has(file) ? [`${f} ${path.basename(file, ".tsx")}`] : []
+      }),
+    )
+    expect(found.sort()).toEqual(["components/split/lazy.tsx DocView", "components/split/lazy.tsx ProjectView"])
+    expect(reach("app/app/layout.tsx").has("components/split/lazy.tsx")).toBe(true)
+  })
+})
+
 describe("the celebrations' bursts", () => {
   it("are on no first screen: every page and layout leaves lib/celebrate to its own chunk", () => {
     const routes = pagesAndLayouts("app")
@@ -704,6 +749,30 @@ describe("the realtime provider", () => {
       const reached = reach(r)
       return theirs.filter((f) => reached.has(f)).map((f) => `${r}: ${chainOf(reached, f)}`)
     })).toEqual([])
+  })
+
+  // Every signed-in route fetches the engine, so what it brings is everyone's.
+  // One page's read stays with that page: the engine only tells of a
+  // project's task changes (hooks/useWorkChanges, a window event), and the
+  // project's glance line reads its counts again (V-1242 C; the live feed
+  // re-read them on every route).
+  it("brings no one page's read: the project glance stays with its line", () => {
+    const { files } = walk(["components/mqtt/RealtimeEngine.tsx"]) as { files: Map<string, string | null> }
+    expect(files.has("hooks/useWorkChanges.ts")).toBe(true)
+    expect(["lib/work/glance.ts", "components/project/ProjectGlanceLine.tsx"].filter((f) => files.has(f)).map((f) => chainOf(files, f))).toEqual([])
+  })
+
+  // The line has no ears of its own: any import() in it, even of a chunk the
+  // project page fetches anyway (the list's drag layer), put modules in one
+  // more chunk group, and Turbopack cut the app layout's chunks anew on every
+  // signed-in route (V-1242 C: +1,641 B, then +1,313 B on 69 routes,
+  // canonical 0). It listens for the engine's event by its name.
+  it("gives the project glance line no import(), and its first screen none of the engine", () => {
+    const line = "components/project/ProjectGlanceLine.tsx"
+    expect(sourceOf(line).match(/\bimport\(|next\/dynamic/g) ?? []).toEqual([])
+    const project = walk(["app/app/project/[project-id]/page.tsx"]).files as Map<string, string | null>
+    expect(project.has(line)).toBe(true)
+    expect(["hooks/useWorkChanges.ts", "hooks/useMqttTopic.ts", "services/mqttService.ts", "lib/liveEntity/store.ts"].filter((f) => project.has(f)).map((f) => chainOf(project, f))).toEqual([])
   })
 })
 
@@ -796,6 +865,31 @@ describe("the shell's first screen", () => {
     const reached = walk(["app/layout.tsx"]).files as Map<string, string | null>
     expect(ROOT_LAZY.filter((f) => reached.has(f)).map((f) => chainOf(reached, f))).toEqual([])
     expect(ROOT_LAZY.filter((f) => !existsSync(f))).toEqual([])
+  })
+})
+
+// An AI answer's chart (V-1303, 19 Nov 2026). MarkdownMessage draws a ```chart
+// fence through its lazy chart part, and the part's chunk reads the fence's
+// spec too: until then MarkdownMessage read it at once, so every page that
+// shows AI text carried lib/utils/chartSpec (8,786 bytes of source), a chat's,
+// a channel's and a thread's message pages among them, though most messages
+// draw no chart.
+const ANSWER_CHART = ["components/charts/SvgChart.tsx", "lib/utils/chartSpec.ts"]
+const MESSAGE_ROUTES = [
+  "app/app/channel/[channel-id]/[post-id]/page.tsx",
+  "app/app/chat/[chat-id]/[message-id]/page.tsx",
+  "app/app/chat/group/[chat-grp-id]/[message-id]/page.tsx",
+]
+
+describe("an AI answer's chart", () => {
+  it("is on no first screen that shows AI text: the chart's chunk reads the spec and draws it", () => {
+    const routes = pagesAndLayouts("app").filter((r) => reach(r).has("components/ai/MarkdownMessage.tsx"))
+    // The message pages show AI text, so the walk below covers them.
+    if (AI_EDITION) expect(routes).toEqual(expect.arrayContaining(MESSAGE_ROUTES))
+    expect([...new Set([...routes, ...MESSAGE_ROUTES])].flatMap((r) => {
+      const reached = reach(r)
+      return ANSWER_CHART.filter((f) => reached.has(f)).map((f) => chainOf(reached, f))
+    })).toEqual([])
   })
 })
 
@@ -942,9 +1036,10 @@ describe("the projects overview's first screen", () => {
   })
 
   // A new chunk that reaches the shared core re-cuts every route's chunks (LEAD-RULES, 30 Oct 00:13 and 20:5x).
+  // The Timeline chunk reaches no API client: it shares the away computation (lib/timeOff), never the workload's fetch.
   it("keeps the Timeline view off the shared core: the overview hands it the projects and their milestones", () => {
     const { files, packages } = walk(["components/project/ProjectsTimeline.tsx"]) as { files: Map<string, string | null>; packages: Array<[string, string]> }
-    const core = ["lib/axiosInstance.ts", "hooks/useFetch.ts", "hooks/use-toast.ts", "components/ui/error-state.tsx", "components/ui/empty-state.tsx", "components/ui/graphics/index.ts"]
+    const core = ["lib/axiosInstance.ts", "hooks/useFetch.ts", "hooks/use-toast.ts", "components/ui/error-state.tsx", "components/ui/empty-state.tsx", "components/ui/graphics/index.ts", "services/endPoints.ts", "lib/workloadKey.ts"]
     expect(core.filter((f) => files.has(f)).map((f) => chainOf(files, f))).toEqual([])
     expect(packages.map(([spec]) => spec).filter((spec) => /^(swr|react-redux|@reduxjs\/|sonner)/.test(spec))).toEqual([])
   })
@@ -1098,11 +1193,15 @@ describe("the task templates' manager", () => {
   // import() of its own: from the manager's group it was a new async group, and the /app shell re-cut on every /app
   // route (39 -> 40 chunks, +~930 B; bisect-tt3f), even with the menu's parts also imported at once (measure-e). The
   // lazy edges below are the shared pieces' own (the dialog's and the Select's phone sheets, the date field's panels and
-  // sheet, the disabled tip, the Undo toast; the tooltip's Radix side, H2 5 Nov), with which the shell measured clean
-  // (bisect-tt3f variant A, 3 Nov; the tooltip's, the H2 size build). A new one is measured before it lands.
+  // sheet, the disabled tip, the Undo toast; the tooltip's Radix side, H2 5 Nov; the date field's popover, held until it
+  // opens, 24 Nov, its parts loaded with the pickers since 30 Nov), with which the shell measured clean (bisect-tt3f
+  // variant A, 3 Nov; the tooltip's, the H2 size build; the popover's, the lighter date field's size build: no /app route
+  // gained a chunk and 8 lost one, as the popover left their first load; its parts', TABLES276's build merged on LIVE
+  // wZ40e: no /app route gained a chunk and 8 lost one, the one gain the guest doc's 38 -> 39). A new one is measured
+  // before it lands.
   it("opens no lazy chunk of its own from what it loads at once: the /app shell keeps its chunks", () => {
     const { files } = walk(["components/task/TaskTemplatesManager.tsx"]) as { files: Map<string, string | null> }
-    const measured = ["components/ui/date-field-panels.tsx", "components/ui/date-field-sheet.tsx", "components/ui/disabledTip.tsx", "components/ui/responsive-sheet.tsx", "components/ui/selectSheet.tsx", "components/ui/tooltipBridge.tsx", "components/ui/undoToast.tsx"]
+    const measured = ["components/ui/date-field-panels.tsx", "components/ui/date-field-sheet.tsx", "components/ui/disabledTip.tsx", "components/ui/popoverOnDemand.tsx", "components/ui/responsive-sheet.tsx", "components/ui/selectSheet.tsx", "components/ui/tooltipBridge.tsx", "components/ui/undoToast.tsx", "components/ui/unsavedGuard.ts"]
     const lazy = [...files.keys()].flatMap((file) => [...sourceOf(file).matchAll(dynamicImportRe)].map((m) => [resolve(m[1], file) ?? m[1], file]))
     expect(lazy.filter(([target]) => !measured.includes(target)).map(([target, file]) => `${target} <- ${chainOf(files, file)}`)).toEqual([])
   })

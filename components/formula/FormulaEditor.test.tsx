@@ -34,6 +34,14 @@ async function typed(text: string) {
 const said = () => document.querySelector("[data-formula-preview]")!.textContent
 
 describe("FormulaEditor, generic", () => {
+  it("leaves other rows' columns out where a formula reads its own item (a task's)", () => {
+    render(<Editing preview={() => Promise.resolve({ result: "number", values: [] })} />)
+    fireEvent.click(screen.getByRole("button", { name: "Show functions" }))
+    expect(screen.queryByText("Other rows")).toBeNull()
+    expect(screen.queryByTitle("ALL({Field})")).toBeNull()
+    expect(screen.getByTitle("MEDIAN(a, b, …)")).toBeTruthy()
+  })
+
   it("offers each input as a chip that puts it in", () => {
     render(<Editing preview={() => Promise.resolve({ result: "number", values: [] })} />)
     fireEvent.click(screen.getByRole("button", { name: "Due" }))

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Profiler } from "react"
+import { Profiler, useEffect, useReducer } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { SearchResult } from "@/services/searchService"
 import { readFileSync } from "node:fs"
@@ -37,14 +37,28 @@ vi.mock("react-redux", () => ({
 
 let answer: SearchResult[] = []
 let searchFails = false
+// A search still out until land(): its answer then comes in, as SWR draws one.
+let searchOut = false
+const redraws = new Set<() => void>()
+const land = () => act(() => {
+  searchOut = false
+  redraws.forEach((redraw) => redraw())
+})
 const asked: string[] = []
 // A task's own read (GET /task/info/{id}), by id; one missing answers 404.
 let taskInfo: Record<string, Record<string, unknown>> = {}
 vi.mock("@/hooks/useFetch", () => ({
-  useFetch: (url: string) => {
-    if (url) asked.push(url)
-    if (url.startsWith("/search/unifiedSearch/") && searchFails) return { data: undefined, isError: Object.assign(new Error("Request failed with status code 500"), { response: { status: 500 } }), isLoading: false }
-    if (url.startsWith("/search/unifiedSearch/")) return { data: { data: { page: answer } }, isLoading: false }
+  useFetch: (url: string, _shape?: unknown, _config?: unknown, rc?: { data?: { global_search_text?: string } }) => {
+    const [, redraw] = useReducer((n: number) => n + 1, 0)
+    useEffect(() => {
+      redraws.add(redraw)
+      return () => void redraws.delete(redraw)
+    }, [])
+    // The search by its words: a POST of them to its one address (fluid-13).
+    if (url) asked.push(url === "/search/unifiedSearch" ? `search ${rc?.data?.global_search_text}` : url)
+    if (url === "/search/unifiedSearch" && searchOut) return { data: undefined, isLoading: true }
+    if (url === "/search/unifiedSearch" && searchFails) return { data: undefined, isError: Object.assign(new Error("Request failed with status code 500"), { response: { status: 500 } }), isLoading: false }
+    if (url === "/search/unifiedSearch") return { data: { data: { page: answer } }, isLoading: false }
     if (url.startsWith("/task/info/")) {
       const task = taskInfo[url.slice("/task/info/".length)]
       return task ? { data: { msg: "ok", data: task }, isLoading: false } : { data: undefined, isError: Object.assign(new Error("Request failed with status code 404"), { response: { status: 404 } }), isLoading: false }
@@ -69,9 +83,20 @@ vi.mock("@/hooks/useClientConfig", async (importOriginal) => ({
 vi.mock("@/hooks/usePauseNotifications", () => ({ usePauseNotifications: () => ({ pause: vi.fn(), resume: vi.fn() }) }))
 vi.mock("@/hooks/useSplitView", () => ({ useSplitActions: () => () => {} }))
 vi.mock("@/components/shortcuts/ShortcutsDialog", () => ({ openShortcuts: () => {} }))
-vi.mock("@/hooks/useBotKinds", () => ({ useBotKindMap: () => ({}) }))
+// No bots, the same answer each render, as SWR keeps it.
+vi.mock("@/hooks/useBotKinds", () => {
+  const none = {}
+  return { useBotKindMap: () => none }
+})
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))
+// Each hit row draws its title once: counted, to tell which commit drew rows.
+vi.mock("@/lib/utils/helpers/search", async (orig) => {
+  const m = await orig<typeof import("@/lib/utils/helpers/search")>()
+  return { ...m, getHighlightedTitle: vi.fn(m.getHighlightedTitle) }
+})
 
+import { getHighlightedTitle } from "@/lib/utils/helpers/search"
+import { SEND_PAUSE_MS } from "@/hooks/useTypedQuery"
 import { CommandPalette, closestName, commandKeys } from "@/components/ui/CommandPalette"
 import { CommandPaletteLoader } from "@/components/ui/CommandPaletteLoader"
 import { watchInputModality } from "@/lib/ui/inputModality"
@@ -84,6 +109,7 @@ beforeEach(() => {
   answer = []
   taskInfo = {}
   searchFails = false
+  searchOut = false
   features = {}
   state.recentItems.items = []
   asked.length = 0
@@ -106,6 +132,9 @@ const type = (input: HTMLInputElement, text: string) => {
     })
   }
 }
+// The box sends the text typed so far once the keys rest SEND_PAUSE_MS (fluid-13):
+// wait that out before reading what the last text found.
+const settle = () => act(() => new Promise<void>((done) => setTimeout(done, SEND_PAUSE_MS + 20)))
 /** The row in a group whose text contains `text` (matches are split by <mark>). */
 const row = (g: HTMLElement | undefined, text: string) =>
   [...(g?.querySelectorAll("[cmdk-item]") ?? [])].find((r) => r.textContent?.includes(text)) as HTMLElement | undefined
@@ -115,7 +144,7 @@ const group = (heading: string) => {
 }
 
 describe("the command palette", () => {
-  it("shows every hit the search sends, matched in the title or not", () => {
+  it("shows every hit the search sends, matched in the title or not", async () => {
     // The server matched these on their author; cmdk used to score them again
     // against the first 60 characters of the title and drop them.
     answer = [
@@ -125,6 +154,7 @@ describe("the command palette", () => {
     ] as SearchResult[]
     const input = open()
     type(input, "zed")
+    await settle()
     const hits = group("Messages, docs and tasks")
     expect(hits).toBeDefined()
     expect(within(hits!).getAllByRole("option")).toHaveLength(3)
@@ -135,13 +165,14 @@ describe("the command palette", () => {
   // boards of Jump to. A message is its kind's ink-3 glyph, and a task its
   // status glyph, as the search page, Recent and Home draw it (the one mark,
   // components/ui/graphics/placeMark).
-  it("marks a message hit with its kind's ink-3 glyph and a task hit with its status glyph, never a hue tile", () => {
+  it("marks a message hit with its kind's ink-3 glyph and a task hit with its status glyph, never a hue tile", async () => {
     answer = [
       { type: "post", post: { post_id: "a", post_body: "Lunch at noon", post_ch_name: "design", post_by_user_full_name: "Zed" } },
       { type: "task", task: { task_id: "c", task_name: "Book the room", task_project_name: "Q4 launch", task_status: "inProgress" } },
     ] as SearchResult[]
     const input = open()
     type(input, "zed")
+    await settle()
     const [message, task] = within(group("Messages, docs and tasks")!).getAllByRole("option").map((o) => o.querySelector(".palette-mark")!)
     for (const mark of [message, task]) expect(mark.querySelector("[data-hue]")).toBeNull()
     expect(message.querySelector("svg")?.getAttribute("class")).toMatch(/text-ink-3/)
@@ -174,19 +205,21 @@ describe("the command palette", () => {
     expect(push).toHaveBeenCalledWith("/app/search?query=launch")
   })
 
-  it("says plainly when nothing matched, and still offers the full search", () => {
+  it("says plainly when nothing matched, and still offers the full search", async () => {
     const input = open()
     type(input, "qz plan")
+    await settle()
     expect(screen.getByText("Nothing called “qz plan”")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Search messages" }))
     expect(push).toHaveBeenCalledWith("/app/search?query=qz%20plan")
   })
 
   // QA DSA-04 (14 Oct 2026): a failed search must not read as "nothing called".
-  it("says a failed search failed, with Try again, never that nothing is called that", () => {
+  it("says a failed search failed, with Try again, never that nothing is called that", async () => {
     searchFails = true
     const input = open()
     type(input, "qz plan")
+    await settle()
     expect(screen.queryByText("Nothing called “qz plan”")).toBeNull()
     expect(screen.getByText("Couldn't search just now")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
@@ -222,6 +255,94 @@ describe("the command palette", () => {
     // item bookkeeping. A second copy of the query, kept in step by an effect,
     // took the palette to 19 for these six keys.
     expect(commits).toBeLessThanOrEqual(15)
+  })
+
+  // The same keys on a clock (fluid-13): a text leaves at most once a
+  // SEND_FLOOR_MS, so at a person's pace, or on a machine slow enough that the
+  // floor passes between a key's own commits, some keys send and some wait. A
+  // loaded run drew 16 and 17: a text going on from an empty answer brought
+  // "Searching…" back until its own answer took it away, and a send in a
+  // key's later commit cost one more.
+  it.each([
+    [0, 0],
+    [30, 0],
+    [60, 0],
+    [90, 0],
+    [150, 0],
+    [0, 10],
+    [0, 30],
+    [15, 20],
+    [30, 40],
+    [45, 30],
+  ])("renders no more than it must while typed at %i ms a key, each commit taking %i ms", (perKey, perCommit) => {
+    let now = 1_000
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now)
+    let commits = 0
+    render(
+      <Profiler
+        id="palette"
+        onRender={() => {
+          commits++
+          now += perCommit
+        }}
+      >
+        <CommandPalette />
+      </Profiler>,
+    )
+    const input = open(false)
+    commits = 0
+    const text = "launch"
+    for (let i = 1; i <= text.length; i++) {
+      now += perKey
+      act(() => {
+        fireEvent.change(input, { target: { value: text.slice(0, i) } })
+      })
+    }
+    clock.mockRestore()
+    expect(commits).toBeLessThanOrEqual(15)
+  })
+
+  // Answers land while the person types (fluid-13). The rows an answer brings
+  // drew after the key's own commit, a render late, and that render was a
+  // commit of its own for every answer: typing took 49 commits against the
+  // base's 42 (CR 4493). An answer that lands with a key draws in the key's
+  // commit, and no commit after it draws a row.
+  it("an answer that lands with a key draws in the key's commit", () => {
+    const launch = (id: string, name: string) => ({ type: "task", task: { task_id: id, task_name: name } })
+    answer = [launch("a", "Launch email"), launch("b", "Launch party")] as SearchResult[]
+    const titles = () => vi.mocked(getHighlightedTitle).mock.calls.length
+    const drawn: number[] = []
+    render(
+      <Profiler id="palette" onRender={() => drawn.push(titles())}>
+        <CommandPalette />
+      </Profiler>,
+    )
+    const input = open(false)
+    type(input, "lau")
+    expect(within(group("Messages, docs and tasks")!).getAllByRole("option")).toHaveLength(2)
+    // The next text's answer lands with the next key.
+    answer = [...answer, launch("c", "Launch review")] as SearchResult[]
+    const before = titles()
+    drawn.length = 0
+    act(() => {
+      fireEvent.change(input, { target: { value: "laun" } })
+    })
+    expect(drawn.length).toBeGreaterThan(0)
+    expect(drawn[0] - before, "the hit titles drawn in the key's commit").toBe(3)
+    expect(titles() - before, "the hit titles drawn in every commit").toBe(3)
+    expect(within(group("Messages, docs and tasks")!).getAllByRole("option")).toHaveLength(3)
+  })
+
+  // The first answer's rows draw in the commit they land in, the rows under
+  // them with them: the keyboard lands on the first of them, not on the full
+  // search's row under them (palettePeek.spec, DESIGN-BUILD-62 MUST 2).
+  it("puts the keyboard on the first hit when the first answer comes in after the keys", () => {
+    answer = [{ type: "task", task: { task_id: "v", task_name: "Send the vendor contract" } }] as SearchResult[]
+    searchOut = true
+    const input = open()
+    type(input, "vendor")
+    land()
+    expect(document.querySelector("[cmdk-item][data-selected=true]")?.textContent).toContain("Send the vendor contract")
   })
 
   // Colour is a noun (design v3): a project carries its own hue on its tile;
@@ -303,13 +424,14 @@ describe("the command palette", () => {
     expect(frame).not.toMatch(/top:\s*50%|translate/)
   })
 
-  it("doesn't list a place twice, once to jump to and once as a hit", () => {
+  it("doesn't list a place twice, once to jump to and once as a hit", async () => {
     answer = [
       { type: "project", project: { project_id: "p1", project_name: "Q4 launch" }, highlight: { project_name: ["Q4 <mark>launch</mark>"] } },
       { type: "task", task: { task_id: "t1", task_name: "Write the launch announcement", task_project_id: "p1" } },
     ] as SearchResult[]
     const input = open()
     type(input, "q4 launch")
+    await settle()
     expect(within(group("Jump to")!).getByText("Q4 launch")).toBeTruthy()
     const hits = group("Messages, docs and tasks")!
     expect(within(hits).getAllByRole("option")).toHaveLength(1)
@@ -685,16 +807,18 @@ describe("scopes by a prefix (linear-28)", () => {
   ] as SearchResult[]
   const options = (heading: string) => within(group(heading)!).getAllByRole("option").map((o) => o.textContent)
 
-  it("narrows to tasks on t and a space: a chip, an empty field, and a request for tasks only", () => {
+  it("narrows to tasks on t and a space: a chip, an empty field, and a request for tasks only", async () => {
     answer = mixed
     const input = open()
     type(input, "t ")
+    await settle()
     expect(input.value).toBe("")
     expect(scopeChip()?.getAttribute("data-palette-scope")).toBe("tasks")
     expect(scopeChip()?.textContent).toBe("Tasks")
     expect(input.placeholder).toBe("Search tasks…")
     type(input, "room")
-    expect(asked).toContain(`/search/unifiedSearch/${encodeURIComponent("type:task room")}`)
+    await settle()
+    expect(asked).toContain("search type:task room")
     expect(options("Tasks")).toEqual([expect.stringContaining("Book the room")])
     expect(group("Messages, docs and tasks")).toBeUndefined()
   })
@@ -753,10 +877,12 @@ describe("scopes by a prefix (linear-28)", () => {
     expect(push).toHaveBeenCalledWith("/app/search?query=room&in=tasks")
   })
 
-  it("says plainly when the scope holds nothing, and offers the scope's full search", () => {
+  it("says plainly when the scope holds nothing, and offers the scope's full search", async () => {
     const input = open()
     type(input, "p ")
+    await settle()
     type(input, "qz plan")
+    await settle()
     expect(screen.getByText("No projects called “qz plan”")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Search all projects" }))
     expect(push).toHaveBeenCalledWith("/app/search?query=qz%20plan&in=projects")

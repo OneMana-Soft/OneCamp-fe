@@ -22,6 +22,8 @@ let saved: ViewRules = { sort: [], filters: [], match: "all" }
 let ruledFor: string | null | undefined
 const saveViewRules = vi.fn()
 
+// Who may add a customer request (hooks/useIsMember) reads the signed-in profile: nobody here, so no request row.
+vi.mock("@/hooks/useIsMember", () => ({ useIsMember: () => false, useMemberId: () => null }))
 vi.mock("next/navigation", () => ({
   useParams: () => ({ "table-id": TABLE_ID }),
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -55,6 +57,13 @@ vi.mock("@/services/tableService", async (importOriginal) => ({
   rowsByIds,
 }))
 vi.mock("@/hooks/useMqttTopic", () => ({ useMqttTopic: () => {} }))
+// What changed since you looked (components/table/changes) reads its count and marks once the rows settle, a part
+// loadTablePageParts draws in every test here: nothing changed, read without the network.
+vi.mock("@/lib/tables/changesSince", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tables/changesSince")>()),
+  readUnseen: () => Promise.resolve({ count: 0, items: [], more: false }),
+  readMarks: () => Promise.resolve([]),
+}))
 // The row ledger's calls (tables A2): an undo, a redo.
 const { undoChange, redoChange } = vi.hoisted(() => ({ undoChange: vi.fn(), redoChange: vi.fn() }))
 vi.mock("@/lib/tables/ledger", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tables/ledger")>()), undoChange, redoChange }))
@@ -98,7 +107,11 @@ vi.mock("@/components/table/DataTableCalendar", () => ({
   CalendarMonthNav: () => <div data-testid="month-nav" />,
   monthOf: (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1),
 }))
-vi.mock("@/components/table/DataTableChart", () => ({ DataTableChart: () => <div data-testid="chart" /> }))
+vi.mock("@/components/table/DataTableChart", () => ({
+  DataTableChart: () => <div data-testid="chart" />,
+  // The view's loader awaits ready() once the chart's code is in (withSvgChart, V-1320).
+  ready: () => Promise.resolve(true),
+}))
 vi.mock("@/components/table/layouts/TableTimeline", () => ({
   TableTimeline: ({ rows, count, gantt }: { rows: TableRow[]; count?: number; gantt?: boolean }) => (
     <div data-testid={gantt ? "gantt" : "timeline"} data-count={count} data-first={rows[0]?.id} />
@@ -612,6 +625,9 @@ describe("a table's own settings", () => {
     fireEvent.pointerDown(more, { button: 0, ctrlKey: false, pointerType: "mouse" })
     fireEvent.keyDown(more, { key: "Enter" })
     fireEvent.click(screen.getByRole("menuitem", { name: /Make private/ }))
+    // Making it private asks first (UX review A20); the yes sends it.
+    expect(updateTable).not.toHaveBeenLastCalledWith(TABLE_ID, { visibility: "private" })
+    await act(async () => void (await (confirm.mock.lastCall![0] as { onConfirm: () => unknown }).onConfirm()))
     await waitFor(() => expect(updateTable).toHaveBeenLastCalledWith(TABLE_ID, { visibility: "private" }))
   })
 

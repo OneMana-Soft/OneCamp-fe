@@ -101,9 +101,21 @@ for (const scheme of ["light", "dark"] as const) {
     const middle = row!.y + row!.height / 2 - box!.y
     expect(middle).toBeGreaterThan(box!.height * 0.2)
     expect(middle).toBeLessThan(box!.height * 0.8)
-    // The list is a region a keyboard reaches, named for its conversation.
+    // The list is a region a keyboard reaches, named for its conversation. Its one Tab stop is the scroller until the
+    // message keys bind, then the list, which hands it to a message (slack-11 gap 3, messageFocusKeys.ts): so Tab
+    // from the top is asked to land in it, whichever holds the stop when it does.
     await expect(list).toHaveAttribute("role", "region")
-    await expect(list).toHaveAttribute("tabindex", "0")
+    await expect(list).toHaveAttribute("aria-label", /maya/i)
+    const inList = () =>
+      tab.evaluate(() => {
+        const a = document.activeElement
+        if (!a || !a.closest("[data-conversation]")) return false
+        return !!(a.closest("[data-message-row]") || a.hasAttribute("data-message-viewport") || a.querySelector("[data-message-row]"))
+      })
+    await tab.locator("body").click({ position: { x: 1, y: 1 } })
+    let presses = 0
+    for (; presses < 80 && !(await inList()); presses++) await tab.keyboard.press("Tab")
+    expect(await inList(), `Tab from the top reaches the list (${presses} Tabs)`).toBe(true)
     await context.close()
   })
 }

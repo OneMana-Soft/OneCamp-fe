@@ -2,8 +2,10 @@
 
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
 import { MessageActionSheet, type MessageSheetPreview } from "@/components/drawers/messageActionSheet"
-import { app_chat_path, app_message_forward_path } from "@/types/paths"
-import { chat_forward_type, type UserProfileInterface } from "@/types/user"
+import { useSheetUnread } from "@/components/conversation/sheetUnread"
+import { app_chat_path } from "@/types/paths"
+import type { UserProfileInterface } from "@/types/user"
+import { forwardPath } from "@/lib/chat/forwardSource"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { dmWith } from "@/lib/conversation/route"
@@ -37,6 +39,8 @@ export function ChatMessageLongPressDrawer({ drawerOpenState, setOpenState, make
     const threadPath = `${app_chat_path}/${otherUserUUID}/${chatUUID}`
     // The DM, as the conversation service names it: both people's ids.
     const self = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile).data?.data?.user_uuid
+    const pin = { conversation: dmWith(otherUserUUID, self), messageId: chatUUID }
+    const unread = useSheetUnread(pin)
     return (
         <MessageActionSheet
             open={drawerOpenState}
@@ -44,7 +48,7 @@ export function ChatMessageLongPressDrawer({ drawerOpenState, setOpenState, make
             preview={preview}
             threadPath={threadPath}
             inThread={inThread}
-            forwardPath={`${app_message_forward_path}/${chat_forward_type}/${chatUUID}`}
+            forwardPath={forwardPath({ kind: "dm", messageId: chatUUID })}
             laterTarget={{ itemType: "chat", itemId: chatUUID, link: threadPath, title: htmlToPreviewText(messageText) || "A message" }}
             onReply={onReply}
             onAddEmoji={onAddEmoji}
@@ -56,7 +60,9 @@ export function ChatMessageLongPressDrawer({ drawerOpenState, setOpenState, make
             isOwner={isOwner}
             isAdmin={isAdmin}
             messageText={messageText}
-            pin={{ conversation: dmWith(otherUserUUID, self), messageId: chatUUID }}
+            pin={pin}
+            linkPreviewsOf={chatUUID}
+            unread={unread}
             followRoot={chatUUID}
         />
     )

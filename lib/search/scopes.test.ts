@@ -33,6 +33,15 @@ describe("search scopes and groups", () => {
   })
 
   // A group holding one team was headed "Channels", and a board sat under "Docs".
+  it("lists tables and rows under Tables, headed by what it holds (notion-db-13)", () => {
+    const table = { type: "table", table: { table_uuid: "t1", table_name: "Vendors" } } as SearchResult
+    const row = { type: "row", row: { row_uuid: "r1", row_table_id: "t1", row_title: "Acme" } } as SearchResult
+    expect(scopeOf(table)).toBe("tables")
+    expect(scopeOf(row)).toBe("tables")
+    expect(visibleScopes([row]).find((s) => s.id === "tables")!.label).toBe("Rows")
+    expect(visibleScopes([table, row]).find((s) => s.id === "tables")!.label).toBe("Tables and rows")
+  })
+
   it("heads each group with what it holds", () => {
     const team = { type: "team", team: { team_uuid: "tm1", team_name: "Launch" } } as unknown as SearchResult
     const channel = { type: "channel", channel: { ch_uuid: "c1", ch_name: "launch" } } as unknown as SearchResult
@@ -62,7 +71,7 @@ describe("search scopes and groups", () => {
 
   it("takes the server's counts: a chip for a kind no page has listed yet, and Show all for what's past the page", () => {
     const rs = [task(1, 3), task(2, 9)]
-    const counts = { all: 47, messages: 0, tasks: 40, docs: 7, events: 0, projects: 0, people: 0, channels: 0, files: 0, calls: 0 }
+    const counts = { all: 47, messages: 0, tasks: 40, docs: 7, tables: 0, events: 0, projects: 0, people: 0, channels: 0, files: 0, calls: 0 }
     expect(visibleScopes(rs, counts).map((s) => s.id)).toEqual(["all", "tasks", "docs"])
     const tasks = groupResults(rs, "all", counts).find((g) => g.scope === "tasks")!
     expect(tasks.total).toBe(40)

@@ -31,6 +31,8 @@ export interface ChannelInfoInterface {
      * never in live updates: missing is false.
      */
     has_guest_access?: boolean
+    /** Someone from outside the workspace is in it (an external member or a live guest link): sent on the sidebar read while the person has the External section on. */
+    has_external?: boolean
 
 }
 

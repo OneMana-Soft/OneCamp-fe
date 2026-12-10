@@ -14,7 +14,7 @@ import * as React from "react"
 import type * as Y from "yjs"
 import type { SceneData } from "@excalidraw/excalidraw/types"
 import { CAPTURE, bumped, mergeShared, type BoardElement, type SceneApi, type Guarded, type SceneGuard } from "./binding"
-import { foldedAway, isFoldedNode } from "./mindMapTree"
+import { foldedAway, hidesBranch } from "./mindMapTree"
 
 /** The record's map in the board's document. */
 export const LAYERS = "layers"
@@ -315,7 +315,7 @@ export function layeredScene<A extends LayerSceneApi>(api: A): { api: A & Guarde
   // The board as this tab knows it, what it is handed and what it set aside, split again: a hidden element is kept
   // aside, and one no longer hidden (a layer shown, a mind map branch unfolded) comes back in its stacking place.
   const split = (handed: readonly LayerElement[]): { shown: readonly LayerElement[]; moved: boolean } => {
-    if (layers.length < 2 && aside.size === 0 && !handed.some(isFoldedNode)) return { shown: handed, moved: false }
+    if (layers.length < 2 && aside.size === 0 && !handed.some(hidesBranch)) return { shown: handed, moved: false }
     const ids = new Set(handed.map((el) => el.id))
     const { shown, hidden } = splitHidden([...handed, ...[...aside.values()].filter((el) => !ids.has(el.id))], layers, typing())
     aside.clear()

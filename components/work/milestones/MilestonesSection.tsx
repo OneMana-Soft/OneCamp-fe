@@ -79,7 +79,7 @@ export function MilestonesSection({ projectId }: { projectId: string }) {
   return (
     <section aria-labelledby={heading} data-milestones="" className={cn(HUE_CLASS[hue], "rounded-xl bg-raised p-4 shadow-e1")}>
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <h2 id={heading} className="text-ui font-medium text-ink-1">
+        <h2 id={heading} className="text-ui font-medium text-ink">
           Milestones
         </h2>
         {canManage && (
@@ -113,7 +113,7 @@ export function MilestonesSection({ projectId }: { projectId: string }) {
                 <MilestoneMark progress={m.progress} next={m.next} className="mt-1.5" />
                 <div className="grid min-w-0 flex-1 gap-1">
                   <div className="flex min-w-0 items-baseline gap-2">
-                    <span className="truncate text-ui font-medium text-ink-1">{m.name}</span>
+                    <span className="truncate text-ui font-medium text-ink">{m.name}</span>
                     {m.next && !done && <span className="shrink-0 text-meta font-medium text-warning-ink">Next</span>}
                     {target && (
                       <span className={cn("ml-auto shrink-0 text-meta tabular-nums", target.late ? "text-danger-ink" : "text-ink-3")} data-milestone-day="">

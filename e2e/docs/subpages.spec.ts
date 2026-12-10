@@ -4,8 +4,9 @@ import * as Y from "yjs"
 import { SAM, SHOT_THEMES, docInfo, reviewShot, stubBackend, withStatus, type Answers } from "../stubbedApp"
 import { CollabRelay } from "./collabRelay"
 import { PRIYA, openDocAs, type DocTab, type OpenAs, type Person } from "./twoPeople"
-import { grip, hover, menu } from "./blockHandle"
+import { longPress, openBlockMenu } from "./blockHandle"
 import { expectTouchSize } from "../touchTarget"
+import { toast } from "../toasts"
 
 // A doc's pages in its body and in the tree (docs C7a), in two browsers on
 // the relay. Deleting a child page's block puts the page in the trash, and the
@@ -125,7 +126,7 @@ async function linkPage(tab: DocTab, title: string) {
 const pageBlock = (tab: DocTab, title: string) => tab.body.locator('[data-subpage][data-state="ok"]', { hasText: title })
 const pagesInside = (tab: DocTab) => tab.page.getByRole("region", { name: "Pages inside" })
 // Exact: the toast's live announcement says more than its title.
-const trashedToast = (tab: DocTab) => tab.page.getByText("Moved “Launch notes” to the trash", { exact: true })
+const trashedToast = (tab: DocTab) => toast(tab.page, "Moved “Launch notes” to the trash")
 
 /**
  * The selected looks a page's block wears: the block selection's tint (on its
@@ -138,13 +139,10 @@ async function selectedLooks(tab: DocTab, title: string) {
   return { tint: tint > 0, ring: ring > 0 }
 }
 
-/** Runs a block menu action on a page's block, by its name, as the keyboard does after a click on the grip. */
-async function fromBlockMenu(tab: DocTab, title: string, action: string) {
-  await hover(tab.page, pageBlock(tab, title))
-  await grip(tab.page).click()
-  await expect(menu(tab.page)).toBeVisible()
-  await tab.page.keyboard.type(action)
-  await tab.page.keyboard.press("Enter")
+/** Runs a block menu action on a page's block, by its name: typed after a click on the grip, or tapped in a phone's sheet. */
+async function fromBlockMenu(tab: DocTab, testInfo: TestInfo, title: string, action: string) {
+  const { run } = await openBlockMenu(tab.page, pageBlock(tab, title), testInfo)
+  await run(action)
 }
 
 test("deleting a child page's block puts the page in the trash; the toast's Undo brings back both, and the other tab asks nothing", async ({ browser }, testInfo) => {
@@ -153,7 +151,7 @@ test("deleting a child page's block puts the page in the trash; the toast's Undo
   await linkPage(sam, "Launch notes")
   await expect(pageBlock(priya, "Launch notes")).toBeVisible({ timeout: 15_000 })
 
-  await fromBlockMenu(sam, "Launch notes", "Delete")
+  await fromBlockMenu(sam, testInfo, "Launch notes", "Delete")
   await expect(trashedToast(sam)).toBeVisible({ timeout: 15_000 })
   await expect(sam.body.locator("[data-subpage]")).toHaveCount(0)
   await expect(priya.body.locator("[data-subpage]")).toHaveCount(0, { timeout: 15_000 })
@@ -172,10 +170,11 @@ test("⌘Z after deleting a child page's block brings back the block and the pag
   const { tree, tabs } = await openDoc(browser, testInfo, [[SAM]])
   const [sam] = tabs
   await linkPage(sam, "Launch notes")
-  await fromBlockMenu(sam, "Launch notes", "Delete")
+  await fromBlockMenu(sam, testInfo, "Launch notes", "Delete")
   await expect.poll(() => tree.calls).toEqual(["sam trashes Launch notes under Launch plan"])
 
-  await sam.body.click()
+  // Focus, not a click: on a blank doc the starter's rows cover the middle of the text.
+  await sam.body.focus()
   await sam.page.keyboard.press("ControlOrMeta+z")
   await expect(pageBlock(sam, "Launch notes")).toBeVisible({ timeout: 15_000 })
   await expect.poll(() => tree.calls).toEqual(["sam trashes Launch notes under Launch plan", "sam restores Launch notes, placed"])
@@ -216,15 +215,13 @@ for (const theme of SHOT_THEMES) {
     const { tabs } = await openDoc(browser, testInfo, [[SAM, { theme }]])
     const [sam] = tabs
     await linkPage(sam, "Launch notes")
-    await hover(sam.page, pageBlock(sam, "Launch notes"))
-    await grip(sam.page).click()
-    await expect(menu(sam.page)).toBeVisible()
-    // The grip chooses it as a block: the block selection's tint, no ring inside it.
+    const { opened, close } = await openBlockMenu(sam.page, pageBlock(sam, "Launch notes"), testInfo)
+    // The grip (a phone's long-press) chooses it as a block: the block selection's tint, no ring inside it.
     await expect.poll(() => selectedLooks(sam, "Launch notes")).toEqual({ tint: true, ring: false })
     await reviewShot(sam.page, "page-held-by-menu", theme)
-    // Esc closes the menu and leaves it chosen as a block: still the tint alone.
-    await sam.page.keyboard.press("Escape")
-    await expect(menu(sam.page)).toBeHidden()
+    // Esc (the sheet's Cancel) closes the menu and leaves it chosen as a block: still the tint alone.
+    await close()
+    await expect(opened).toBeHidden()
     await expect.poll(() => selectedLooks(sam, "Launch notes")).toEqual({ tint: true, ring: false })
     await reviewShot(sam.page, "page-chosen-with-esc", theme)
     await sam.close()
@@ -234,13 +231,10 @@ for (const theme of SHOT_THEMES) {
     const { tree, tabs } = await openDoc(browser, testInfo, [[SAM, { theme }]])
     const [sam] = tabs
     await linkPage(sam, "Launch notes")
-    await hover(sam.page, pageBlock(sam, "Launch notes"))
-    await grip(sam.page).click()
-    await expect(menu(sam.page)).toBeVisible()
+    const { opened, run } = await openBlockMenu(sam.page, pageBlock(sam, "Launch notes"), testInfo)
     // One Move to…: the page's, not B1's move of blocks.
-    await expect(menu(sam.page).getByText("Move to…", { exact: true })).toHaveCount(1)
-    await sam.page.keyboard.type("Move to")
-    await sam.page.keyboard.press("Enter")
+    await expect(opened.getByText("Move to…", { exact: true })).toHaveCount(1)
+    await run("Move to")
     const dialog = sam.page.locator('[data-doc-move-dialog="choose"]')
     await expect(dialog.getByText("Move “Launch notes” to…")).toBeVisible({ timeout: 15_000 })
     await expect(dialog.locator("[data-doc-move-target]")).toHaveCount(2)
@@ -279,13 +273,7 @@ test.describe("on a phone, 390 px with touch", () => {
       }
       await reviewShot(phone.page, "pages-inside", theme)
 
-      const box = (await block.boundingBox())!
-      const cdp = await phone.page.context().newCDPSession(phone.page)
-      const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
-      const sheet = phone.page.locator("[data-block-sheet]")
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] })
-      await expect(sheet).toBeVisible({ timeout: 15_000 })
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      const sheet = await longPress(phone.page, block)
       await expect(sheet.getByRole("button", { name: "Move to…" })).toHaveCount(1)
       // The long-press chooses it as a block: the block selection's tint, no ring inside it.
       await expect.poll(() => selectedLooks(phone, "Launch notes")).toEqual({ tint: true, ring: false })

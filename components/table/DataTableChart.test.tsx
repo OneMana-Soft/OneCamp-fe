@@ -282,7 +282,8 @@ describe("a table's chart in a view", () => {
     expect(query.mock.calls[0][1].spec.summaries).toEqual([{ field: "field:amount", fns: ["sum"] }])
     fireEvent.click(screen.getByRole("combobox", { name: "Chart" }))
     fireEvent.click(await screen.findByRole("option", { name: "Pie" }))
-    expect(onLook).toHaveBeenLastCalledWith({ type: "pie", groupBy: "stage", op: "sum", valueField: "amount" })
+    // Its four choices as before; a look also carries the new kinds' (gsheets-views-03), each made good against the fields.
+    expect(onLook).toHaveBeenLastCalledWith(expect.objectContaining({ type: "pie", groupBy: "stage", op: "sum", valueField: "amount" }))
     expect(localStorage.getItem("onecamp:tableChart:t")).toBeNull()
   })
 
@@ -291,7 +292,7 @@ describe("a table's chart in a view", () => {
     localStorage.setItem("onecamp:tableChart:t", JSON.stringify({ chartType: "line", groupBy: "stage", op: "max", valueField: "amount" }))
     const onLook = vi.fn()
     render(<DataTableChart using={USING} tableId="t" fields={fields} rules={NONE} answers={INDEXED} look={null} onLook={onLook} />)
-    await waitFor(() => expect(onLook).toHaveBeenCalledWith({ type: "line", groupBy: "stage", op: "max", valueField: "amount" }))
+    await waitFor(() => expect(onLook).toHaveBeenCalledWith(expect.objectContaining({ type: "line", groupBy: "stage", op: "max", valueField: "amount" })))
     expect(localStorage.getItem("onecamp:tableChart:t")).toBeNull()
   })
 

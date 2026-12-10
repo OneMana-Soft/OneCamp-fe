@@ -298,6 +298,19 @@ describe("CALL-BUG-19: Share says when this browser can't share a screen", () =>
   })
 })
 
+// DESIGN-REVIEWER-1 (9 Dec, uxa6 #1): from 768 to 860 px More was the one control in the floating dock that kept
+// its word under it, so its tile rode 8px above its neighbours and its word hung below the row. Its word is the
+// dock's (DockWord), hidden with theirs from @3xl; its button's name still says it.
+describe("More's word in the dock", () => {
+  it("is the dock's word, hidden with its neighbours' in the floating dock", () => {
+    render(<VideoControls onDisconnect={() => {}} />)
+    const more = screen.getByRole("button", { name: "More call options" }).parentElement!.lastElementChild!
+    expect(more.textContent).toBe("More")
+    expect(more).toHaveAttribute("data-dock-word")
+    expect(more.className).toContain("@3xl:hidden")
+  })
+})
+
 describe("meet-12: what the people running the call hold for you", () => {
   beforeEach(() => localStorage.clear())
   const held = (...h: CallHold[]) => new Set<CallHold>(h)

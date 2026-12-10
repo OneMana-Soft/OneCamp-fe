@@ -17,6 +17,14 @@
  * trail moves: each laser is a still dot where it points, here, and Excalidraw
  * is handed it let go, so it starts no trail and ends one it drew. (The
  * drawer's own trail is Excalidraw's, with no way to turn it off unpatched.)
+ *
+ * The viewer may hide everyone's cursor (miro-20 1, lib/board/cursorsHidden):
+ * none is drawn then, nor anyone's chat; lasers still are. The pointers and
+ * name tags themselves, with the rest of a board's presence (its key, cursor
+ * chat, what each person has selected), are
+ * components/board/boardLive: a chunk of its own once the board is up, which
+ * draws them into this layer, so the board's first load carries only the
+ * layer, the lasers and the choice to hide.
  */
 
 import * as React from "react"
@@ -24,12 +32,11 @@ import type { Collaborator, ExcalidrawImperativeAPI } from "@excalidraw/excalidr
 import { cursorColours } from "@/components/board/boardColours"
 import { type Awareness, useRemoteCursors, useRemoteLasers } from "@/components/board/boardPresence"
 import { prefersReducedMotion } from "@/lib/reducedMotion"
-import { cn } from "@/lib/utils/helpers/cn"
+import { setCursorsHidden, useCursorsHidden } from "@/lib/board/cursorsHidden"
+import { lazyPiece } from "@/lib/lazy/lazyPiece"
 
-/** The pointer's size on screen. */
-const ARROW = { width: 12, height: 16 }
-/** Room a name tag needs to the right of its pointer before it goes to the left. */
-const TAG_ROOM = 160
+const BoardLive = lazyPiece(() => import("@/components/board/boardLive"))
+
 /** A still laser's dot across, with reduced motion. */
 const DOT = 10
 
@@ -44,6 +51,7 @@ export function BoardCursors({
   awareness,
   dark,
   cursors: named = true,
+  publish = true,
 }: {
   api: ExcalidrawImperativeAPI | null
   awareness: Awareness | null | undefined
@@ -51,14 +59,22 @@ export function BoardCursors({
   dark: boolean
   /** Whether everyone's cursor and name are drawn too: a share link's guest sees only the lasers. */
   cursors?: boolean
+  /** Whether this tab shows its own cursor to the others (so its chat and selection too): a guest only while drawing. */
+  publish?: boolean
 }) {
-  const cursors = useRemoteCursors(named ? awareness : null)
-  const colour = React.useCallback((name: string) => cursorColours(name, dark).fill, [dark])
+  const hidden = useCursorsHidden()
+  const everyone = useRemoteCursors(named ? awareness : null)
+  const cursors = hidden ? [] : everyone
+  const colours = React.useCallback((name: string) => cursorColours(name, dark), [dark])
+  const colour = React.useCallback((name: string) => colours(name).fill, [colours])
   const lasers = useRemoteLasers(awareness, colour)
   const still = prefersReducedMotion()
   const [view, setView] = React.useState<View | null>(null)
   const [size, setSize] = React.useState({ width: 0, height: 0 })
   const boxRef = React.useRef<HTMLDivElement>(null)
+  // This layer, once it is on screen: boardLive draws the cursors into it, and reads this screen's pointer and
+  // its keys on the board's own box, its parent.
+  const [layer, setLayer] = React.useState<HTMLElement | null>(null)
 
   // Where the board is scrolled and how far it is zoomed, live.
   React.useEffect(() => {
@@ -87,6 +103,7 @@ export function BoardCursors({
     if (!el) return
     const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight })
     measure()
+    setLayer(el)
     if (typeof ResizeObserver === "undefined") return
     const ro = new ResizeObserver(measure)
     ro.observe(el)
@@ -94,58 +111,44 @@ export function BoardCursors({
   }, [])
 
   return (
-    <div ref={boxRef} aria-hidden="true" data-board-cursors="" className="pointer-events-none absolute inset-0 z-[3] overflow-hidden">
-      {view &&
-        still &&
-        [...lasers].map(
-          ([key, { pointer: p }]) =>
-            p && (
-              <svg
-                key={key}
-                data-laser-dot=""
-                width={DOT}
-                height={DOT}
-                viewBox={`${-DOT / 2} ${-DOT / 2} ${DOT} ${DOT}`}
-                className="absolute left-0 top-0 block"
-                style={{ transform: `translate(${(p.x + view.scrollX) * view.zoom}px, ${(p.y + view.scrollY) * view.zoom}px)`, margin: -DOT / 2 }}
-              >
-                <circle r={DOT / 2} fill={p.laserColor} />
-              </svg>
-            ),
-        )}
-      {view &&
-        cursors.map((c) => {
-          // The board's coordinates on screen, as Excalidraw places them.
-          const x = (c.pointer.x + view.scrollX) * view.zoom
-          const y = (c.pointer.y + view.scrollY) * view.zoom
-          const left = Math.min(Math.max(x, 0), Math.max(0, size.width - ARROW.width))
-          const top = Math.min(Math.max(y, 0), Math.max(0, size.height - ARROW.height))
-          const { fill, text, edge } = cursorColours(c.name, dark)
-          return (
-            <div
-              key={c.key}
-              data-cursor={c.name}
-              data-off-board={left !== x || top !== y ? "" : undefined}
-              className="absolute left-0 top-0"
-              style={{ transform: `translate(${left}px, ${top}px)` }}
-            >
-              <svg width={ARROW.width} height={ARROW.height} viewBox="0 0 12 16" className="block overflow-visible">
-                {c.button === "down" && <circle cx="1" cy="1" r="9" fill="none" stroke={fill} strokeWidth="2" />}
-                <path d="M1 1 L1 14 L4.5 10.5 L10.5 10 Z" fill={fill} stroke={edge} strokeWidth="1.5" strokeLinejoin="round" />
-              </svg>
-              <span
-                data-cursor-tag=""
-                className={cn(
-                  "absolute top-[15px] whitespace-nowrap rounded-sm px-1.5 py-0.5 text-xs font-semibold leading-4",
-                  left > size.width - TAG_ROOM ? "right-[2px]" : "left-[6px]",
-                )}
-                style={{ background: fill, color: text, boxShadow: `0 0 0 1px ${edge}` }}
-              >
-                {c.name}
-              </span>
-            </div>
-          )
-        })}
-    </div>
+    <>
+      <div ref={boxRef} aria-hidden="true" data-board-cursors="" className="pointer-events-none absolute inset-0 z-[3] overflow-hidden">
+        {view &&
+          still &&
+          [...lasers].map(
+            ([key, { pointer: p }]) =>
+              p && (
+                <svg
+                  key={key}
+                  data-laser-dot=""
+                  width={DOT}
+                  height={DOT}
+                  viewBox={`${-DOT / 2} ${-DOT / 2} ${DOT} ${DOT}`}
+                  className="absolute left-0 top-0 block"
+                  style={{ transform: `translate(${(p.x + view.scrollX) * view.zoom}px, ${(p.y + view.scrollY) * view.zoom}px)`, margin: -DOT / 2 }}
+                >
+                  <circle r={DOT / 2} fill={p.laserColor} />
+                </svg>
+              ),
+          )}
+      </div>
+      {api && view && awareness && (
+        <React.Suspense fallback={null}>
+          <BoardLive
+            api={api}
+            awareness={awareness}
+            view={view}
+            size={size}
+            cursors={cursors}
+            named={named}
+            publish={publish}
+            hidden={hidden}
+            setHidden={setCursorsHidden}
+            colours={colours}
+            layer={layer}
+          />
+        </React.Suspense>
+      )}
+    </>
   )
 }

@@ -3,21 +3,28 @@
 import * as React from "react"
 import { useLatch } from "@/hooks/useLatch"
 import { createPortal } from "react-dom"
-import { format, isValid, parse } from "date-fns"
+import { format } from "date-fns"
 
 import { CalendarIcon, Clock } from "@/lib/icons"
 import { cn } from "@/lib/utils/helpers/cn"
 import { clockTime } from "@/lib/utils/date/clock"
+import { dayDate } from "@/lib/utils/timeZone"
 import { inputSizing } from "@/components/ui/input"
 import { useSheetMode } from "@/components/ui/overlayMode"
 import { useSheetPanel } from "@/components/ui/sheetPanels"
 import { PickerSheet } from "@/components/ui/pickerSheet"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { lazyView } from "@/lib/lazy/lazyView"
 
-// The pickers load as a field is pointed at, focused or opened (date-field-panels).
+// The pickers load as a field is pointed at, focused or opened (date-field-panels), and the popover's parts with
+// them (popoverOnDemand), in once Radix's code is too (its loadPopover, which never throws): a field's first load
+// brings none of it (MAIN's size ruling, 23 Nov). The parts come by import(): a static one put them in every group
+// that holds the field, and the task panel's lazy pool re-paired (MAIN, 30 Nov; lib/ui/dateFieldChunkGuard.test.ts).
 const panels = lazyView(() => import("@/components/ui/date-field-panels"))
-const warmPanels = () => void panels.prefetch()
+const parts = lazyView(() => import("@/components/ui/popoverOnDemand").then((m) => m.loadPopover().then(() => m)))
+const warm = () => {
+  void panels.prefetch()
+  void parts.prefetch()
+}
 
 /**
  * ONE DATE FIELD AND ONE TIME FIELD (INTERACTION_SPEC D14, PG2-06), in place
@@ -30,6 +37,26 @@ const warmPanels = () => void panels.prefetch()
  * DateProperty) is another. Every time opens the one time picker
  * (TimePicker), the same two ways.
  */
+
+type Trigger = React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement> & { "data-state"?: string }>
+
+/**
+ * A picker's trigger as the field draws it itself: a phone's sheet opens by
+ * it, and where overlays float it stands in for the popover's until the
+ * field's first open with their parts in. A press does `press` unless the
+ * trigger's own handler stopped it.
+ */
+function own(trigger: React.ReactElement, press: () => void, props: Trigger["props"]) {
+  const button = trigger as Trigger
+  const { onClick } = button.props
+  return React.cloneElement(button, {
+    ...props,
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+      onClick?.(event)
+      if (!event.defaultPrevented) press()
+    },
+  })
+}
 
 /**
  * Where a picker opens, the same panel each way (design/drawers-v3 §1.5): by
@@ -65,18 +92,19 @@ function PickerFrame({
   React.useEffect(() => {
     if (open && !loaded) panels.warm().catch(() => onOpenChange(false))
   }, [open, loaded, onOpenChange])
+  // The popover's parts the same way. Until its first open with them and its
+  // picker in, the field's trigger is its own, drawn as theirs draws it, so
+  // a field pressed early keeps its focus until the popover takes it.
+  const pop = parts.useLoaded(false)
+  React.useEffect(() => {
+    if (open && !sheet && !pop) parts.warm().catch(() => onOpenChange(false))
+  }, [open, sheet, pop, onOpenChange])
+  const held = useLatch(!sheet && open && !!pop && !!loaded)
   if (sheet) {
-    const button = trigger as React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement>>
-    const opener = button.props.onClick
     return (
       <>
-        {React.cloneElement(button, {
-          "aria-expanded": open,
-          onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
-            opener?.(event)
-            if (!event.defaultPrevented) onOpenChange(true)
-          },
-        })}
+        {/* A button as the popover's trigger is, never the submit of a form it is drawn in. */}
+        {own(trigger, () => onOpenChange(true), { type: (trigger as Trigger).props.type ?? "button", "aria-expanded": open })}
         {inSheet ? (host && children ? createPortal(children, host) : null) : used ? (
           <PickerSheet label={label} open={open} onOpenChange={onOpenChange} detent={detent}>
             {children}
@@ -85,9 +113,23 @@ function PickerFrame({
       </>
     )
   }
+  const shown = open && !!loaded
+  if (!held || !pop) {
+    const { type, onPointerEnter, onFocus } = (trigger as Trigger).props
+    // Drawn and toggled as popoverOnDemand.tsx:62-79's trigger: keep the two in step.
+    return own(trigger, () => onOpenChange(!shown), {
+      type: type ?? "button",
+      "aria-haspopup": "dialog",
+      "aria-expanded": shown,
+      "data-state": shown ? "open" : "closed",
+      onPointerEnter: (event) => (onPointerEnter?.(event), warm()),
+      onFocus: (event) => (onFocus?.(event), warm()),
+    })
+  }
+  const { Popover, PopoverContent, PopoverTrigger } = pop
   return (
-    <Popover open={open && !!loaded} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild onPointerEnter={warmPanels} onFocus={warmPanels}>{trigger}</PopoverTrigger>
+    <Popover open={shown} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild onPointerEnter={warm} onFocus={warm}>{trigger}</PopoverTrigger>
       <PopoverContent data-overlay-holds-body="" collisionPadding={8} className={cn("content-float rounded-xl bg-pop p-0 shadow-e3", floatClassName)} align="start">
         {/* The body (app/overlay.css): a short window scrolls it, never runs it off the screen. */}
         <div data-overlay-body="" className="-mx-1 min-h-0 p-1">
@@ -218,12 +260,6 @@ interface FieldProps {
 
 const DAY = "yyyy-MM-dd"
 
-function dayOf(value: string | undefined): Date | undefined {
-  if (!value) return undefined
-  const d = parse(value, DAY, new Date())
-  return isValid(d) ? d : undefined
-}
-
 /** "09:30" as minutes from midnight; null when it isn't a time. */
 export function minutesOf(value: string | undefined): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(value ?? "")
@@ -345,7 +381,7 @@ function Field({
 
 /** A date, picked from the date picker. `min` and `max` ("yyyy-MM-dd") bound what can be picked. */
 export function DateField({ min, max, ...props }: FieldProps & { min?: string; max?: string }) {
-  const day = dayOf(props.value)
+  const day = dayDate(props.value)
   return (
     <Field
       icon={CalendarIcon}
@@ -359,8 +395,8 @@ export function DateField({ min, max, ...props }: FieldProps & { min?: string; m
           open={open}
           onOpenChange={setOpen}
           value={day}
-          from={dayOf(min)}
-          to={dayOf(max)}
+          from={dayDate(min)}
+          to={dayDate(max)}
           clearable={!props.required}
           onPick={(d) => props.onChange(d ? format(d, DAY) : "")}
         />

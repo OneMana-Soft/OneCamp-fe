@@ -107,6 +107,17 @@ describe("chat headers stay consistent", () => {
     expect(parts).toContain("DropdownMenuRadioGroup")
   })
 
+  it("never cycles notifications on a phone either: the sheets list the levels to choose from", () => {
+    // UX review 7 Dec, A29: a phone's options sheets moved to the next level
+    // on a tap, and a DM's and a group's wrote twice (the row and its bell).
+    for (const f of ["channelOptionsDrawer", "chatOptionsDrawer", "groupChatOptionsDrawer"]) {
+      const src = readFileSync(`components/drawers/${f}.tsx`, "utf8")
+      expect(src).not.toContain("getNextNotification")
+      expect(src).not.toContain("NotificationBell")
+      expect(src).toContain("<NotificationChoiceRows")
+    }
+  })
+
   it("puts the More menus on the floating material at w-64, destructive items in ink", () => {
     expect(channel).toContain('<DropdownMenuContent align="end" className="pop-surface w-64 p-1">')
     expect(channel).not.toMatch(/bg-destructive/)

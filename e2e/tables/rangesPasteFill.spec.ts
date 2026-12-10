@@ -525,8 +525,16 @@ for (const phone of [false, true]) {
     await expect.poll(sets, { timeout: 15_000 }).toEqual(["edit", "create undone", "edit undone"])
     await expect(doneLane.getByText("Zeta"), "and stays out of Done once the board reads again").toHaveCount(0)
 
-    // The calendar: a row added on 3 November (on a phone, its day picked first), its create held.
+    // The calendar: a row added on 3 November (on a phone, its day picked first), its create held. The calendar opens
+    // on today's month, so it is walked to the rows' own, November 2026, by its month buttons first (once the
+    // test ran outside November, 3 November was never drawn).
     await press(page.getByRole("button", { name: "Calendar" }))
+    const monthNav = page.locator("[data-calendar-month-nav]:visible")
+    await expect(monthNav).toHaveCount(1, { timeout: 15_000 })
+    const now = new Date()
+    const monthsPast = (now.getFullYear() - 2026) * 12 + now.getMonth() - 10
+    for (let i = 0; i < Math.abs(monthsPast); i++) await press(monthNav.getByRole("button", { name: monthsPast > 0 ? "Previous month" : "Next month" }))
+    await expect(monthNav).toContainText("November 2026")
     if (phone) await press(page.getByRole("button", { name: /^Tuesday 3 November, / }))
     held = await holdPosts(page, "/rows")
     // At 1280 a day's + shows on hover or focus: reached here by focus, then Enter.

@@ -1,10 +1,13 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { Editor } from "@tiptap/core"
 import "@/components/docEditor/registry"
 import { extensionsFor, loadBlocks } from "@/components/docEditor/registry/factory"
 import { ALL_EDITIONS, bareContext } from "@/components/docEditor/registry/manifest"
 import { shortcutDialogGroups, shortcutRowsFor } from "@/components/docEditor/registry/shortcuts"
 import type { EditorKind } from "@/components/docEditor/registry/types"
+import type { LinkSelectionEvent } from "@/components/minimal-tiptap/components/link/linkSelection"
+import { shortcutGroups } from "@/lib/keys/chatKeys"
+import { chordWords } from "@/lib/keys/chord"
 
 // MC-4: Slack's formatting keys did nothing in a message box, or something
 // else. They work there now beside ours, through the shortcut table: ⌘⇧X
@@ -88,7 +91,7 @@ describe("Slack's keys in a message box", () => {
 
   it("are the only keys the table binds in a message box or a task", () => {
     const bound = (kind: EditorKind) => shortcutRowsFor(kind, ALL_EDITIONS).filter((r) => r.run).map((r) => r.keys)
-    expect(bound("chat")).toEqual(["Mod-Shift-x", "Mod-Shift-9", "Mod-Alt-Shift-c"])
+    expect(bound("chat")).toEqual(["Mod-Shift-x", "Mod-Shift-u", "Mod-Shift-f", "Mod-Shift-9", "Mod-Alt-Shift-c"])
     expect(bound("task")).toEqual([])
   })
 
@@ -101,7 +104,48 @@ describe("Slack's keys in a message box", () => {
     const ways = (label: string) => groups.flatMap((g) => g.rows).find((r) => r.label === label)!.ways.map((w) => w.join(""))
     expect(ways("Strikethrough")).toEqual(["⌘⇧S", "⌘⇧X"])
     expect(ways("Quote")).toEqual(["⌘⇧B", "⌘⇧9", '"'])
-    expect(ways("Code block")).toEqual(expect.arrayContaining(["⌘⌥8", "⌘⌥⇧C", "```"]))
-    expect(ways("Code block")).toHaveLength(3)
+    // ⌘⇧⏎ too: Slack's snippet key (slack-11), on the same row.
+    expect(ways("Code block")).toEqual(expect.arrayContaining(["⌘⌥8", "⌘⌥⇧C", "⌘⇧⏎", "```"]))
+    expect(ways("Code block")).toHaveLength(4)
+  })
+})
+
+// slack-11 (7 Dec): the rest of Slack's composer keys, from its published list. ⌘⇧⏎ is its "Create a new
+// snippet": OneCamp has no snippets, so a code block. ⌘⇧U links the chosen text (the link bar's form), where
+// the underline extension's own ⌘⇧U used to underline; ⌘U still does. ⌘⇧F applies the box's Markdown.
+describe("Slack's other keys in a message box", () => {
+  it("make a code block on ⌘⇧⏎, Slack's snippet key", () => {
+    const e = editor("chat", "<p>select 1</p>")
+    expect(press(e, "Mod-Shift-Enter")).toBe(true)
+    expect(e.getHTML()).toContain("<pre")
+  })
+
+  it("ask the link bar for its form on ⌘⇧U, and underline nothing; ⌘U still underlines", () => {
+    const e = editor("chat", "<p>ship it</p>")
+    let asked = 0
+    e.view.dom.addEventListener("onecamp:link-selection" satisfies LinkSelectionEvent, (ev) => {
+      asked++
+      ev.preventDefault()
+    })
+    expect(press(e, "Mod-Shift-u")).toBe(true)
+    expect(asked).toBe(1)
+    expect(e.getHTML()).not.toContain("<u>")
+    expect(press(e, "Mod-u")).toBe(true)
+    expect(e.getHTML()).toContain("<u>")
+  })
+
+  it("apply the box's Markdown on ⌘⇧F; an empty box lets the press go on", async () => {
+    const e = editor("chat", "<p>ship **it** now</p>")
+    expect(press(e, "Mod-Shift-f")).toBe(true)
+    await vi.waitFor(() => expect(e.getHTML()).toContain("<strong>it</strong>"))
+    expect(e.getText()).toBe("ship it now")
+    const empty = editor("chat", "<p></p>")
+    expect(press(empty, "Mod-Shift-f")).toBe(false)
+  })
+
+  it("are what the app's key list names for the composer: each of its chords is bound in a message box", () => {
+    const bound = shortcutRowsFor("chat", ALL_EDITIONS).filter((r) => r.run).flatMap((r) => [r.keys!, ...(r.alt ?? [])].map(chordWords))
+    const listed = shortcutGroups({ ai: true, lists: { go: [], list: [], split: [], calendar: () => [], words: chordWords } }).find((g) => g.title === "Composer")!.rows
+    for (const r of listed.filter((r) => r.keys.includes("Shift + ") && r.keys.startsWith("Ctrl/⌘"))) expect(bound, r.keys).toContain(r.keys)
   })
 })

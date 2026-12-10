@@ -41,6 +41,7 @@ import { FrameGlyph, FramePresetList } from "@/components/board/framePresets"
 import { newElementId } from "@/lib/board/ids"
 import { onEscape } from "@/lib/keys/onEscape"
 import type { BoardSelection } from "@/components/board/boardWorkbench"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 const COLOUR_KEY = "onecamp:board:noteColour"
 
@@ -123,6 +124,13 @@ export default function StickyTool({
   const [armed, setArmed] = React.useState(false)
   const [colour, setColour] = React.useState<NoteColourId>("yellow")
   React.useEffect(() => setColour(savedColour()), [])
+  // The frame sizes close on a pick, as the phone's Frames sheet does (framesPanel): open after one, the next press
+  // on Frame shut them, and a size pressed then fell on their exit, which takes no press (app/overlay.css; wZ40y).
+  const [sizesOpen, setSizesOpen] = React.useState(false)
+  const pick = (then: () => void) => {
+    setSizesOpen(false)
+    then()
+  }
   const pickColour = (c: NoteColourId) => {
     setColour(c)
     try {
@@ -259,7 +267,7 @@ export default function StickyTool({
       const notes = lines.map((t, i) => noteSkeleton({ id: newElementId("note"), x: spots[i].x, y: spots[i].y, text: t, colour: latest.current.colour, style: latest.current.style }))
       void addNotes(api, notes).then((ids) => {
         const made = (api.getSceneElements() as unknown as SceneElement[]).filter((x) => ids.includes(x.id))
-        if (made.length) api.scrollToContent(made as never, { fitToContent: true, animate: true })
+        if (made.length) jumpToContent(api, made, { fitToContent: true, animate: true })
       })
     }
     window.addEventListener("paste", onPaste, true)
@@ -312,7 +320,7 @@ export default function StickyTool({
             </PopoverContent>
           </Popover>
           <ClusterDivider />
-          <Popover>
+          <Popover open={sizesOpen} onOpenChange={setSizesOpen}>
             <PopoverTrigger asChild>
               <ClusterButton label="Frame">
                 <FrameGlyph />
@@ -320,11 +328,11 @@ export default function StickyTool({
             </PopoverTrigger>
             <PopoverContent side="top" align="start" sideOffset={10} className="content-float w-64 rounded-xl bg-pop p-1.5 shadow-e3" data-frame-presets="">
               <p className="px-2 pb-1 pt-1.5 text-meta font-medium text-ink-3">Add a frame</p>
-              <FramePresetList onPick={(id) => void addPresetFrame(api, id)} />
+              <FramePresetList onPick={(id) => pick(() => void addPresetFrame(api, id))} />
               <div className="mt-1 border-t border-line pt-1">
                 <button
                   type="button"
-                  onClick={() => api.setActiveTool({ type: "frame" })}
+                  onClick={() => pick(() => api.setActiveTool({ type: "frame" }))}
                   className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-ui text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                 >
                   <span aria-hidden="true" className="flex w-6 justify-center text-ink-3">
@@ -335,7 +343,7 @@ export default function StickyTool({
                 </button>
                 <button
                   type="button"
-                  onClick={onFrames}
+                  onClick={() => pick(onFrames)}
                   className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-ui text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                 >
                   <span aria-hidden="true" className="w-6" />

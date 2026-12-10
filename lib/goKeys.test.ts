@@ -7,6 +7,10 @@ describe("go keys", () => {
     expect(goTarget("T")).toBe("/app/myTask")
     expect(goTarget("z")).toBeNull()
   })
+  it("go to Threads on G then F (the threads you follow): no browser keeps it, as it keeps Ctrl/⌘+Shift+T", () => {
+    expect(goTarget("f")).toBe("/app/inbox?tab=threads")
+    expect(GO_KEYS.find((g) => g.key === "f")?.label).toBe("Threads")
+  })
   it("use each letter once", () => {
     const keys = GO_KEYS.map((g) => g.key)
     expect(new Set(keys).size).toBe(keys.length)

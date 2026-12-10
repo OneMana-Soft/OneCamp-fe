@@ -2,14 +2,14 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useFetch } from "@/hooks/useFetch"
-import { OWN_ERRORS } from "@/lib/axiosInstance"
+import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
-import { fieldKeyDown, isComposingKey } from "@/lib/keys/ime"
-import { Plus, Loader2, Search, MoreHorizontal, Pencil, Trash2, ArrowUpRight, RotateCcw, Upload, Download } from "@/lib/icons"
+import { fieldKeyDown } from "@/lib/keys/ime"
+import { Plus, Search, MoreHorizontal, Pencil, Trash2, ArrowUpRight, RotateCcw, Upload, Download, ChevronRight, Layers } from "@/lib/icons"
 import { DataTable, createTable, deleteTable, updateTable } from "@/services/tableService"
 import { useConfirm } from "@/hooks/useConfirm"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -20,11 +20,13 @@ import { SpotImported, SpotSearch } from "@/components/ui/graphics"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { relativeTime } from "@/lib/utils/relativeTime"
 import { cn } from "@/lib/utils/helpers/cn"
-import { tablePath } from "@/lib/tables/route"
+import { tablePath, tablesPath } from "@/lib/tables/route"
 import { restoreTable } from "@/lib/tables/ledger"
 import { useUndoToast } from "@/components/table/ledger/useUndoToast"
 import { areaHue } from "@/lib/areas"
 import { lazyView } from "@/lib/lazy/lazyView"
+import { splitMoreClass } from "@/lib/ui/splitButton"
+import type { BaseItem, BaseSheet } from "@/components/table/bases/BaseSheets"
 
 /**
  * The deleted tables (TablesTrash): a chunk of its own, with its dialog and a
@@ -39,9 +41,25 @@ const trashFailed = ({ detail, retry }: { detail?: string; retry: () => void }) 
   <ErrorState compact subject="the trash" onRetry={retry} detail={detail} />
 )
 const warmTrash = () => void TrashPart.prefetch()
+
+/**
+ * Tables from a template (gsheets-structure-05): the Templates gallery on its
+ * tables, OneCamp's five and the team's own, as the docs home opens it on its
+ * docs (?kind=doc). A link, so this page loads nothing more for it.
+ */
+const TABLE_TEMPLATES_HREF = "/app/templates?kind=table"
 /** A spreadsheet into tables (ImportSheetDialog): its own chunk, warmed as the pointer or the focus reaches Import. */
 const ImportPart = lazyView(() => import("@/components/table/import/ImportSheetDialog"))
 const warmImport = () => void ImportPart.prefetch()
+
+/**
+ * Bases (airtable-17): the list by base, a base's home, New base and Move to
+ * base, a chunk of their own, asked for with the list's
+ * reads. The list's client, toast and confirm go in as props.
+ */
+const BasesPart = lazyView(() => import("@/components/table/bases/BaseSheets"))
+const warmBases = () => void BasesPart.prefetch()
+const basePath = (id: string) => `${tablesPath()}?base=${encodeURIComponent(id)}`
 
 /** A key on the page that isn't typed into a field. */
 function pageKey(e: KeyboardEvent): boolean {
@@ -62,6 +80,15 @@ export default function TablesPage() {
   const confirm = useConfirm()
   // The page shows a failed load itself, with Try again: no second, toast-borne copy.
   const { data, isLoading, isError, mutate } = useFetch<{ data: DataTable[] }>(GetEndpointUrl.GetTables, undefined, undefined, OWN_ERRORS)
+  // The bases, read with the tables: a server without them (or a failed read) leaves the list as one.
+  const { data: baseData, mutate: mutateBases } = useFetch<{ data: BaseItem[] }>("/bases", undefined, undefined, OWN_ERRORS)
+  const bases = React.useMemo(() => baseData?.data || [], [baseData])
+  // A base's home is the address's (?base=): a link, Back and an install open and close it.
+  const openBase = useSearchParams()?.get("base") || null
+  // The chunk is asked for with the list's reads (their effects run together), never after them.
+  React.useEffect(warmBases, [])
+  const [only, setOnly] = React.useState<string | null>(null)
+  const [baseSheet, setBaseSheet] = React.useState<BaseSheet | null>(null)
   const [creating, setCreating] = React.useState(false)
   const [query, setQuery] = React.useState("")
   const [renaming, setRenaming] = React.useState<string | null>(null)
@@ -82,14 +109,16 @@ export default function TablesPage() {
   const handleCreate = React.useCallback(async () => {
     setCreating(true)
     try {
-      const t = await createTable({ name: "Untitled table", visibility: "workspace" })
+      // Into the base the switcher shows, when the person may add to it.
+      const into = bases.find((b) => b.id === only && b.can_add && !b.is_default)
+      const t = await createTable({ name: "Untitled table", visibility: "workspace", base_id: into?.id } as Parameters<typeof createTable>[0])
       router.push(tablePath(t.id))
     } catch {
       // surfaced by interceptor
     } finally {
       setCreating(false)
     }
-  }, [router])
+  }, [router, bases, only])
 
   // T makes a table, / searches.
   React.useEffect(() => {
@@ -153,6 +182,113 @@ export default function TablesPage() {
     }
   }
 
+  const deps = React.useMemo(
+    () => ({
+      call: axiosInstance,
+      own: OWN_ERRORS,
+      toast,
+      confirm,
+      openTable: (id: string) => router.push(tablePath(id)),
+      openBase: (id: string) => router.push(basePath(id)),
+      closeBase: () => router.push(tablesPath()),
+      refresh: () => {
+        void mutate()
+        void mutateBases()
+      },
+      ago: relativeTime,
+    }),
+    [toast, confirm, router, mutate, mutateBases],
+  )
+  const moveTo = (t: DataTable) => setBaseSheet({ kind: "move", table: t })
+  const grouped = bases.length > 1
+
+  // A table's row: its link (or its name being typed over) and its More menu.
+  const row = (t: DataTable, i: number) => (
+    <li
+      key={t.id}
+      style={{ "--i": i } as React.CSSProperties}
+      className="content-event-in group relative flex min-h-14 items-center gap-3 rounded-lg px-3 transition-colors duration-[140ms] after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-line after:content-[''] last:after:hidden hover:bg-hover hover:after:opacity-0 [@media(hover:none)]:min-h-[60px]"
+    >
+      {renaming === t.id ? (
+        <div className="flex min-w-0 flex-1 items-center gap-3 py-2">
+          <TableGlyph icon={t.icon} id={t.id} />
+          <input
+            autoFocus
+            defaultValue={t.name}
+            aria-label="Table name"
+            maxLength={120}
+            onBlur={(e) => void handleRename(t, e.target.value)}
+            data-escape-own=""
+            onKeyDown={fieldKeyDown((e) => {
+              if (e.key === "Enter") e.currentTarget.blur()
+              if (e.key === "Escape") setRenaming(null)
+            })}
+            className="h-8 min-w-0 flex-1 rounded-lg bg-raised px-2 text-ui font-medium shadow-e1 outline-none focus:focus-halo"
+          />
+        </div>
+      ) : (
+        <Link
+          href={tablePath(t.id)}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-2 outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        >
+          <TableGlyph icon={t.icon} id={t.id} />
+          <span className="min-w-0">
+            <span className="block truncate text-ui font-medium text-ink">{t.name}</span>
+            <span className="block truncate text-meta text-ink-3">
+              {[t.description, t.visibility === "private" ? "Private" : null, t.updated_at ? `edited ${relativeTime(t.updated_at)}` : null]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </span>
+        </Link>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`More for ${t.name}`}
+            className="pointer-events-none size-7 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=open]:pointer-events-auto data-[state=open]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:size-11 [@media(hover:none)]:opacity-100"
+          >
+            <MoreHorizontal className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className="content-float w-52 rounded-xl p-1 shadow-e3"
+          // Rename opens its input once the menu has gone: while open, the
+          // menu holds the focus, and took it back from the new input,
+          // which ended the rename before a key was typed.
+          onCloseAutoFocus={(e) => {
+            if (renameNext.current !== t.id) return
+            renameNext.current = null
+            e.preventDefault()
+            setRenaming(t.id)
+          }}
+        >
+          <DropdownMenuItem asChild>
+            <Link href={tablePath(t.id)}>
+              <ArrowUpRight /> Open
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => (renameNext.current = t.id)}>
+            <Pencil /> Rename
+          </DropdownMenuItem>
+          {grouped && t.can_manage ? (
+            <DropdownMenuItem onSelect={() => moveTo(t)} onPointerEnter={warmBases} onFocus={warmBases}>
+              {/* The bases' own icon (BaseSheets' Start here): ArrowUpRight is Open's, one line above, "goes to another page" (DESIGN-REVIEWER-3 item 7). */}
+              <Layers /> Move to base…
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem className="text-danger-ink focus:text-danger-ink" onSelect={() => handleDelete(t)}>
+            <Trash2 /> Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </li>
+  )
+
   const count = tables.length
   return (
     <div className="mx-auto w-full max-w-[944px] px-4 pb-16 pt-6 sm:px-8 sm:pt-8" data-tables-page="">
@@ -197,14 +333,39 @@ export default function TablesPage() {
             <Upload className="size-3.5" />
             <span className="hidden sm:inline">Import</span>
           </Button>
-          <Button onClick={handleCreate} busy={creating} size="sm" className="gap-1.5">
-            <Plus className="size-3.5" />
-            New table
-            <kbd className="kbd ml-0.5 hidden sm:inline-flex">T</kbd>
-          </Button>
+          {/* New table, split as New doc is (components/doc/NewDocButton): its main half makes a blank table, the chevron offers a template. */}
+          <div className="inline-flex shrink-0 items-stretch" data-new-table-button="">
+            <Button onClick={handleCreate} busy={creating} size="sm" className="rounded-r-none">
+              <Plus className="size-3.5" />
+              New table
+              <kbd className="kbd ml-0.5 hidden sm:inline-flex">T</kbd>
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" aria-label="More ways to start a table" disabled={creating} className={splitMoreClass}>
+                  {/* The chevron this page already draws, turned down: a new icon here would re-cut the chunks it shares (tplw234 WHY.md). */}
+                  <ChevronRight className="size-3.5 rotate-90" />
+                </Button>
+              </DropdownMenuTrigger>
+              {/* The item's own classes space and size its icon. "From a template…" goes to the gallery: the arrow says so. */}
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild>
+                  <Link href={TABLE_TEMPLATES_HREF}>
+                    <ArrowUpRight className="text-ink-3" />
+                    From a template…
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setBaseSheet({ kind: "new" })} onPointerEnter={warmBases} onFocus={warmBases}>
+                  <Plus className="text-ink-3" />
+                  New base…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       </div>
       {importing ? <ImportPart.View fallback={null} render={(m) => <m.ImportSheetDialog onClose={() => setImporting(false)} onDone={() => void mutate()} />} /> : null}
+      {openBase || baseSheet ? <BasesPart.View fallback={null} render={(m) => <m.Sheets deps={deps} home={openBase} sheet={baseSheet} bases={bases} onSheet={setBaseSheet} />} /> : null}
       {trashOpen ? <TrashPart.View fallback={null} render={(m) => <m.TablesTrash onClose={() => setTrashOpen(false)} onRestored={() => void mutate()} renderFailed={trashFailed} />} /> : null}
 
       {isLoading ? (
@@ -222,7 +383,7 @@ export default function TablesPage() {
       ) : isError ? (
         // Before the empty check: a failed request also leaves the list empty.
         <ErrorState subject="your tables" onRetry={() => void mutate()} className="rounded-xl bg-sunken px-6 py-16" />
-      ) : tables.length === 0 ? (
+      ) : tables.length === 0 && bases.length <= 1 ? (
         <EmptyState
           tone="accent"
           illustration={<SpotImported hue={areaHue("tables")} />}
@@ -231,9 +392,16 @@ export default function TablesPage() {
           className="px-6 py-16"
           action={
             // Secondary: New table is already the page's one primary, above.
-            <Button size="sm" variant="secondary" onClick={handleCreate} disabled={creating} className="gap-1.5">
-              <Plus className="size-3.5" /> New table
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="sm" variant="secondary" onClick={handleCreate} disabled={creating} className="gap-1.5">
+                <Plus className="size-3.5" /> New table
+              </Button>
+              <Button asChild size="sm" variant="secondary">
+                <Link href={TABLE_TEMPLATES_HREF}>
+                  <ArrowUpRight className="size-3.5" /> Start from a template
+                </Link>
+              </Button>
+            </div>
           }
         />
       ) : shown.length === 0 ? (
@@ -249,87 +417,12 @@ export default function TablesPage() {
         />
       ) : (
         <ul className="-mx-3" data-tables-list="">
-          {shown.map((t, i) => (
-            <li
-              key={t.id}
-              style={{ "--i": i } as React.CSSProperties}
-              className="content-event-in group relative flex min-h-14 items-center gap-3 rounded-lg px-3 transition-colors duration-[140ms] after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-line after:content-[''] last:after:hidden hover:bg-hover hover:after:opacity-0 [@media(hover:none)]:min-h-[60px]"
-            >
-              {renaming === t.id ? (
-                <div className="flex min-w-0 flex-1 items-center gap-3 py-2">
-                  <TableGlyph icon={t.icon} id={t.id} />
-                  <input
-                    autoFocus
-                    defaultValue={t.name}
-                    aria-label="Table name"
-                    maxLength={120}
-                    onBlur={(e) => void handleRename(t, e.target.value)}
-                    data-escape-own=""
-                    onKeyDown={fieldKeyDown((e) => {
-                      if (e.key === "Enter") e.currentTarget.blur()
-                      if (e.key === "Escape") setRenaming(null)
-                    })}
-                    className="h-8 min-w-0 flex-1 rounded-lg bg-raised px-2 text-ui font-medium shadow-e1 outline-none focus:focus-halo"
-                  />
-                </div>
-              ) : (
-                <Link
-                  href={tablePath(t.id)}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-2 outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                >
-                  <TableGlyph icon={t.icon} id={t.id} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-ui font-medium text-ink">{t.name}</span>
-                    <span className="block truncate text-meta text-ink-3">
-                      {[t.description, t.visibility === "private" ? "Private" : null, t.updated_at ? `edited ${relativeTime(t.updated_at)}` : null]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </span>
-                </Link>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`More for ${t.name}`}
-                    className="pointer-events-none size-7 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=open]:pointer-events-auto data-[state=open]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:size-11 [@media(hover:none)]:opacity-100"
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="content-float w-52 rounded-xl p-1 shadow-e3"
-                  // Rename opens its input once the menu has gone: while open, the
-                  // menu holds the focus, and took it back from the new input,
-                  // which ended the rename before a key was typed.
-                  onCloseAutoFocus={(e) => {
-                    if (renameNext.current !== t.id) return
-                    renameNext.current = null
-                    e.preventDefault()
-                    setRenaming(t.id)
-                  }}
-                >
-                  <DropdownMenuItem asChild>
-                    <Link href={tablePath(t.id)}>
-                      <ArrowUpRight /> Open
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => (renameNext.current = t.id)}>
-                    <Pencil /> Rename
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem className="text-danger-ink focus:text-danger-ink" onSelect={() => handleDelete(t)}>
-                    <Trash2 /> Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </li>
-          ))}
+          {grouped ? null : shown.map(row)}
         </ul>
       )}
+      {grouped && !isLoading && !isError && (shown.length > 0 || !query.trim()) ? (
+        <BasesPart.View fallback={<ul className="-mx-3">{shown.map(row)}</ul>} render={(m) => <m.BaseGroups bases={bases} tables={shown} only={only} onOnly={setOnly} row={row} onOpen={deps.openBase} searching={!!query.trim()} />} />
+      ) : null}
     </div>
   )
 }

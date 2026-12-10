@@ -3,12 +3,12 @@
 // One widget on a dashboard (B9-b3): its frame, its name, the saved view it
 // reads (B9-b4), and its menu: a chart's CSV for every reader (linear-32), and
 // for its keepers, its changes; inside, what the server worked out for the reader,
-// drawn by the report's own pieces (SvgChart, components/reports/insightParts)
-// so a number reads the same here as on Reports.
+// drawn by the report's own pieces (SvgChart through components/charts/svgChartPart,
+// components/reports/insightParts) so a number reads the same here as on Reports.
 
 import Link from "next/link"
 import * as React from "react"
-import SvgChart from "@/components/charts/SvgChart"
+import { SvgChartPart } from "@/components/charts/svgChartPart"
 import { GoalProgress, PaceWords } from "@/components/goals/GoalProgress"
 import { ControlChart, InStatus, SpreadTile, type Measure } from "@/components/reports/insightParts"
 import { Stat } from "@/components/reports/stat"
@@ -155,9 +155,10 @@ function Breakdown({ data }: { data: BreakdownData }) {
   const rows = rowsOf(data)
   const effort = !!data.slices && data.measure === "effort"
   const done = rows.some((r) => r.done !== undefined)
-  // By SLA, the server sends nothing for a project whose SLA state its viewer doesn't read (SLAs off, a guest).
+  // By SLA, the server sends nothing for a project whose SLA state its viewer doesn't read: SLAs off and a
+  // reader who can't read them (a guest) look the same (business/Project/insights.go), so the line claims neither (V-1180).
   if (rows.length === 0)
-    return <p className="py-4 text-sm text-ink-2">{data.by === "sla" ? "No SLA state to count: no project here has SLAs on." : "Nothing open or done to count."}</p>
+    return <p className="py-4 text-sm text-ink-2">{data.by === "sla" ? "No SLA state to count." : "Nothing open or done to count."}</p>
   const head = (label: string, w: string) => (
     <th scope="col" className={cn(w, "pb-1.5 text-right font-[510]")}>
       {label}
@@ -183,7 +184,7 @@ function Breakdown({ data }: { data: BreakdownData }) {
                 {r.name}
               </th>
               <td className="text-right text-ink-2">{r.open}</td>
-              {!effort && <td className={cn("text-right", r.overdue ? "font-[510] text-danger" : "text-ink-2")}>{count(r.overdue ?? 0)}</td>}
+              {!effort && <td className={cn("text-right", r.overdue ? "font-[510] text-danger-ink" : "text-ink-2")}>{count(r.overdue ?? 0)}</td>}
               {done && <td className="text-right text-ink-2">{r.done}</td>}
             </tr>
           ))}
@@ -233,12 +234,12 @@ function Body({ widget, result, now, compact }: { widget: Widget; result: Widget
   switch (widget.kind) {
     case "throughput": {
       const t = d as { weeks: string[]; done: number[]; added: number[] }
-      return <SvgChart chart={{ ...throughputChart({ weeks: t.weeks ?? [], done: t.done ?? [], added: t.added ?? [] }), title: "" }} empty={`Nothing done or added in these ${weeks} weeks.`} className="my-0" />
+      return <SvgChartPart chart={{ ...throughputChart({ weeks: t.weeks ?? [], done: t.done ?? [], added: t.added ?? [] }), title: "" }} empty={`Nothing done or added in these ${weeks} weeks.`} className="my-0" />
     }
     case "flow": {
       const f = d as { weeks: string[]; flow?: FlowWeek[] }
       const chart = flowChart({ weeks: f.weeks ?? [], flow: f.flow })
-      return chart ? <SvgChart chart={{ ...chart, title: "" }} className="my-0" /> : <p className="py-4 text-sm text-ink-2">No work stood open or got done in these {weeks} weeks.</p>
+      return chart ? <SvgChartPart chart={{ ...chart, title: "" }} className="my-0" /> : <p className="py-4 text-sm text-ink-2">No work stood open or got done in these {weeks} weeks.</p>
     }
     case "control_chart":
       return <Control widget={widget} data={d} now={now} compact={compact} />

@@ -1,7 +1,6 @@
-import { appMutate, patchCached } from "@/lib/swrMutate";
+import { patchCached } from "@/lib/swrMutate";
 
 import { GetEndpointUrl } from "@/services/endPoints";
-import { INBOX_UNREAD } from "@/lib/activity/inboxBadge";
 import type { ChannelInfoInterface, ChannelInfoListInterfaceResp } from "@/types/channel";
 import type { UserProfileInterface } from "@/types/user";
 
@@ -96,9 +95,4 @@ export function clearChatUnread(groupingId: string, count = 0): void {
     patchCached<UserProfileInterface>(GetEndpointUrl.GetUserLatestChatList, (cached) =>
         cached.data ? withField(cached, "data", zeroDms(cached.data)) : cached,
     );
-}
-
-/** The Inbox badge reads the server's count again (lib/activity/inboxBadge). */
-export function recountInbox(): void {
-    void appMutate(INBOX_UNREAD);
 }

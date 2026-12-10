@@ -116,4 +116,19 @@ describe("the board's overlays on the app's scale", () => {
     const z = (name: string) => Number(scale.match(new RegExp(`--z-${name}: (\\d+);`))?.[1])
     for (const over of ["popover", "dropdown", "confirm", "tooltip", "toast"]) expect(z(over), over).toBeGreaterThan(z("modal"))
   })
+
+  it("opens the Library sheet under the board's toolbar on a computer, on its own panels' line (V-1317)", () => {
+    // Excalidraw draws the sheet down the canvas's whole right edge; the board's top cluster lay over its header.
+    const lib = readFileSync("node_modules/@excalidraw/excalidraw/dist/prod/index.css", "utf8")
+    expect(lib).toMatch(/\.excalidraw \.sidebar\{[^}]*position:absolute;top:0;bottom:0;right:0;/)
+    // The sheet's line is the cluster's: its inset (top-3), its height (h-10) and the same gap under it, which is
+    // where the board's own panels open (right-3 top-16). A cluster or a panel that moves moves this test first.
+    const page = readFileSync("app/app/board/[board-id]/page.tsx", "utf8")
+    expect(page).toMatch(/className="pointer-events-none absolute inset-x-3 top-3 z-30 [^"]*" data-board-top=""/)
+    expect(readFileSync("components/board/chromeCluster.tsx", "utf8")).toMatch(/"content-float pointer-events-auto flex h-10 /)
+    expect(readFileSync("components/board/boardSidePanel.tsx", "utf8")).toContain("absolute right-3 top-16 z-30")
+    const rule = css.match(/\[data-board-page\]:not\(\[data-board-docked\]\) \.excalidraw:not\(\.excalidraw--mobile\) \.default-sidebar \{([^}]*)\}/)?.[1]
+    expect(rule).toContain("top: calc(var(--spacing) * (3 + 10 + 3));")
+    expect(rule).toContain("right: calc(var(--spacing) * 3);")
+  })
 })

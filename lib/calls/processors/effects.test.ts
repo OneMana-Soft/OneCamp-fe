@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { BACKDROP_IDS, NO_EFFECTS, cameraOn, lookOf, readBackground, readEffects, readNoise, readTouchUp, sameBackground, sameLook, writeEffects, type CallEffects } from "./effects"
-import { BACKDROPS, TOUCH_UPS, backgroundName } from "./effectsCopy"
+import { BACKDROP_IDS, NO_EFFECTS, cameraOn, lookOf, readBackground, readEffects, readNoise, readTouchUp, sameBackground, sameLook, settersFor, writeEffects, type CallEffects } from "./effects"
+import { BACKDROPS, STUDIO_SOUND, TOUCH_UPS, backgroundName } from "./effectsCopy"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { BACKDROP_INKS, BUILT_IN, EXTRAS, paintBackdrop, paintScene, sceneFromRecipe, type Paint2D, type Scene } from "./backdrops"
 import { coverCrop } from "./picture"
 import { FRAME_BUDGET_MS, STRAIN_QUIET_MS, lighter, watchStrain } from "./strain"
@@ -50,7 +52,7 @@ describe("a background and a noise level, read from anywhere", () => {
   it("is remembered on this device, and starts with none where it can't be", () => {
     expect(readEffects()).toEqual(NO_EFFECTS)
     writeEffects({ ...NO_EFFECTS, background: { kind: "backdrop", id: "dusk" }, noise: "strong" })
-    expect(readEffects()).toEqual({ background: { kind: "backdrop", id: "dusk" }, noise: "strong", touchUp: "off", lowLight: false })
+    expect(readEffects()).toEqual({ background: { kind: "backdrop", id: "dusk" }, noise: "strong", touchUp: "off", lowLight: false, studio: true })
     window.localStorage.setItem("onecamp.call.effects", "{not json")
     expect(readEffects()).toEqual(NO_EFFECTS)
   })
@@ -64,7 +66,7 @@ describe("a touch-up and low light, read from anywhere", () => {
     for (const junk of [null, undefined, "max", 2, true]) expect(readTouchUp(junk)).toBe("off")
     // Saved by the picker before touch-up and low light were in it.
     window.localStorage.setItem("onecamp.call.effects", JSON.stringify({ background: { kind: "blur", strength: "light" }, noise: "strong" }))
-    expect(readEffects()).toEqual({ background: { kind: "blur", strength: "light" }, noise: "strong", touchUp: "off", lowLight: false })
+    expect(readEffects()).toEqual({ background: { kind: "blur", strength: "light" }, noise: "strong", touchUp: "off", lowLight: false, studio: true })
     // Low light is on only when it says so.
     window.localStorage.setItem("onecamp.call.effects", JSON.stringify({ touchUp: "smooth", lowLight: "yes" }))
     expect(readEffects()).toMatchObject({ touchUp: "smooth", lowLight: false })
@@ -73,7 +75,7 @@ describe("a touch-up and low light, read from anywhere", () => {
   })
 
   it("are one look on the camera with its background, which is on when any of the three is", () => {
-    const e: CallEffects = { background: { kind: "none" }, noise: "strong", touchUp: "off", lowLight: false }
+    const e: CallEffects = { background: { kind: "none" }, noise: "strong", touchUp: "off", lowLight: false, studio: false }
     expect(lookOf(e)).toEqual({ background: { kind: "none" }, touchUp: "off", lowLight: false })
     expect(cameraOn(lookOf(e))).toBe(false)
     expect(cameraOn(lookOf({ ...e, touchUp: "subtle" }))).toBe(true)
@@ -109,18 +111,18 @@ describe("a busy computer", () => {
   it("takes the touch-up down before the blur, keeps low light to the last, and still never a background", () => {
     const steps: CallEffects[] = []
     const said: string[] = []
-    let e: CallEffects = { background: { kind: "blur", strength: "strong" }, noise: "strong", touchUp: "smooth", lowLight: true }
+    let e: CallEffects = { background: { kind: "blur", strength: "strong" }, noise: "strong", touchUp: "smooth", lowLight: true, studio: false }
     for (let step = lighter(e); step; step = lighter(e)) {
       e = step.next
       steps.push(e)
       said.push(step.said)
     }
     expect(steps).toEqual([
-      { background: { kind: "blur", strength: "strong" }, noise: "strong", touchUp: "subtle", lowLight: true },
-      { background: { kind: "blur", strength: "strong" }, noise: "strong", touchUp: "off", lowLight: true },
-      { background: { kind: "blur", strength: "light" }, noise: "strong", touchUp: "off", lowLight: true },
-      { background: { kind: "blur", strength: "light" }, noise: "standard", touchUp: "off", lowLight: true },
-      { background: { kind: "blur", strength: "light" }, noise: "standard", touchUp: "off", lowLight: false },
+      { background: { kind: "blur", strength: "strong" }, noise: "strong", touchUp: "subtle", lowLight: true, studio: false },
+      { background: { kind: "blur", strength: "strong" }, noise: "strong", touchUp: "off", lowLight: true, studio: false },
+      { background: { kind: "blur", strength: "light" }, noise: "strong", touchUp: "off", lowLight: true, studio: false },
+      { background: { kind: "blur", strength: "light" }, noise: "standard", touchUp: "off", lowLight: true, studio: false },
+      { background: { kind: "blur", strength: "light" }, noise: "standard", touchUp: "off", lowLight: false, studio: false },
     ])
     expect(said).toEqual([
       "Your computer is busy, so your touch-up is subtler for now.",
@@ -348,5 +350,34 @@ describe("the microphone's capture for each level", () => {
     expect(captureFor("standard", undefined)).toMatchObject({ noiseSuppression: true, autoGainControl: true })
     expect(captureFor("strong", undefined)).toMatchObject({ noiseSuppression: false, voiceIsolation: false, autoGainControl: true })
     expect(captureFor("off", undefined)).toMatchObject({ noiseSuppression: false, voiceIsolation: false, autoGainControl: false })
+  })
+})
+
+describe("studio sound, the person's own choice on this device", () => {
+  it("is on by default, kept like the other effects, and its words come from one place", () => {
+    expect(NO_EFFECTS.studio).toBe(true)
+    expect(readEffects().studio).toBe(true)
+    window.localStorage.setItem("onecamp.call.effects", JSON.stringify({ noise: "strong" }))
+    expect(readEffects().studio).toBe(true)
+    window.localStorage.setItem("onecamp.call.effects", JSON.stringify({ studio: false }))
+    expect(readEffects().studio).toBe(false)
+    window.localStorage.setItem("onecamp.call.effects", JSON.stringify({ studio: "no" }))
+    expect(readEffects().studio).toBe(true)
+    const parts: Partial<CallEffects>[] = []
+    settersFor((p) => parts.push(p)).setStudio(false)
+    expect(parts).toEqual([{ studio: false }])
+    expect(STUDIO_SOUND).toEqual({ name: "Studio sound", detail: "Fuller voice from Bluetooth headsets, on this device" })
+    const picker = readFileSync(join(__dirname, "..", "..", "..", "components/call/effects/EffectsPicker.tsx"), "utf8")
+    expect(picker).toContain("STUDIO_SOUND")
+    expect(picker).not.toContain("Fuller voice")
+  })
+
+  it("is the first thing a busy computer drops while it is acting, and costs nothing to keep while it isn't", () => {
+    const busy: CallEffects = { ...NO_EFFECTS, touchUp: "smooth", noise: "strong", studio: true }
+    const first = lighter(busy, true)
+    expect(first?.next).toEqual({ ...busy, studio: false })
+    expect(first?.said).toContain("Studio sound")
+    expect(lighter(busy, false)?.next.studio).toBe(true)
+    expect(lighter(busy, false)?.said).not.toContain("Studio sound")
   })
 })

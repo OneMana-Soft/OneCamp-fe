@@ -81,14 +81,16 @@ function grownToHold(frame: Box, width: number, height: number, pad: number): { 
  * the frame wholly holds stays where it was put. One past the frame's left or top edge moves in to its padding, where
  * Lay out sets notes; past its right or bottom edge it stays, and the frame grows to hold it inside its padding, as
  * Lay out's frames grow (right and down, never smaller: `grown`, else null), so a run's note is never pulled back
- * over the one before. With the centre in no frame, the box stays where it was put, in none. Pure.
+ * over the one before. With the centre in no frame, the box stays where it was put, in none. `into` names the frame
+ * instead (a step kept from a frame's What's missing?, V-1527), wherever the box's centre is. Pure.
  */
 export function placeInFrame<T extends Box & { type?: string; isDeleted?: boolean }>(
   elements: readonly T[],
   box: Box,
   pad = FRAME_PAD,
+  into?: T,
 ): { frame: T | null; box: Box; grown: { width: number; height: number } | null } {
-  const frame = frameHolding(elements, { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 })
+  const frame = into ?? frameHolding(elements, { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 })
   if (!frame || holds(frame, box)) return { frame, box, grown: null }
   const x = Math.max(box.x, frame.x + pad)
   const y = Math.max(box.y, frame.y + pad)

@@ -6,6 +6,7 @@
 
 import type { ProjectInfoInterface } from "@/types/project"
 import type { TaskInfoInterface } from "@/types/task"
+import type { UserProfileDataInterface } from "@/types/user"
 
 export type { QuerySpec } from "@/lib/querySpec/types"
 
@@ -17,6 +18,23 @@ export type WorkProject = ProjectInfoInterface
 
 /** Someone's role in a project (A1). */
 export type Role = "admin" | "member" | "commenter" | "viewer"
+
+/**
+ * The workspace's own role someone holds in a project (jira-14), beside the
+ * built-in one their row carries: that is its floor, Commenter or Viewer.
+ */
+export interface CustomRoleRef {
+  id: string
+  name: string
+}
+
+/**
+ * Someone in a project's members list, with the workspace's own role they
+ * hold there, if any (user_project_role is then its floor). The field stays
+ * off types/user, which every route's shell loads: only the members dialog's
+ * lazy code reads it.
+ */
+export type ProjectMember = UserProfileDataInterface & { user_project_custom_role?: CustomRoleRef | null }
 
 /**
  * What the server says someone may do in a project (A1's project_access):
@@ -50,6 +68,17 @@ export interface TaskAccess {
   log_time: boolean
   /** May choose who sees it (WA2). */
   restrict?: boolean
+  /**
+   * May change one part of it without the rest: its status, dates, assignee, fields' values, planning (priority,
+   * labels, estimate, cycle, milestone) or content (name, description, files). Changing it carries each unless its
+   * project's field rule keeps one; a role of parts (QA: comment and status) gives only those it names.
+   */
+  set_status?: boolean
+  set_dates?: boolean
+  set_assignee?: boolean
+  set_fields?: boolean
+  set_plan?: boolean
+  set_content?: boolean
 }
 
 type Flag = boolean | number | null

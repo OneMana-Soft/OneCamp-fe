@@ -10,6 +10,7 @@ import {ThreadLoadFailed} from "@/components/rightPanel/threadLoadFailed";
 import {OWN_ERRORS} from "@/lib/axiosInstance";
 import {closeRightPanel} from "@/store/slice/desktopRightPanelSlice";
 import {MessageContent} from "@/components/rightPanel/messageContent";
+import { DesktopUnread } from "@/components/conversation/desktopUnread";
 import {ReplyDivider} from "@/components/rightPanel/replyDivider";
 import {CommentsList} from "@/components/rightPanel/commentsList";
 import { ThreadEmpty } from "@/components/rightPanel/threadEmpty";
@@ -306,6 +307,7 @@ export const GroupChatComments = () => {
         // The thread panel (design v3 chat, C36): a layer of the sheet (the
         // task panel's darker step in dark). Its contents move, never the
         // column: x 16px to rest and a fade, 240 ms; another thread fades in.
+        <DesktopUnread>
         <div key={threadKey} data-right-panel-thread="" className="flex h-full flex-col bg-panel animate-panel-in">
             <RightPanelHeader titleKey={'thread'} subtitle="in this group" actions={<FollowThreadButton root={rightPanelState.data.chatMessageUUID} replies={mainMessageData.commentCount} />}/>
 
@@ -358,5 +360,6 @@ export const GroupChatComments = () => {
                 A command typed here runs in the thread's conversation (FE-BUG-11). */}
             <ThreadReplyBox kind="group" conversation={rightPanelState.data.groupUUID} thread={rightPanelState.data.chatMessageUUID} />
         </div>
+        </DesktopUnread>
     )
 }

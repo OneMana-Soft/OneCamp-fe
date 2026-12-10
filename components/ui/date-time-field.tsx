@@ -3,7 +3,8 @@
 import * as React from "react"
 
 import { cn } from "@/lib/utils/helpers/cn"
-import { DateField, TimeField, hhmm, minutesOf } from "@/components/ui/date-field"
+import { localDay } from "@/lib/utils/timeZone"
+import { DateField, TimeField, hhmm, minutesOf, timeValueOf } from "@/components/ui/date-field"
 
 /** "yyyy-MM-ddTHH:mm" (a datetime-local box's value) as its day and its time. */
 function splitDateTime(value: string | undefined): [day: string, time: string] {
@@ -27,6 +28,11 @@ export function joinDateTime(day: string, time: string, min?: string): string {
     if (next < 24 * 60) return `${day}T${hhmm(next)}`
   }
   return `${day}T${time}`
+}
+
+/** A moment as this field's value, where the viewer is: its local day and minute, "2026-10-09T15:10". Pure. */
+export function dateTimeValueOf(d: Date): string {
+  return joinDateTime(localDay(d), timeValueOf(d))
 }
 
 const HALVES = ["Date", "Time"] as const

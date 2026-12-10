@@ -84,7 +84,7 @@ vi.mock("@/hooks/usePhone", () => ({ usePhone: () => screenIs.phone }))
 vi.mock("@/components/navigationBar/tablet/useShellBand", () => ({ usePanelPlacement: () => screenIs.placement, useShellBand: () => "desktop" }))
 
 vi.mock("@/components/later/SaveForLater", () => ({ SaveForLaterButton: () => null }))
-vi.mock("@/services/unreadCache", () => ({ recountInbox: () => {} }))
+vi.mock("@/lib/activity/inboxRecount", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/activity/inboxRecount")>()), recountInbox: () => {} }))
 vi.mock("@/services/activityService", () => ({ markActivitySeen: async () => 0 }))
 vi.mock("@/hooks/reactions/useEmojiMartData", () => ({ useEmojiMartData: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))

@@ -120,7 +120,7 @@ function Slices({
                   </th>
                   <td className="text-right text-ink-2">{s.done ?? s.lead.n}</td>
                   <td className="text-right text-ink-2">{s.open ?? s.age.n}</td>
-                  <td className={cn("text-right", s.overdue ? "font-[510] text-danger" : "text-ink-2")}>{s.overdue ?? 0}</td>
+                  <td className={cn("text-right", s.overdue ? "font-[510] text-danger-ink" : "text-ink-2")}>{s.overdue ?? 0}</td>
                   <td className="text-right text-ink-2">{s.effort ? `${effortLabel(s.effort.done, unit)} · ${effortLabel(s.effort.open, unit)}` : "None"}</td>
                   <td className="text-right text-ink-2">{pair(s.cycle)}</td>
                   <td className="text-right text-ink-2">{pair(s.lead)}</td>

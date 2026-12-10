@@ -59,6 +59,9 @@ const added = vi.fn()
 vi.mock("@/components/dashboards/addToDashboardPiece", () => ({ AddToDashboardDialog: (p: unknown) => (added(p), null), warmAddToDashboard: () => {} }))
 
 const { ReportsView } = await import("@/components/reports/ReportsView")
+// The report's charts draw through components/charts/svgChartPart, a lazy part: its code is in before a test draws
+// one, as the page has it in when it first draws (V-1320).
+await (await import("@/components/charts/svgChartPart")).warmSvgChart()
 
 beforeEach(() => {
   localStorage.clear()

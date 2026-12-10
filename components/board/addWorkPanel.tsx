@@ -27,6 +27,7 @@ import { COLUMNS, OPEN, tasksIn, useProjectBoard } from "@/hooks/useProjectBoard
 import { CAPTURE } from "@/lib/board/binding"
 import { isCard, layCards } from "@/lib/board/cards"
 import { freeCardSpot, scrollToCentre, viewBox } from "@/lib/board/placement"
+import { jumpToCamera, jumpToContent } from "@/lib/board/cameraJump"
 import { workOfResult, workOfTask, type WorkPick } from "@/lib/board/addWork"
 import { viewAboveSheet, viewCentre } from "@/lib/board/viewport"
 import { Plus } from "@/lib/icons"
@@ -135,7 +136,7 @@ export default function AddWorkPanel({ api, onClose, reads }: { api: ExcalidrawI
     const card = onBoard.has(pick.link) ? api.getSceneElements().find((e) => isCard(e as never) && e.link === pick.link) : undefined
     if (card) {
       api.updateScene({ appState: { selectedElementIds: { [card.id]: true } } as never, captureUpdate: CAPTURE.NEVER as never })
-      api.scrollToContent(card, { animate: true })
+      jumpToContent(api, card, { animate: true })
       setSaid(`Went to ${pick.title} on the board`)
       return
     }
@@ -149,7 +150,7 @@ export default function AddWorkPanel({ api, onClose, reads }: { api: ExcalidrawI
     const spot = freeCardSpot(viewCentre(open), pick.kind, taken, viewBox(open))
     layCards(api, [{ link: pick.link, kind: pick.kind }], spot)
     // Nothing in view was free: the view goes to the card.
-    if (!spot.shown) api.updateScene({ appState: scrollToCentre(open, spot) as never, captureUpdate: CAPTURE.NEVER as never })
+    if (!spot.shown) jumpToCamera(api, scrollToCentre(open, spot))
     setSaid(`${pick.title} is on the board`)
   }
 

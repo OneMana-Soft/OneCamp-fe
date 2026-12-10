@@ -8,10 +8,12 @@ import { SystemLineRow } from "@/components/message/systemLineRow"
 import { mentionsUser } from "@/components/message/tintMentions"
 import { useAuthorsSeen } from "@/components/message/useAuthorsSeen"
 import { useUnreadAnchor } from "@/components/message/useUnreadAnchor"
+import { useChatKey } from "@/hooks/useChatKey"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
 import { adapterOf, type ConversationAdapter } from "@/lib/conversation/adapters"
 import { collapseLineRuns, type LineRuns } from "@/lib/conversation/lineRuns"
 import { withSharedHistory } from "@/lib/conversation/sharedHistory"
+import { isHeldUnread } from "@/lib/conversation/unreadHold"
 import { isSystemLine } from "@/lib/conversation/systemLine"
 import type { ConversationRef, Message, PageWay } from "@/lib/conversation/types"
 import { messageSummary } from "@/lib/chat/messageSummary"
@@ -142,6 +144,13 @@ export function ConversationRows<Row>({ conversation, rows, older, newer, toLate
     }, [byDay, unreadAt, lineRuns, msgOf])
 
     const { renderRow, label, markRead, empty, start, last } = parts
+    // Esc (lib/keys/chatKeys read-this), asked from this conversation while
+    // it's held unread (Mark unread): read again through its own Mark as read.
+    const readThis = useCallback((at: EventTarget | null) => {
+        if ((at as HTMLElement | null)?.dataset?.conversation !== `${conversation.kind}:${conversation.id}` || !isHeldUnread(conversation.id)) return false
+        markRead()
+    }, [conversation.kind, conversation.id, markRead])
+    useChatKey("read-this", readThis)
     // Under the newest row only while nothing newer is to load.
     const under = newer.has ? undefined : last
     const renderItem = useCallback((row: Row, meta: RowMeta) => {
@@ -164,7 +173,12 @@ export function ConversationRows<Row>({ conversation, rows, older, newer, toLate
         return isSystemLine(m.kind) ? htmlToPreviewText(m.bodyText, 400) : messageSummary({ from: m.from, at: m.createdAt, html: m.bodyText, files: m.attachments?.length })
     }, [msgOf])
     const isOwn = useCallback((r: Row) => !!selfUUID && msgOf(r).from?.user_uuid === selfUUID, [msgOf, selfUUID])
+    // What Up in the empty composer edits (messageFocusKeys): your own message
+    // row, not a system line written from you nor a send that failed.
+    const upEdits = useCallback((r: Row) => isOwn(r) && !isSystemLine(msgOf(r).kind) && msgOf(r).sendState !== "failed", [isOwn, msgOf])
     const timeOf = useCallback((r: Row) => msgOf(r).createdAt, [msgOf])
+    // A message's own id: a quoted reply names it, and the list goes to it when it isn't drawn.
+    const idOf = useCallback((r: Row) => msgOf(r).uuid, [msgOf])
 
     const containerRef = useRef<VListHandle>(null)
     useEffect(() => {
@@ -198,9 +212,11 @@ export function ConversationRows<Row>({ conversation, rows, older, newer, toLate
             label={label}
             rowLabel={rowLabel}
             isOwn={isOwn}
+            upEdits={upEdits}
             retryOlder={older.retry}
             anchor={anchor}
             timeOf={timeOf}
+            idOf={idOf}
             onMarkRead={markRead}
             unreadKnown={unreadOnOpen !== undefined}
             getDateHeading={getGroupDateHeading}

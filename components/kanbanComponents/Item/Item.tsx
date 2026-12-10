@@ -19,8 +19,9 @@ import { timeInStatus } from "@/lib/utils/timeInStatus"
 import { splitTags } from "@/lib/tags"
 import { BlockedBadge, RestrictedMark } from "@/components/task/BlockedBadge"
 import { CardFields } from "@/components/task/cardFields"
+import { DemandSlot } from "@/components/customers/demandSlot"
 import { LabelChip } from "@/components/ui/chip"
-import { DueLabel } from "@/components/task/DueLabel"
+import { TaskDue } from "@/components/task/TaskDueSlot"
 import { TaskPriorityCell } from "@/components/task/taskPriorityCell"
 import { TaskStatusCell } from "@/components/task/taskStatusCell"
 import { ProjectTile } from "@/components/ui/graphics/ProjectTile"
@@ -31,7 +32,7 @@ import { HUE_CLASS } from "@/components/ui/graphics/hues"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { displayNameOf } from "@/lib/personName"
 import { useBoardActions } from "@/components/kanbanComponents/boardActions"
-import { MenuOnDemand } from "@/components/ui/menuOnDemand"
+import { MenuOnDemand } from "@/components/ui/menuOnDemandLazy"
 import {
     DropdownMenuContent,
     DropdownMenuItem,
@@ -176,7 +177,8 @@ const TaskCardBody = React.memo(function TaskCardBody({ task, statusBadge, cross
                         </span>
                     )}
                     <TaskPriorityCell priority={task.task_priority} label="tip" />
-                    <DueLabel date={task.task_due_date} done={done} variant="card" />
+                    <TaskDue date={task.task_due_date} done={done} variant="card" task={task} />
+                    <DemandSlot task={task.task_uuid} card />
                     {task.task_sla && (
                       <Suspense fallback={null}>
                         <SlaChip sla={task.task_sla} hidden={task.task_hidden} done={done} />

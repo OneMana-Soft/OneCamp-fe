@@ -3,13 +3,14 @@ import { cleanup, render, screen } from "@testing-library/react"
 import { getCoreRowModel, useReactTable, type ColumnFiltersState } from "@tanstack/react-table"
 
 import { DisplayMenuBody } from "@/components/task/displayMenu"
+import * as workWords from "@/lib/work/workWords"
 import { DUE_WEEK } from "@/lib/tasks/listAddress"
 
 // Display's Insights (B9-b1): a project's list opens its report narrowed to
 // the list's filters and search, under the saved view's name when one shows.
 
 const h = vi.hoisted(() => ({ views: [] as { id: string; name: string; state: unknown }[] }))
-vi.mock("@/hooks/useTaskViews", () => ({ useTaskViews: () => ({ views: h.views, save: vi.fn(), busy: false }) }))
+vi.mock("@/hooks/useTaskViews", () => ({ useTaskViews: () => ({ views: h.views, save: vi.fn(), busy: false, update: vi.fn(), remove: vi.fn(), setDefault: vi.fn(), canSave: { personal: true }, canDefault: false }) }))
 vi.mock("@/hooks/useProjectFields", () => ({ useProjectFields: () => ({ fields: [] }) }))
 // The project's SLA view (linear-24): SLAs off, so Display offers no SLA grouping or ordering.
 vi.mock("@/hooks/useSlaView", () => ({ useSlaView: () => ({ shows: false, refused: true }) }))
@@ -22,7 +23,7 @@ afterEach(() => {
 function Display({ projectId, filters = [], search = "" }: { projectId?: string; filters?: ColumnFiltersState; search?: string }) {
   const table = useReactTable({ data: [], columns: [], getCoreRowModel: getCoreRowModel(), state: { columnFilters: filters, globalFilter: search } })
   return (
-    <DisplayMenuBody
+    <DisplayMenuBody words={workWords} confirm={() => {}}
       projectId={projectId}
       table={table}
       grouping="status"

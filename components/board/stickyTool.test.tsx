@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { boardScene, convertForTest, type TestElement } from "@/lib/testing/boardScene"
 import { installPointerEvent } from "@/lib/testing/pointerEvent"
 import { listenForEscape } from "@/lib/keys/escape"
@@ -176,6 +176,33 @@ describe("the sticky tool", () => {
     const f = s.elements().find((e) => e.type === "frame")!
     expect(f).toMatchObject({ width: 1920, height: 1080, x: 40, y: 60, name: "Frame 1", customData: { preset: "16:9" } })
     expect(s.writes.at(-1)?.captureUpdate).toBe("IMMEDIATELY")
+  })
+
+  // wZ40y (9 Dec): the sizes stayed open after a pick, so the next press on Frame shut them, and a size pressed
+  // then fell on their exit, which takes no press (app/overlay.css, A33). Each pick closes them, as the phone's
+  // Frames sheet does (framesPanel): a size, Draw a frame, All frames.
+  it("closes the frame sizes on a pick, and Frame opens them again", () => {
+    const s = boardScene([], { scrollX: 0, scrollY: 0, zoom: { value: 1 }, width: 2000, height: 1200 })
+    const onFrames = vi.fn()
+    mount(s, NONE, { onFrames })
+    const open = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Frame" }))
+      return screen.getByRole("list", { name: "Frame sizes" })
+    }
+    const sizes = () => screen.queryByRole("list", { name: "Frame sizes" })
+    fireEvent.click(within(open()).getByRole("button", { name: /16:9/ }))
+    expect(sizes()).toBeNull()
+    fireEvent.click(within(open()).getByRole("button", { name: /^A4/ }))
+    expect(sizes()).toBeNull()
+    expect(s.elements().filter((e) => e.type === "frame").map((e) => (e.customData as { preset?: string } | undefined)?.preset)).toEqual(["16:9", "a4"])
+    open()
+    fireEvent.click(screen.getByRole("button", { name: /Draw a frame/ }))
+    expect(sizes()).toBeNull()
+    expect(s.appState().activeTool).toEqual({ type: "frame" })
+    open()
+    fireEvent.click(screen.getByRole("button", { name: /All frames/ }))
+    expect(sizes()).toBeNull()
+    expect(onFrames).toHaveBeenCalledTimes(1)
   })
 
   // miro-11 F2 (WB-137's live walk, 6 Nov): a note placed inside a frame stayed outside it, so its bar's Lay out said

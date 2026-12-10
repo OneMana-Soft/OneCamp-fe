@@ -1,8 +1,9 @@
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
 
-// Turning a message into a task: the draft the task form opens with, and the
-// reply left under the message once the task exists. Pure, so both are tested
-// without a store or a network.
+// Turning a message into a task: the draft the task form opens with. Pure, so
+// it is tested without a store or a network. The reply left under the message
+// once the task exists is lib/task/madeFromMessage's, which only the task
+// dialog reads: this file is in the message menus' first loads (app/firstLoad.test).
 
 /** The message a task is being made from. */
 export interface TaskSource {
@@ -31,7 +32,7 @@ const NAME_MAX = 120
 // not part of what the task is. The quote keeps them.
 const LEADING_MENTIONS = /^(\s*<p[^>]*>)?(?:\s*<span[^>]*data-type="mention"[^>]*>[^<]*<\/span>[\s,:]*)+/i
 
-function escapeHTML(s: string): string {
+export function escapeHTML(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 }
 
@@ -75,10 +76,4 @@ export function taskDraftFromMessage(messageHTML: string | undefined, source: Ta
     name: name.charAt(0).toUpperCase() + name.slice(1),
     description: `${quote}<p>From <a href="${escapeHTML(source.link)}">${from}</a></p>`,
   }
-}
-
-/** The reply posted under the message once its task exists. */
-export function taskMadeReply(origin: string, taskUUID: string, taskName: string): string {
-  const href = `${origin}/app/task/${encodeURIComponent(taskUUID)}`
-  return `<p>Made this a task: <a href="${escapeHTML(href)}">${escapeHTML(taskName)}</a></p>`
 }

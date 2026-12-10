@@ -21,6 +21,8 @@ export interface ProjectCalls {
   }
   quiet: object
   mutate: (key: string | ((key: unknown) => boolean), data?: unknown, opts?: { revalidate?: boolean }) => Promise<unknown>
+  /** A path read once with the page (V-1180): what its cache holds, else one GET the cache then keeps. */
+  read: <T>(path: string) => Promise<T>
   policies: string
   /** The house confirm (hooks/useConfirm), handed in as the rest: a lazy dialog's chunk takes none of the store. */
   confirm: (ask: { title: string; description: string; confirmText?: string; destructive?: boolean; onConfirm: () => unknown }) => void

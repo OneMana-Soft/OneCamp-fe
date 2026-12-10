@@ -29,8 +29,8 @@ interface FollowResponse {
     data: FollowState
 }
 
-export const followUrl = (docId: string, kind = "doc") =>
-    docId ? `${FOLLOWS_URL}?resource_kind=${encodeURIComponent(kind)}&resource_uuid=${encodeURIComponent(docId)}` : ""
+export const followUrl = (id: string, kind = "doc") =>
+    id ? `${FOLLOWS_URL}?resource_kind=${encodeURIComponent(kind)}&resource_uuid=${encodeURIComponent(id)}` : ""
 
 /** The modes as a person reads them, in the order they're offered. */
 export const FOLLOW_MODES: { mode: FollowMode; label: string; hint: string }[] = [
@@ -40,15 +40,16 @@ export const FOLLOW_MODES: { mode: FollowMode; label: string; hint: string }[] =
 ]
 
 /**
- * Chooses a mode, or with null forgets the choice so the default applies, and
- * writes the answer into the cached state at once.
+ * Chooses a mode for one thing of a kind (a doc, a table's row), or with null
+ * forgets the choice so the default applies, and writes the answer into the
+ * cached state at once.
  */
-export async function setFollow(docId: string, mode: FollowMode | null): Promise<FollowState> {
+export async function setFollow(id: string, mode: FollowMode | null, kind = "doc"): Promise<FollowState> {
     const res =
         mode === null
-            ? await axiosInstance.delete<FollowResponse>(followUrl(docId))
-            : await axiosInstance.put<FollowResponse>(FOLLOWS_URL, { resource_kind: "doc", resource_uuid: docId, mode })
+            ? await axiosInstance.delete<FollowResponse>(followUrl(id, kind))
+            : await axiosInstance.put<FollowResponse>(FOLLOWS_URL, { resource_kind: kind, resource_uuid: id, mode })
     const state = res.data.data
-    patchCached<FollowResponse>(followUrl(docId), (cached) => (cached ? { ...cached, data: state } : cached))
+    patchCached<FollowResponse>(followUrl(id, kind), (cached) => (cached ? { ...cached, data: state } : cached))
     return state
 }

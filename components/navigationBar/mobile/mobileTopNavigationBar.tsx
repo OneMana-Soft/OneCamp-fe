@@ -15,14 +15,18 @@ export function MobileTopNavigationBar({
     scrolled = false,
     glow = false,
     large = false,
-    largePassed = false,
+    largePassed = null,
 }: {
     scrolled?: boolean;
     glow?: boolean;
     /** The page opens on a large title, so the bar's own waits (design v3, mobile C2). */
     large?: boolean;
-    /** The large title has scrolled up under the bar: the bar's own comes in. */
-    largePassed?: boolean;
+    /**
+     * The large title has scrolled up under the bar: the bar's own comes in.
+     * null until the page's observer has said; the bar's title then waits
+     * without a fade (app/phone.css), so a page arrives with it held.
+     */
+    largePassed?: boolean | null;
 }) {
 
     return (
@@ -33,7 +37,7 @@ export function MobileTopNavigationBar({
             // (app/phone.css, design v3 mobile F5).
             data-glow={glow || undefined}
             data-large={large || undefined}
-            data-large-passed={largePassed || undefined}
+            data-large-passed={large && largePassed !== null ? String(largePassed) : undefined}
             className='phone-topbar relative w-full shrink-0 z-[var(--z-fixed)] bg-sheet'
             style={{
                 paddingTop: 'env(safe-area-inset-top)',

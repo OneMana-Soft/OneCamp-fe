@@ -5,7 +5,8 @@
 import type { PersonNameFields } from "@/lib/personName"
 import type { StatusOption } from "@/lib/taskStatus"
 
-export type Who = "anyone" | "admins" | "people"
+/** "roles": the project's admins and whoever holds a role it names (jira-14). */
+export type Who = "anyone" | "admins" | "people" | "roles"
 export type Requirable = "assignee" | "due" | "tags" | "description"
 /** "moved_on": the task went on without it (moved by another path, or deleted). */
 export type ApprovalState = "pending" | "approved" | "changes" | "rejected" | "withdrawn" | "moved_on"
@@ -17,6 +18,8 @@ export interface StatusRule {
   status: string
   who: Who
   people: string[]
+  /** With who "roles": built-in roles by name ("member", "commenter", "viewer"), the workspace's own by id. */
+  roles?: string[] | null
   required: Requirable[]
   approvers: string[]
   approvals_needed: number
@@ -30,6 +33,7 @@ export interface StatusRuleInput {
   status: string
   who: Who
   people: string[]
+  roles: string[]
   required: Requirable[]
   approvers: string[]
   approvals_needed: number
@@ -159,11 +163,46 @@ export function approvalWords(a: TaskApproval, now?: Pick<StatusOption, "value" 
   }
 }
 
+/** The built-in roles a rule may name, in the words a rule shows (the project's admins always may). */
+export const RULE_ROLES: { id: string; name: string }[] = [
+  { id: "member", name: "Members" },
+  { id: "commenter", name: "Commenters" },
+  { id: "viewer", name: "Viewers" },
+]
+
+/** Whether a rule's role is one of the workspace's own (by id) rather than a built-in one. Pure. */
+export const isWorkspaceRole = (id: string) => !RULE_ROLES.some((r) => r.id === id)
+
+/**
+ * A rule's roles that are still there: the built-in ones, and once the workspace's own are read (workspace), those
+ * it still has. The server takes a removed role out of every rule; one a read from before still names goes here, so
+ * the rule reads, shows its picks and saves as it is. All of them while the workspace's roles aren't read. Pure.
+ */
+export function liveRoles(ids: readonly string[], workspace?: readonly { id: string }[]): string[] {
+  return workspace ? ids.filter((id) => !isWorkspaceRole(id) || workspace.some((w) => w.id === id)) : [...ids]
+}
+
+/**
+ * Who a rule for roles lets move tasks, in words: "Admins and QA, Members";
+ * "Admins only" when it names none (its roles were removed: liveRoles).
+ * nameOf names the workspace's own roles; one it can't name yet (not read) is
+ * left out. Pure.
+ */
+export function rolesSummary(roles: readonly string[], nameOf?: (id: string) => string | undefined): string {
+  if (!roles.length) return "Admins only"
+  const names = roles.map((id) => RULE_ROLES.find((r) => r.id === id)?.name ?? nameOf?.(id)).filter(Boolean)
+  return names.length ? `Admins and ${names.join(", ")}` : "Admins and the roles it names"
+}
+
 /** A rule in words, for a status's row: "Admins only · needs an assignee · 2 approvals and the client's". */
-export function ruleSummary(r: Pick<StatusRule, "who" | "required" | "approvers" | "approvals_needed" | "client">): string {
+export function ruleSummary(
+  r: Pick<StatusRule, "who" | "roles" | "required" | "approvers" | "approvals_needed" | "client">,
+  nameOf?: (id: string) => string | undefined,
+): string {
   const parts: string[] = []
   if (r.who === "admins") parts.push("Admins only")
   if (r.who === "people") parts.push("Named people only")
+  if (r.who === "roles") parts.push(rolesSummary(r.roles ?? [], nameOf))
   const req = REQUIRABLE.filter((x) => r.required.includes(x.value)).map((x) => x.label.toLowerCase())
   if (req.length) parts.push(`needs ${req.join(", ")}`)
   const members = r.approvers.length ? (r.approvals_needed > 1 ? `${r.approvals_needed} approvals` : "an approval") : ""

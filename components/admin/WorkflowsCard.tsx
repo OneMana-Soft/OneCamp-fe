@@ -210,7 +210,7 @@ const WorkflowsCard = ({
     // they are usually cached already.
     // Every channel's name, not the list's first page of 20 (useEveryChannel).
     const { channels } = useEveryChannel();
-    const { data: projectData } = useFetch<{ data: ProjectInfoInterface[] }>(GetEndpointUrl.projectListByAdminUID);
+    const { data: projectData } = useFetch<{ data: ProjectInfoInterface[] }>(AdminGet.projectListByAdminUID);
     const { toast } = useToast();
     const confirm = useConfirm();
     const [editing, setEditing] = useState<Workflow | null>(null);

@@ -45,6 +45,8 @@ vi.mock("@/components/MessageDesktopHover/messageDesktopHoverOptionsForMainChatA
         toolbars++
         return <div role="toolbar" aria-label="Reply actions"><button>React</button></div>
     },
+    // The row primes the More menu at its first quiet moment: here, nothing to load.
+    primeMoreMenu: () => {},
 }))
 
 const { default: store } = await import("@/store/store")

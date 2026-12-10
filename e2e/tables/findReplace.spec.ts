@@ -3,6 +3,7 @@ import { expect, test, type Browser, type Locator, type Page, type TestInfo } fr
 import { demoBuild } from "../demoBuild"
 import { SAM } from "../stubbedApp"
 import { TableServer } from "./tableServer"
+import { toast } from "../toasts"
 
 // G2b (gsheets-grid-01 items 3 and 5, airtable-04's find): find and replace
 // over the view's every row, as the server finds them, stepped through with
@@ -129,7 +130,7 @@ for (const device of DEVICES) {
     const landed = atToast(t.page, "Replaced 3 in 3 rows")
     await t.press(t.bar.getByRole("button", { name: "Replace all" }))
     expect(await landed).toEqual({ status: "No matches", marked: 0 })
-    await expect(t.page.getByText("Replaced 3 in 3 rows", { exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(toast(t.page, "Replaced 3 in 3 rows")).toBeVisible({ timeout: 15_000 })
     await shoot(t.page, `replaced-toast-${tag(device)}`)
     // Only the view's text fields are written: never a number.
     expect(t.server.transforms.filter((b) => b.step === "replace").at(-1)).toMatchObject({ step: "replace", find: "london", replace: "Paris", fields: ["name", "email", "city"], rows: [0, 1, 2, 3, 4].map(rowId) })
@@ -167,7 +168,7 @@ for (const device of DEVICES) {
     await expect(apply).toBeInViewport()
     await shoot(t.page, `dedupe-count-${tag(device)}`)
     await t.press(apply)
-    await expect(t.page.getByText("Removed 2 duplicate rows", { exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(toast(t.page, "Removed 2 duplicate rows")).toBeVisible({ timeout: 15_000 })
     await expect(dialog).toHaveCount(0)
     expect(t.server.transforms.at(-1)).toMatchObject({ step: "dedupe", fields: ["name", "email", "city", "amount"] })
     expect(t.server.transforms.at(-1)).not.toHaveProperty("dry_run")
@@ -198,7 +199,7 @@ test("at 1280, someone who edits the table's rows but not its columns finds and 
   await t.bar.getByRole("textbox", { name: "Replace with" }).fill("Paris")
   await shoot(t.page, "member-replace-1280")
   await t.press(t.bar.getByRole("button", { name: "Replace all" }))
-  await expect(t.page.getByText("Replaced 3 in 3 rows", { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(toast(t.page, "Replaced 3 in 3 rows")).toBeVisible({ timeout: 15_000 })
   await expect(t.bar.getByRole("status")).toHaveText("No matches")
   expect([0, 1, 2, 3, 4].map((i) => t.server.valuesOf(i).city)).toEqual(["Paris", "New York", "Paris", "Paris", "New York"])
   await t.close()

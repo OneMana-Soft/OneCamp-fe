@@ -29,6 +29,8 @@ vi.mock("@/components/MessageDesktopHover/messageDesktopHoverOptionsForMainChatA
   MessageDesktopHoverOptionsForMainChatAndChannel: ({ editMessage }: { editMessage: () => void }) => (
     <div role="toolbar" aria-label="Message actions"><button onClick={editMessage}>Edit message</button></div>
   ),
+  // The row primes the More menu at its first quiet moment: here, nothing to load.
+  primeMoreMenu: () => {},
 }))
 vi.mock("@/lib/utils/useInternalLinkRouter", () => ({ useInternalLinkRouter: () => undefined }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/app/channel/c1" }))

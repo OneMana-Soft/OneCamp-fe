@@ -154,7 +154,8 @@
     box-shadow: var(--e3);
     animation: set-dock-in 240ms var(--ease-out) both;
   }
-  .set-dock[data-nudge="true"] {
+  /* Nudged (a link's press with changes unsaved): one shake as its line says "Save or discard to leave". */
+  .set-dock[data-told] {
     animation: set-dock-nudge 280ms var(--ease-in-out) both;
   }
   @keyframes set-dock-in {
@@ -182,6 +183,31 @@
   @keyframes set-page-in {
     from { opacity: 0; transform: translateY(6px); }
     to { opacity: 1; transform: translateY(0); }
+  }
+  /* A page drawn in passes (data-drawn-in-passes: Your profile draws its top
+     in the commit that opens it and the sections below once that has painted,
+     components/profile/ProfilePage) fades in where it stands. The rise moved
+     what the first pass drew while the second came: the fade's start waited
+     for the sections' render, so Details was drawn 6px low and rose only after
+     they had come (fluid-14, e2e/settingsOpen "Details moved when the sections
+     below it came", 1 run in 3). Before the phone's rule below, which has the
+     same weight and stops the frame there altogether. */
+  .set-page:has([data-drawn-in-passes]) {
+    animation-name: set-page-fade;
+  }
+  @keyframes set-page-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  /* On a phone the page already moves as it comes: the phone's scroller
+     brings each page pushed on in from the right as it comes up from .4
+     (components/navigationBar/mobile/phoneTransition, mobile C4). The frame's
+     own fade-up played on top of that, so what the page drew first (Your
+     profile's header, identity band and Details) went on moving 6px up after
+     it was drawn, while the sections below it came in; on a busy phone the
+     fade only began once they had (V-1829). There, the page frame stays put. */
+  [data-app-scroller] .set-page {
+    animation: none;
   }
 
   /* ---------- The settings nav (§1.1) ---------- */

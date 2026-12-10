@@ -80,9 +80,10 @@ function oneCampNotificationRoute(data, selfUUID) {
     if (type === 'channel_call') {
         return typeId ? '/app/channel/' + typeId : ONECAMP_NOTIFICATION_FALLBACK_ROUTE;
     }
-    // The task id is in type_id for 'task'…
+    // The task id is in type_id for 'task'; a push naming several tasks (the
+    // Urgent digest) has none and opens the Inbox…
     if (type === 'task') {
-        return typeId ? '/app/task/' + typeId : ONECAMP_NOTIFICATION_FALLBACK_ROUTE;
+        return typeId ? '/app/task/' + typeId : '/app/inbox';
     }
     // …and in thread_id for 'task_comment', because type_id carries the project.
     if (type === 'task_comment') {

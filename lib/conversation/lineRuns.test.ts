@@ -36,6 +36,20 @@ describe("a run of joins and leaves (B28)", () => {
     expect(runs.words.size).toBe(0)
   })
 
+  // slack-11 gap 1: a topic set and a topic removed are each their own line,
+  // in the server's words, and break a run as any other line does.
+  it("keeps a topic set and a topic removed as their own lines, in their words", () => {
+    const runs = collapseLineRuns([
+      line("a", "channel.joined", "Maya joined.", 0),
+      line("b", "channel.topic", "Sam set the topic: Ship on Friday", 1),
+      line("c", "channel.joined", "Jonas joined.", 2),
+      line("d", "channel.topic", "Sam removed the topic.", 3),
+      line("e", "channel.joined", "Ada joined.", 4),
+    ])
+    expect(runs.hidden.size).toBe(0)
+    expect(runs.words.size).toBe(0)
+  })
+
   it("names two as a pair", () => {
     const runs = collapseLineRuns([line("a", "channel.left", "Maya left.", 0), line("b", "channel.left", "Jonas left.", 1)])
     expect(runs.words.get("a")).toBe("<p>Maya and Jonas left.</p>")

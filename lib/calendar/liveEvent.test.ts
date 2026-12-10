@@ -16,7 +16,7 @@ vi.mock("@/lib/swrMutate", () => ({
   cachedData: () => undefined,
 }))
 
-const { CALENDAR_LIVE_EVENT, calendarLiveOf, showsLive, useCalendarLive } = await import("./liveEvent")
+const { CALENDAR_CHANGED_EVENT, CALENDAR_LIVE_EVENT, calendarLiveOf, showsLive, useCalendarLive } = await import("./liveEvent")
 
 const tell = (detail: unknown) => window.dispatchEvent(new CustomEvent(CALENDAR_LIVE_EVENT, { detail }))
 
@@ -60,6 +60,30 @@ describe("a calendar told live", () => {
     expect(at, "the handler has no case for Calendar_Live").toBeGreaterThan(-1)
     expect(handler.slice(at, handler.indexOf("break", at))).toContain(`new CustomEvent("${CALENDAR_LIVE_EVENT}"`)
     expect(handler).not.toMatch(/from "@\/lib\/calendar\/liveEvent"/)
+  })
+
+  // MAIN size ruling (gcal-10): the event panel's save and the drawer's import or move read the lists again through
+  // a window event, not an import of this file (which put its code in their chunks and re-cut 58 groups).
+  it("reads every list again at once on a change made outside the calendar, while the calendar is open", () => {
+    const { unmount } = renderHook(() => useCalendarLive(300))
+    window.dispatchEvent(new Event(CALENDAR_CHANGED_EVENT))
+    expect(mutated.keys, "no burst wait: the lists, never the event or the calendars").toEqual([[CACHE[0], CACHE[1], CACHE[2]]])
+    unmount()
+    window.dispatchEvent(new Event(CALENDAR_CHANGED_EVENT))
+    expect(mutated.keys, "its listener goes with the calendar").toHaveLength(1)
+  })
+
+  it("is told by the event panel and the calendar options drawer, and heard by Home's today, in its own name", () => {
+    const told = {
+      "components/rightPanel/eventInfoPanel.tsx": /window\.dispatchEvent\(new Event\(CALENDAR_CHANGED\)\)/,
+      "components/drawers/calendarOptionsDrawer.tsx": /window\.dispatchEvent\(new Event\(CALENDAR_CHANGED\)\)/,
+      "components/home/useTodayEvents.ts": /window\.addEventListener\(CALENDAR_CHANGED, /,
+    }
+    for (const [file, use] of Object.entries(told)) {
+      const src = readFileSync(file, "utf8")
+      expect(src, file).toMatch(new RegExp(`const CALENDAR_CHANGED = "${CALENDAR_CHANGED_EVENT}"`))
+      expect(src, file).toMatch(use)
+    }
   })
 })
 

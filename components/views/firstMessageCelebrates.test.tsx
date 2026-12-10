@@ -48,7 +48,7 @@ const { default: store } = await import("@/store/store")
 const { updateChannelInputText, updateChannelPosts } = await import("@/store/slice/channelSlice")
 const { createOrUpdateChatBody } = await import("@/store/slice/chatSlice")
 const { ChannelConversation: ChannelView } = await import("@/components/conversation/ChannelConversation")
-const { ChatView } = await import("./ChatView")
+const { DmConversation } = await import("@/components/conversation/DmConversation")
 
 function withLatest(key: string, page: { has_more: boolean }) {
   const cache = new Map<string, unknown>([[key, { data: { data: { ...page, posts: [], chats: [] }, msg: "ok" } }]])
@@ -95,7 +95,7 @@ describe("sending in a channel", () => {
 describe("sending in a DM", () => {
   it("celebrates the first message to someone", () => {
     const Wrap = withLatest("/dm/latestChat/maya", { has_more: false })
-    render(<Provider store={store}><Wrap><ChatView chatId="maya" /></Wrap></Provider>)
+    render(<Provider store={store}><Wrap><DmConversation chatId="maya" /></Wrap></Provider>)
     act(() => void store.dispatch(createOrUpdateChatBody({ chatUUID: "maya", body: "<p>Hi Maya</p>" })))
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(sparks).toHaveBeenCalledTimes(1)

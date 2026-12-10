@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen } from "@testing-library/react"
 
 // The phone shell: top bar, notices, the page, bottom bar. On a first visit the
 // shared-demo note (about 100px at 390 wide) sat INSIDE the page's scroller, so
@@ -12,8 +12,13 @@ import { cleanup, render, screen } from "@testing-library/react"
 let pathname = "/app/task/t1"
 vi.mock("next/navigation", () => ({ usePathname: () => pathname, useRouter: () => ({ back: () => {}, replace: () => {} }) }))
 vi.mock("@/hooks/useHydrateUserSidebar", () => ({ useHydrateUserSidebar: () => {} }))
+// Every largePassed the top bar is drawn with, in order (a render with the page left's answer shows in it).
+const barPassed = vi.hoisted(() => [] as (boolean | null | undefined)[])
 vi.mock("@/components/navigationBar/mobile/mobileTopNavigationBar", () => ({
-  MobileTopNavigationBar: ({ glow, large }: { glow?: boolean; large?: boolean }) => <div data-testid="top" data-glow={glow || undefined} data-large={large || undefined} />,
+  MobileTopNavigationBar: ({ glow, large, largePassed }: { glow?: boolean; large?: boolean; largePassed?: boolean | null }) => {
+    barPassed.push(largePassed)
+    return <div data-testid="top" data-glow={glow || undefined} data-large={large || undefined} />
+  },
 }))
 vi.mock("@/components/navigationBar/mobile/mobileBottomNavigationBar", () => ({
   MobileBottomNavigationBar: () => <nav aria-label="Primary" />,
@@ -134,6 +139,58 @@ describe("the phone shell", () => {
     pathname = "/app/home"
     const home = render(<MobileNavigationBar><div /></MobileNavigationBar>).container
     expect(home.querySelector("[data-app-scroller]")?.hasAttribute("data-large-passed")).toBe(false)
+  })
+
+  // PHONE-HEADER-1 (7 Dec): the bar's title showed for a frame on a large page it should wait on. Whether the
+  // large title has passed was one answer for every page, put back only by an effect after the next page had
+  // drawn: Channels scrolled past its title, then DMs, drew DMs' bar title on its first frame and took it away.
+  it("opens each large page with the bar's title held until its own observer answers, never on the page left's", () => {
+    const observers: { cb: IntersectionObserverCallback; target?: Element }[] = []
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        cb: IntersectionObserverCallback
+        target?: Element
+        constructor(cb: IntersectionObserverCallback) {
+          this.cb = cb
+          observers.push(this)
+        }
+        observe(t: Element) {
+          this.target = t
+        }
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return []
+        }
+      },
+    )
+    const answer = (passed: boolean) => {
+      const io = observers.filter((o) => o.target?.hasAttribute("data-large-title")).at(-1)!
+      act(() => io.cb([{ isIntersecting: !passed } as IntersectionObserverEntry], io as unknown as IntersectionObserver))
+    }
+    try {
+      pathname = "/app/channel"
+      barPassed.length = 0
+      const { rerender } = render(<MobileNavigationBar><div /></MobileNavigationBar>)
+      expect(barPassed, "Channels before its observer has said").toEqual(barPassed.map(() => null))
+      answer(true)
+      expect(barPassed.at(-1), "Channels scrolled past its large title").toBe(true)
+      for (const next of ["/app/chat", "/app/home", "/app/inbox"]) {
+        barPassed.length = 0
+        pathname = next
+        rerender(<MobileNavigationBar><div /></MobileNavigationBar>)
+        expect(barPassed, `${next}, from a page whose large title had passed`).toEqual(barPassed.map(() => null))
+        if (next !== "/app/home") {
+          answer(false)
+          expect(barPassed.at(-1), `${next} at its top`).toBe(false)
+          answer(true)
+          expect(barPassed.at(-1), `${next} scrolled past its large title`).toBe(true)
+        }
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("is the card a large sheet pushes back", () => {

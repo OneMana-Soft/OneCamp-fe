@@ -5,6 +5,8 @@ import { Hash, Home, Inbox, MessageCircle, MoreHorizontal } from "@/lib/icons"
 import { usePathname } from "next/navigation"
 import { feedback } from "@/lib/ui/feedback"
 import Link from "next/link"
+import { loadWarmCode, warmPlaceNow } from "@/components/navigationBar/desktop/IntentLink"
+import { whenIdle } from "@/lib/whenIdle"
 import { useSelector } from "react-redux"
 import { RootState } from "@/store/store"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -121,16 +123,21 @@ export function MobileBottomNavigationBar() {
     const isVisible = !pageOwnsBottomEdge(pathname)
     const currentTab = bottomNavTab(pathname, NAV_ITEMS.map((it) => it.page))
 
+    // The code each tab's touch runs (the Inbox's first-page read), loaded
+    // once the phone is idle: code only, the read itself waits for the touch.
+    useEffect(() => whenIdle(() => NAV_ITEMS.forEach(({ page }) => loadWarmCode(`/${page}`))), [])
+
     // The tab you move to lands with a small spring (the playful layer's
     // animate-spring, 1 -> 1.12 -> 1 over 220ms): on a change of tab only,
-    // never when a page loads, and still under prefers-reduced-motion.
-    const shownTab = useRef(currentTab)
+    // never when a page loads, and still under prefers-reduced-motion. Set in
+    // the render that changes the tab, so the bar commits once with the page,
+    // not a second time after it (fluid-02).
+    const [shownTab, setShownTab] = useState(currentTab)
     const [springTab, setSpringTab] = useState<string | null>(null)
-    useEffect(() => {
-        if (shownTab.current === currentTab) return
-        shownTab.current = currentTab
+    if (shownTab !== currentTab) {
+        setShownTab(currentTab)
         setSpringTab(currentTab)
-    }, [currentTab])
+    }
 
     const userSidebarState = useSelector((state: RootState) => state.users.userSidebar)
 
@@ -196,10 +203,23 @@ export function MobileBottomNavigationBar() {
                             <li key={page} className="contents">
                                 {/* A link, prefetched: a tab is navigation, and a
                                     button that pushed the route waited for the
-                                    route's code after the tap instead of before. */}
+                                    route's code after the tap instead of before.
+                                    Its touch warms the place's data too (the
+                                    Inbox's first page), as a sidebar link's
+                                    intent does (IntentLink). No scroll of the
+                                    router's, as the sidebar's links (fluid-02):
+                                    the phone scrolls its own main landmark
+                                    (data-app-scroller), which usePhoneTransition
+                                    puts at the top of a page pushed on, and
+                                    Next's window scroll measured the new page
+                                    inside the route's commit (about 60 ms of
+                                    forced style and layout at 4x CPU). */}
                                 <Link
                                     href={`/${page}`}
                                     prefetch={true}
+                                    scroll={false}
+                                    onTouchStart={() => warmPlaceNow(`/${page}`)}
+                                    onPointerDown={() => warmPlaceNow(`/${page}`)}
                                     aria-current={isActive ? "page" : undefined}
                                     aria-label={name ?? label}
                                     data-press="tab"

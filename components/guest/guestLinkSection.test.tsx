@@ -13,8 +13,9 @@ vi.mock("@/services/guestService", () => ({
 vi.mock("@/services/guestBoardLinks", () => ({ changeGuestLink: (...args: unknown[]) => changeGuestLink(...args) }))
 const changeGuestLink = vi.fn()
 pinTestClock()
-const live = vi.hoisted(() => ({ links: undefined as unknown, mutate: (() => {}) as (...a: unknown[]) => unknown, toast: (() => {}) as (...a: unknown[]) => unknown }))
-vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: live.links, mutate: live.mutate }) }))
+const live = vi.hoisted(() => ({ links: undefined as unknown, invites: undefined as unknown, mutate: (() => {}) as (...a: unknown[]) => unknown, toast: (() => {}) as (...a: unknown[]) => unknown }))
+// GET /guest/links answers a resource's links; with kind=invite, a route of its own, a board's guest invites.
+vi.mock("@/hooks/useFetch", () => ({ useFetch: (key?: string) => ({ data: /[?&]kind=invite(&|$)/.test(key ?? "") ? live.invites : live.links, mutate: live.mutate }) }))
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: live.toast }) }))
 type ConfirmOpts = { title: string; description: string; confirmText?: string; destructive?: boolean; onConfirm: () => void }
 const confirm = vi.fn<(o: ConfirmOpts) => void>()
@@ -345,5 +346,94 @@ describe("a board's links, with a role, a password and an end (miro-33)", () => 
     expect(screen.queryByRole("button", { name: "Add a password" })).toBeNull()
     press(screen.getByRole("button", { name: "Permission: Can view" }))
     expect(await items()).toEqual(["Can view", "Can comment"])
+  })
+})
+
+// claude-boards-08, SERVER-PINNED: a guest's invite comes back from GET /guest/links?kind=invite alone; the
+// plain GET /guest/links the card reads is the board's links, never an invite (the server's integration test
+// pins it). So the card neither turns on for an invite, names it, nor turns it off with its switch (the share
+// dialog's Guests section lists and turns off invites). These pass on the card's LIVE code, kept as pins.
+describe("a board's card counts its links alone, never a guest's invite (server-pinned: the plain list has none)", () => {
+  const INVITE = { id: "i1", capability: "edit", expires_at: "2026-11-20T09:00:00Z", created_at: "2026-11-01T09:00:00Z", mine: true, has_password: false, invitee_email: "ext@partner.example" }
+  afterEach(() => {
+    cleanup()
+    live.links = undefined
+    live.invites = undefined
+    confirm.mockReset()
+    turnOffGuestLink.mockReset()
+  })
+
+  it("stays Off while the board has an invite and no link", () => {
+    live.links = { data: [] }
+    live.invites = { data: [INVITE] }
+    render(<GuestLinkSection card resourceType="board" resourceId="b1" canShare />)
+    expect(screen.getByRole("switch", { name: "Anyone with the link" }).getAttribute("aria-checked")).toBe("false")
+  })
+
+  it("names its link, not the invite, and switching it off leaves the invite", async () => {
+    live.links = { data: [{ id: "l1", capability: "comment", expires_at: "2026-11-09T09:00:00Z", created_at: "2026-10-01T09:00:00Z", mine: true, has_password: false }] }
+    live.invites = { data: [INVITE] }
+    render(<GuestLinkSection card resourceType="board" resourceId="b1" canShare />)
+    expect(screen.getByText("On · Can comment · expires 9 Nov")).toBeInTheDocument()
+    expect(screen.queryByText(/ext@partner\.example/)).toBeNull()
+    await act(async () => fireEvent.click(screen.getByRole("switch", { name: "Anyone with the link" })))
+    await act(async () => confirm.mock.calls[0][0].onConfirm())
+    expect(turnOffGuestLink.mock.calls.map((c) => c[0])).toEqual(["l1"])
+  })
+})
+
+// UX review 7 Dec, A11: with two live links the switch asked "Turn off this link?" and turned off both. It names
+// every link it turns off, and a link's own Turn off turns off that link alone.
+describe("a resource with two live links", () => {
+  afterEach(() => {
+    cleanup()
+    live.links = undefined
+    confirm.mockReset()
+    turnOffGuestLink.mockReset()
+  })
+  const two = () => {
+    live.links = {
+      data: [
+        { id: "l1", capability: "view", expires_at: "2026-11-09T09:00:00Z", created_at: "2026-10-01T09:00:00Z", mine: true },
+        { id: "l2", capability: "comment", expires_at: "2026-11-20T09:00:00Z", created_at: "2026-10-02T09:00:00Z", mine: true },
+      ],
+    }
+    render(<GuestLinkSection card resourceType="doc" resourceId="d1" canShare />)
+  }
+
+  it("turns off only the link whose Turn off was pressed", async () => {
+    two()
+    const rows = screen.getAllByRole("button", { name: "Turn off" })
+    expect(rows).toHaveLength(2)
+    await act(async () => fireEvent.click(rows[1]))
+    const asked = confirm.mock.calls[0][0]
+    await act(async () => asked.onConfirm())
+    expect(turnOffGuestLink).toHaveBeenCalledTimes(1)
+    expect(turnOffGuestLink).toHaveBeenCalledWith("l2")
+  })
+
+  it("says the switch turns off both links before it does", async () => {
+    two()
+    await act(async () => fireEvent.click(screen.getByRole("switch", { name: "Anyone with the link" })))
+    const asked = confirm.mock.calls[0][0]
+    expect(asked.title).toBe("Turn off both links?")
+    expect(asked.description).toBe("Everyone using them loses access now.")
+    expect(asked.confirmText).toBe("Turn off both links")
+    expect(turnOffGuestLink).not.toHaveBeenCalled()
+    await act(async () => asked.onConfirm())
+    expect(turnOffGuestLink.mock.calls.map((c) => c[0])).toEqual(["l1", "l2"])
+  })
+
+  it("names the count on the switch's question and its button with three links, and turns off all three", async () => {
+    live.links = {
+      data: ["l1", "l2", "l3"].map((id, i) => ({ id, capability: "view", expires_at: "2026-11-20T09:00:00Z", created_at: `2026-10-0${i + 1}T09:00:00Z`, mine: true })),
+    }
+    render(<GuestLinkSection card resourceType="doc" resourceId="d1" canShare />)
+    await act(async () => fireEvent.click(screen.getByRole("switch", { name: "Anyone with the link" })))
+    const asked = confirm.mock.calls[0][0]
+    expect(asked.title).toBe("Turn off all 3 links?")
+    expect(asked.confirmText).toBe("Turn off all 3 links")
+    await act(async () => asked.onConfirm())
+    expect(turnOffGuestLink.mock.calls.map((c) => c[0])).toEqual(["l1", "l2", "l3"])
   })
 })

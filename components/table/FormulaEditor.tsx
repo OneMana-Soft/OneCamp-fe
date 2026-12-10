@@ -17,6 +17,9 @@ export { highlightFormula } from "@/components/formula/FormulaEditor"
 
 const WRITE = tableWriter()
 
+const HELP =
+  "Fields go in braces, like {Price}; a linked table's, after the link: {Vendor}.{City}; a whole column, with ALL: {Price} / SUM(ALL({Price})) is a row's share. Use + − * / for numbers, & to join text, /* notes */ for yourself, and the functions below."
+
 /** A table's fields as a formula's inputs: a relation's linked table named for {Link}.{Field}. */
 const inputsOf = (fields: TableField[]): FormulaInput[] =>
   fields.map((f) => ({ id: f.id, name: f.name, label: fieldKind(f.type).label, glyph: fieldKind(f.type).glyph, linked: f.type === "relation" ? relationOf(f).tableId : undefined }))
@@ -44,5 +47,5 @@ export function FormulaEditor({
 }) {
   const inputs = React.useMemo(() => inputsOf(fields), [fields])
   const preview = React.useCallback((formula: string, id?: string) => previewFormula(tableId, formula, id), [tableId])
-  return <Editor inputs={inputs} preview={preview} write={WRITE} useLinked={useLinkedFields} fieldId={fieldId} value={value} onChange={onChange} />
+  return <Editor inputs={inputs} preview={preview} write={WRITE} help={HELP} useLinked={useLinkedFields} otherRows fieldId={fieldId} value={value} onChange={onChange} />
 }

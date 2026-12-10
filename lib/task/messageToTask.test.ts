@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { taskDraftFromMessage, taskMadeReply, taskNameFromText } from "./messageToTask"
+import { taskDraftFromMessage, taskNameFromText } from "./messageToTask"
 
 describe("taskNameFromText", () => {
   it("takes the first sentence and drops its full stop", () => {
@@ -56,13 +56,5 @@ describe("taskDraftFromMessage", () => {
     const d = taskDraftFromMessage("", { link: "https://acme.test/app/chat/u1/m1" })
     expect(d.name).toBe("")
     expect(d.description).toBe('<p>From <a href="https://acme.test/app/chat/u1/m1">the message</a></p>')
-  })
-})
-
-describe("taskMadeReply", () => {
-  it("links the new task by name", () => {
-    expect(taskMadeReply("https://acme.test", "t-1", "Fix <SSO>")).toBe(
-      '<p>Made this a task: <a href="https://acme.test/app/task/t-1">Fix &lt;SSO&gt;</a></p>',
-    )
   })
 })

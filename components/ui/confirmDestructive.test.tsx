@@ -13,7 +13,9 @@ describe("destructive confirms", () => {
   it("UnifiedUIManager passes the data's destructive flag to the dialog", () => {
     const src = readFileSync(resolve(__dirname, "UnifiedUIManager.tsx"), "utf8")
     const block = src.slice(src.indexOf("<ConfirmAlertDialog"), src.indexOf("/>", src.indexOf("<ConfirmAlertDialog")))
-    expect(block).toMatch(/destructive=\{ui\.confirmAlert\.data\.destructive/)
+    // The dialog is drawn through its exit (components/ui/keptOverlay): its props read the kept slot.
+    expect(src).toMatch(/<Kept slot=\{ui\.confirmAlert\}>\{\(slot\) => \(\s*<ConfirmAlertDialog/)
+    expect(block).toMatch(/destructive=\{slot\.data\.destructive/)
   })
 
   // Design v3 (admin §8 H3) retired the raised button with danger ink here:
@@ -31,7 +33,9 @@ describe("destructive confirms", () => {
   it("UnifiedUIManager passes the data's cancel label to the dialog", () => {
     const src = readFileSync(resolve(__dirname, "UnifiedUIManager.tsx"), "utf8")
     const block = src.slice(src.indexOf("<ConfirmAlertDialog"), src.indexOf("/>", src.indexOf("<ConfirmAlertDialog")))
-    expect(block).toMatch(/cancelText=\{ui\.confirmAlert\.data\.cancelText/)
+    // The dialog is drawn through its exit (components/ui/keptOverlay): its props read the kept slot.
+    expect(src).toMatch(/<Kept slot=\{ui\.confirmAlert\}>\{\(slot\) => \(\s*<ConfirmAlertDialog/)
+    expect(block).toMatch(/cancelText=\{slot\.data\.cancelText/)
   })
 
   it("useConfirm carries a cancel label through to the dialog's data", () => {

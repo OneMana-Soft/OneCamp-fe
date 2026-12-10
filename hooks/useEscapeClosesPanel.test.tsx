@@ -29,16 +29,22 @@ function Panel({ onClose }: { onClose: () => void }) {
   return null
 }
 
-// A task's title as the task panel wires it: the field hands its text up at
-// most every 3 s (ResizeableTextInput's throttle) and the panel saves it 500 ms
-// after the last change (useDebounce). Closing the panel unmounts both.
+// A task's title in a panel: the field hands each change up as it is made
+// (ResizeableTextInput) and the panel saves it 500 ms after the last change
+// (useDebounce). Its restore drops what waits and gives back the name as
+// saved, as the panel's own does (hooks/useAutosave). Closing the panel
+// unmounts both.
 function TaskTitle({ onSave }: { onSave: (name: string) => void }) {
   const [name, setName] = useState("")
   const saved = useDebounce(name, 500)
   useEffect(() => {
     if (saved) onSave(saved)
   }, [saved, onSave])
-  return <ResizeableTextInput delay={3000} content="Launch plan" placeholder="Task name" textUpdate={setName} />
+  const restore = () => {
+    setName("")
+    return "Launch plan"
+  }
+  return <ResizeableTextInput content="Launch plan" placeholder="Task name" textUpdate={setName} restore={restore} />
 }
 
 function TaskPanel({ onSave }: { onSave: (name: string) => void }) {
@@ -94,27 +100,38 @@ describe("Escape and the right panel", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("leaves a field on the first Escape, keeping what was typed, and closes the panel on the second", () => {
+  // UXA2-2, MAIN's ruling (8 Dec): Escape undoes an edit to the title. It
+  // kept what was typed, and saved it, so a rename begun by mistake could only
+  // be typed back by hand.
+  it("puts back the title as saved on the first Escape after an edit, saving nothing, and closes the panel on the second", () => {
     vi.useFakeTimers()
     const onSave = vi.fn()
     render(<TaskPanel onSave={onSave} />)
-    const title = screen.getByPlaceholderText("Task name")
+    const title = screen.getByPlaceholderText("Task name") as HTMLTextAreaElement
     title.focus()
     fireEvent.change(title, { target: { value: "Launch plan, phase two" } })
 
     escape(title)
     expect(screen.queryByRole("region", { name: "Task" })).not.toBeNull()
     expect(document.activeElement).not.toBe(title)
+    expect(title.value).toBe("Launch plan")
 
-    // The title saves as it would have had nobody pressed anything.
     act(() => {
-      vi.advanceTimersByTime(3000)
+      vi.advanceTimersByTime(3500)
     })
-    act(() => {
-      vi.advanceTimersByTime(500)
-    })
-    expect(onSave).toHaveBeenCalledWith("Launch plan, phase two")
+    expect(onSave).not.toHaveBeenCalled()
 
+    escape(document.activeElement ?? document.body)
+    expect(screen.queryByRole("region", { name: "Task" })).toBeNull()
+  })
+
+  it("leaves an unchanged title on the first Escape and closes the panel on the second", () => {
+    render(<TaskPanel onSave={vi.fn()} />)
+    const title = screen.getByPlaceholderText("Task name") as HTMLTextAreaElement
+    title.focus()
+    escape(title)
+    expect(screen.queryByRole("region", { name: "Task" })).not.toBeNull()
+    expect(document.activeElement).not.toBe(title)
     escape(document.activeElement ?? document.body)
     expect(screen.queryByRole("region", { name: "Task" })).toBeNull()
   })

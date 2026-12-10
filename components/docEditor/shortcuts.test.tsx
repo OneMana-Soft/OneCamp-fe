@@ -227,9 +227,11 @@ const EXERCISE: Record<string, () => Promise<void>> = {
   },
   "Light or dark": async () => {
     const { isThemeHotkey } = await import("@/components/themeProvider/theme-provider")
-    const base = { metaKey: false, ctrlKey: true, shiftKey: true, altKey: false, isComposing: false, defaultPrevented: false }
-    expect(isThemeHotkey({ ...base, key: "L" })).toBe(true)
-    expect(isThemeHotkey({ ...base, key: "l", shiftKey: false })).toBe(false)
+    const base = { metaKey: false, ctrlKey: false, shiftKey: true, altKey: true, isComposing: false, defaultPrevented: false }
+    expect(isThemeHotkey({ ...base, code: "KeyD" })).toBe(true)
+    expect(isThemeHotkey({ ...base, code: "KeyD", shiftKey: false })).toBe(false)
+    // Ctrl/⌘+Shift+L, the old theme key, is Slack's Channels now.
+    for (const old of [{ ctrlKey: true }, { metaKey: true }]) expect(isThemeHotkey({ ...base, altKey: false, ...old, code: "KeyL" })).toBe(false)
   },
   "Clear formatting": async () => {
     const editor = await docEditor("<p><strong><em>loud</em></strong></p>")

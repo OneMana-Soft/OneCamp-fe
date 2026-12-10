@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { Profiler } from "react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -11,13 +12,20 @@ import { join } from "node:path"
 let query = "launch"
 const push = vi.fn()
 // The page names a call's conversation from the sidebar (zoom-13): an empty one here.
-vi.mock("react-redux", async (orig) => ({ ...(await orig<typeof import("react-redux")>()), useSelector: (pick: (s: unknown) => unknown) => pick({ users: { userSidebar: {} } }) }))
+// The store, as redux keeps it: the same state until it changes.
+const store = vi.hoisted(() => ({ users: { userSidebar: {} } }))
+vi.mock("react-redux", async (orig) => ({ ...(await orig<typeof import("react-redux")>()), useSelector: (pick: (s: unknown) => unknown) => pick(store) }))
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(query ? `q=${encodeURIComponent(query)}` : ""),
   useRouter: () => ({ replace: vi.fn(), back: vi.fn(), push }),
 }))
 vi.mock("@/hooks/useFetch", () => ({ useFetchOnlyOnce: () => ({ data: undefined }), useFetch: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useClientConfig", async (orig) => ({ ...(await orig<typeof import("@/hooks/useClientConfig")>()), useAIAvailable: () => true }))
+// Each hit row draws its title once: counted, to tell which commit drew rows.
+vi.mock("@/lib/utils/helpers/search", async (orig) => {
+  const m = await orig<typeof import("@/lib/utils/helpers/search")>()
+  return { ...m, getHighlightedTitle: vi.fn(m.getHighlightedTitle) }
+})
 vi.mock("@/hooks/useBotKinds", () => ({ useBotKindMap: () => undefined }))
 // Who knows asks its own endpoint; whoKnows.test.tsx and e2e/whoKnows.spec.ts cover it.
 vi.mock("@/components/whoKnows/WhoKnowsStrip", () => ({ WhoKnowsStrip: ({ words }: { words: string }) => <div data-who-knows={words} /> }))
@@ -34,13 +42,18 @@ vi.mock("@/hooks/useQuerySearch", async () => {
   const React = await import("react")
   const { scopeCounts } = await import("@/lib/search/scopes")
   return {
-    useQuerySearch: () => {
+    useQuerySearchField: () => ({
+      inputValue: state.debounced,
+      setInputValue: vi.fn(),
+      handleResultClick: vi.fn(),
+      handlePreview: vi.fn(),
+      handleSearchSubmit: vi.fn(),
+    }),
+    useQuerySearchAnswer: () => {
       const [scope, setScope] = React.useState<"all" | "tasks" | "docs">("all")
       const counts = scopeCounts(state.results as never)
       return {
-        inputValue: state.debounced,
-        setInputValue: vi.fn(),
-        debouncedValue: state.debounced,
+        sentValue: state.debounced,
         results: state.results,
         resultsFor: state.results.length ? state.debounced : "",
         scope,
@@ -55,9 +68,6 @@ vi.mock("@/hooks/useQuerySearch", async () => {
         isError: state.isError,
         isRetrying: false,
         retry: vi.fn(),
-        handleResultClick: vi.fn(),
-        handlePreview: vi.fn(),
-        handleSearchSubmit: vi.fn(),
         hasMore: false,
         loadMore: vi.fn(),
         isLoadingMore: false,
@@ -67,6 +77,7 @@ vi.mock("@/hooks/useQuerySearch", async () => {
 })
 
 const { default: SearchPage } = await import("@/app/app/search/page")
+const { getHighlightedTitle } = await import("@/lib/utils/helpers/search")
 const PAGE = readFileSync(join(process.cwd(), "app/app/search/page.tsx"), "utf8")
 
 afterEach(() => {
@@ -198,5 +209,28 @@ describe("the search page", () => {
 
   it("never centres an empty state on the screen", () => {
     expect(PAGE).not.toMatch(/data-search-empty[^>]*items-center/)
+  })
+
+  // Answers land while the person types (fluid-13). The rows an answer brings
+  // draw after the key's own commit, never in it, so a landing never makes a
+  // key slow; they still draw.
+  it("a key's commit while an answer lands renders no hit rows", () => {
+    state = { ...state, results: [task(1), task(2)], debounced: "launch" }
+    const titles = () => vi.mocked(getHighlightedTitle).mock.calls.length
+    const drawn: number[] = []
+    const page = () => (
+      <Profiler id="page" onRender={() => drawn.push(titles())}>
+        <SearchPage />
+      </Profiler>
+    )
+    const { rerender } = render(page())
+    expect(document.querySelectorAll("[data-search-row]")).toHaveLength(2)
+    // The next key, and the answer that lands with it.
+    state = { ...state, results: [task(1), task(2), task(3)], debounced: "launch t" }
+    const before = titles()
+    drawn.length = 0
+    act(() => rerender(page()))
+    expect(drawn[0] - before).toBe(0)
+    expect(document.querySelectorAll("[data-search-row]")).toHaveLength(3)
   })
 })

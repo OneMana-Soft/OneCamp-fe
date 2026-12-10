@@ -25,6 +25,8 @@ export interface QueryIssue {
 
 export interface QuerySearchRequest {
   q: string
+  /** A saved search, run as the reader (q is ignored). */
+  view?: string
   kinds?: string[]
   sort?: QuerySort
   after?: string
@@ -53,6 +55,7 @@ export const SCOPE_KINDS: Record<Exclude<SearchScope, "all">, string[]> = {
   messages: ["message"],
   tasks: ["task"],
   docs: ["doc", "board"],
+  tables: ["table", "row"],
   events: ["event"],
   projects: ["project"],
   people: ["person"],
@@ -61,9 +64,10 @@ export const SCOPE_KINDS: Record<Exclude<SearchScope, "all">, string[]> = {
   calls: ["transcript"],
 }
 
-/** The request for a page of a search: the chip's kinds, the order, the conversation, the reader's zone. */
-export function querySearchRequest(q: string, scope: SearchScope, sort: QuerySort, within: SearchWithin | null, after?: string): QuerySearchRequest {
+/** The request for a page of a search: the chip's kinds, the order, the conversation, the reader's zone, a saved search. */
+export function querySearchRequest(q: string, scope: SearchScope, sort: QuerySort, within: SearchWithin | null, after?: string, view?: string): QuerySearchRequest {
   const req: QuerySearchRequest = { q, zone: browserTZ() }
+  if (view) req.view = view
   if (scope !== "all") req.kinds = SCOPE_KINDS[scope]
   if (sort !== "best") req.sort = sort
   if (after) req.after = after
@@ -72,8 +76,9 @@ export function querySearchRequest(q: string, scope: SearchScope, sort: QuerySor
 }
 
 /** One page of a search, as the signed-in person. The page draws its own error, so no toast. */
-export async function querySearch(req: QuerySearchRequest): Promise<QuerySearchAnswer> {
-  const res = await axiosInstance.post(QUERY_SEARCH_PATH, req, { suppressErrorToast: true })
+export async function querySearch(req: QuerySearchRequest, signal?: AbortSignal): Promise<QuerySearchAnswer> {
+  // signal: the page's search aborts one the typing has superseded (hooks/useTypedQuery).
+  const res = await axiosInstance.post(QUERY_SEARCH_PATH, req, { suppressErrorToast: true, signal })
   const d = res.data?.data ?? {}
   return {
     // A hit the server marks deleted is never shown (a call's line once its call is gone, before the index forgets it).
@@ -86,6 +91,9 @@ export async function querySearch(req: QuerySearchRequest): Promise<QuerySearchA
     query: { runs: d.query?.runs !== false, issues: d.query?.issues ?? [], text: d.query?.text ?? "" },
   }
 }
+
+/** A search's cache key (hooks/useQuerySearch). */
+export const querySearchKey = (req: QuerySearchRequest) => `query-search ${JSON.stringify(req)}`
 
 /** Each chip's count from the server's counts by kind; All is their sum. */
 export function scopeTotals(totals: Record<string, number>): Record<SearchScope, number> {

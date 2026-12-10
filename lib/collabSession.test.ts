@@ -241,7 +241,42 @@ describe("one copy (I3)", () => {
     expect(server.stats.updates).toBe(updatesBefore)
     expect(s.getSnapshot().lineage).toBe("E2")
     expect(s.getSnapshot().recovered?.text).toBe("typed offline")
-    s.dismissRecovered()
+    s.dismissRecovered(s.getSnapshot().recovered!.at)
+    expect(s.getSnapshot().recovered).toBeNull()
+  })
+
+  // CR-893: a second drop while the first edits were still held replaced them,
+  // unsaid, though nothing else keeps them. Both sets stay, the newer after.
+  it("keeps edits still held from an earlier drop beside the newer ones", async () => {
+    const keepEdits = vi.fn<() => { html: string; text: string } | null>()
+    keepEdits.mockReturnValueOnce({ html: "<p>typed offline</p>", text: "typed offline" }).mockReturnValueOnce({ html: "<p>typed later</p>", text: "typed later" })
+    const { s, doc } = await open("doc-1", { keepEdits })
+    const old = s.getSnapshot().provider
+    await blip(() => {
+      paragraph(doc, "typed offline")
+      server.setDoc("doc-1", docUpdate(["Restored: we launch in March."], { epoch: "E2" }))
+    })
+    await until(() => expect(s.getSnapshot().provider).not.toBe(old))
+    await until(() => expect(s.getSnapshot().synced).toBe(true))
+    const first = s.getSnapshot().recovered!
+    expect(first.text).toBe("typed offline")
+    const second = s.getSnapshot().provider!
+    await blip(() => {
+      paragraph(second.document, "typed later")
+      server.setDoc("doc-1", docUpdate(["Restored again: we launch in April."], { epoch: "E3" }))
+    })
+    await until(() => expect(s.getSnapshot().provider).not.toBe(second))
+    await until(() => expect(s.getSnapshot().synced).toBe(true))
+    expect(s.getSnapshot().lineage).toBe("E3")
+    const both = s.getSnapshot().recovered!
+    expect(both.text).toBe("typed offline\n\ntyped later")
+    expect(both.html).toBe("<p>typed offline</p><p>typed later</p>")
+    expect(both.at).toBeGreaterThan(first.at)
+    // CODE-REVIEWER-895: a Discard asked over the first set, said yes to once
+    // the newer had joined it, drops nothing it never offered.
+    s.dismissRecovered(first.at)
+    expect(s.getSnapshot().recovered).toEqual(both)
+    s.dismissRecovered(both.at)
     expect(s.getSnapshot().recovered).toBeNull()
   })
 

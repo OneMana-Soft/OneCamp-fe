@@ -99,7 +99,7 @@ type EmailEvent = { key: { [K in Key]: Preferences[K] extends boolean ? K : neve
 export const EMAIL_EVENTS = [
   { key: "email_dms", label: "Direct messages", help: "A 1:1 chat, or a message in a group you're in." },
   { key: "email_mentions", label: "Mentions", help: "You're @-mentioned in a channel, post, comment or task." },
-  { key: "email_task_assigned", label: "Task assignments", help: "A task is assigned to you." },
+  { key: "email_task_assigned", label: "Task assignments", help: "A task is assigned to you, or one of yours is set Urgent or its SLA is at risk or missed." },
   { key: "email_task_status", label: "Task status changes", help: "A task you own or watch changes status." },
   { key: "email_comments", label: "Comments and replies", help: "On posts, docs, tasks or threads you're part of." },
   { key: "email_calls", label: "Calls", help: "A call starts in a channel or chat you're in." },

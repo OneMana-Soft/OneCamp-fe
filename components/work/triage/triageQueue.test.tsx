@@ -102,6 +102,40 @@ describe("the triage queue's rows", () => {
     // The Triage pill beside the status (DECISION-L21 1: a mark, never a status value).
     expect(within(first).getByText("Triage")).toBeTruthy()
   })
+
+  // linear-21 mail door: a message in the project's mailbox arrives with source "mail" and its
+  // sender as the requester (a member's name when known, else the outsider's address), as a form's does.
+  it("say a request that arrived by mail came by Mail, with its sender", async () => {
+    setup({ requests: [req("m1", "Invoices as PDF?", { source: "mail", requester_name: "", requester_email: "jo@client.example" }), req("m2", "Export does nothing on Safari", { source: "mail", requester_name: "Asha Rao", requester_email: "asha@example.com" })] })
+    await waitFor(() => expect(row("m1")).not.toBeNull())
+    expect(row("m1")!.textContent).toContain("Mail")
+    expect(row("m1")!.textContent).not.toContain("Elsewhere")
+    expect(row("m1")!.textContent).toContain("jo@client.example")
+    expect(row("m2")!.textContent).toContain("Mail")
+    expect(row("m2")!.textContent).toContain("Asha Rao")
+  })
+
+  // forms06: a message sent to triage links back to it (the server sends it only to one who may read it), and a
+  // request with an SLA timer shows it as the lists do; one without either shows neither.
+  it("link back to the message a request was sent from and show its SLA timer, only where the server sends them", async () => {
+    const due = new Date(Date.now() + 3 * 3600_000).toISOString()
+    setup({
+      requests: [
+        req("c1", "Toner on 3", { source: "chat", message: { kind: "post", id: "p9", channel_id: "ch1" }, sla: { state: "on_track", due_at: due } }),
+        req("c2", "VPN at noon", { source: "chat", message: { kind: "chat", id: "d9", path: "/app/chat/u2/d9" } }),
+        req("c3", "Login loops", { source: "chat" }),
+      ],
+    })
+    await waitFor(() => expect(row("c1")).not.toBeNull())
+    const link = (id: string) => row(id)!.querySelector<HTMLAnchorElement>("a")
+    expect(link("c1")?.getAttribute("href")).toMatch(/ch1/)
+    expect(link("c1")?.getAttribute("href")).toMatch(/p9/)
+    expect(link("c2")?.getAttribute("href")).toBe("/app/chat/u2/d9")
+    expect(link("c3")).toBeNull()
+    await waitFor(() => expect(row("c1")!.querySelector("[data-sla]")).not.toBeNull())
+    expect(row("c2")!.querySelector("[data-sla]")).toBeNull()
+    expect(row("c1")!.textContent).toContain("Chat")
+  })
 })
 
 describe("the triage queue's keys", () => {

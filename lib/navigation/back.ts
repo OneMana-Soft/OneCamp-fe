@@ -14,7 +14,9 @@
  * to go back to, and to the page's parent (parentPath) when there is not.
  * The count errs low: a forward step or a replace it cannot tell apart is
  * read as no history, and the arrow then goes up a level, which is never out
- * of the app.
+ * of the app. Where the browser has the Navigation API (Chromium, Safari), a
+ * forward step is told apart (Ctrl/⌘+], lib/keys/chatKeys), so back works
+ * after it.
  */
 
 /** The screen above this one: a thread's channel, a task's list, a list's Home. Pure. */
@@ -57,6 +59,10 @@ let depth = 0
 let lastLength = -1
 let popped = false
 let following = false
+let lastIndex: number | undefined
+
+/** This screen's place in the tab's history, from the Navigation API; undefined without it. */
+const placeOf = (win: Pick<Window, "history">) => (win as { navigation?: { currentEntry?: { index: number } | null } }).navigation?.currentEntry?.index
 
 /** How many screens back the app's own history goes. */
 export function inAppDepth(): number {
@@ -76,15 +82,19 @@ export function followHistory(win: Pick<Window, "history" | "addEventListener"> 
 /** Called on every new pathname, after the router has updated history. */
 export function noteRouteChange(win: Pick<Window, "history"> = window): void {
   const length = win.history.length
+  const index = placeOf(win)
   if (popped) {
-    // Back (or, rarely, forward: then the count is low, which is safe).
+    // Back, or forward when the Navigation API puts this screen further on (without it a forward step reads as
+    // back: the count is low, which is safe). A back of several screens at once (the long-press list) counts each.
     popped = false
-    depth = Math.max(0, depth - 1)
+    const by = index !== undefined && lastIndex !== undefined ? index - lastIndex : -1
+    depth = by > 0 ? depth + 1 : Math.max(0, depth + Math.min(by, -1))
   } else if (lastLength >= 0 && length > lastLength) {
     depth += length - lastLength
   }
   // Same length and no popstate: a replace. The depth stays.
   lastLength = length
+  lastIndex = index
 }
 
 /** For tests: as a fresh page load. */
@@ -93,6 +103,7 @@ export function resetHistoryForTest(): void {
   lastLength = -1
   popped = false
   following = false
+  lastIndex = undefined
 }
 
 interface BackRouter {
@@ -100,8 +111,8 @@ interface BackRouter {
   replace: (href: string) => void
 }
 
-/** Goes back within the app, or up to the page's parent when the app has no history. */
-export function goBack(router: BackRouter, pathname: string): void {
+/** Goes back within the app, or up to the page's parent (`up`, where its path can't say) when the app has no history. */
+export function goBack(router: BackRouter, pathname: string, up: string = parentPath(pathname)): void {
   if (depth > 0) router.back()
-  else router.replace(parentPath(pathname))
+  else router.replace(up)
 }

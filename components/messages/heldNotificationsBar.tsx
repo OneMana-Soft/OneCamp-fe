@@ -6,7 +6,9 @@
 // regardless. Focus time holds their pushes as a pause does, and the server
 // now says so (TN-BUG-8). It also says what their calendar says now (calendar
 // head 5c, gcal-9b), in the server's words on the reader's clock, never a
-// title: "Maya is in a meeting until 3:00 PM."
+// title: "Maya is in a meeting until 3:00 PM." Time off (calendar basecamp-37)
+// comes as reason "away" with the day they're back, never a time: "Maya is
+// away until Tuesday 1 December." The server says it only to a member.
 
 import * as React from "react"
 import { BellOff, CalendarClock, CircleHelp, Loader2 } from "@/lib/icons"
@@ -18,10 +20,13 @@ import { useToast } from "@/hooks/use-toast"
 import { PostEndpointUrl } from "@/services/endPoints"
 import { ChatGet } from "@/services/endpoints/chat"
 import { formatSendAt } from "@/lib/messages/schedulePresets"
+import { awayWords, dayInWords } from "@/lib/calendar/awayWords"
 
 interface HeldStatus {
   until?: string
-  reason?: "paused" | "focus" | "quiet_hours"
+  reason?: "paused" | "focus" | "quiet_hours" | "away"
+  /** Time off's day back, "YYYY-MM-DD" (reason "away", which has no until). */
+  back?: string
 }
 
 interface CalendarStatus {
@@ -61,10 +66,12 @@ export function HeldNotificationsBar({ userUUID, name, isBot }: { userUUID: stri
   const [sent, setSent] = React.useState(false)
   const status = data?.data
   const first = name?.split(" ")[0]
-  const held = status?.reason && status.until ? { reason: status.reason, until: status.until } : undefined
-  // Away outranks a hold (their messages wait past tonight's quiet hours); a hold outranks a meeting.
-  const fromCalendar = !!calWords && (cal?.kind === "away" || !held)
-  if (!fromCalendar && !status && isError) {
+  // Time off with a day back it can read; without one, it says nothing of away.
+  const timeOff = status?.reason === "away" && !!dayInWords(status.back)
+  const held = status?.reason && status.reason !== "away" && status.until ? { reason: status.reason, until: status.until } : undefined
+  // Time off outranks the calendar; away outranks a hold (their messages wait past tonight's quiet hours); a hold outranks a meeting.
+  const fromCalendar = !timeOff && !!calWords && (cal?.kind === "away" || !held)
+  if (!timeOff && !fromCalendar && !status && isError) {
     return (
       <div className={BAR} role="status">
         <CircleHelp className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -72,7 +79,7 @@ export function HeldNotificationsBar({ userUUID, name, isBot }: { userUUID: stri
       </div>
     )
   }
-  if (!held && !fromCalendar) return null
+  if (!timeOff && !held && !fromCalendar) return null
 
   const who = first || "They"
   const notify = async () => {
@@ -86,17 +93,20 @@ export function HeldNotificationsBar({ userUUID, name, isBot }: { userUUID: stri
       toast({ title: `${who} was notified`, description: "Their devices got one urgent ping." })
     }
   }
-  const Icon = fromCalendar ? CalendarClock : BellOff
+  const Icon = timeOff || fromCalendar ? CalendarClock : BellOff
 
   return (
     <div className={BAR} role="status">
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
       <span className="min-w-0 flex-1">
-        {held && !fromCalendar
+        {timeOff
+          ? awayWords(name, status?.back)
+          : held && !fromCalendar
           ? `${heldWords(first, held.reason, formatSendAt(new Date(held.until)))} They'll see your messages then.`
           : `${whoIs(first)} ${calWords.charAt(0).toLowerCase()}${calWords.slice(1)}.`}
       </span>
-      {held && !sent && (
+      {/* Every hold the server keeps, time off included, takes one urgent ping a day (NotifyAnyway). */}
+      {(held || timeOff) && !sent && (
         <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={notify} disabled={isSubmitting}>
           {isSubmitting && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
           Notify anyway

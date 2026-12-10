@@ -34,6 +34,10 @@
  *     looks: as a share link's guest, with no React button and no hand.
  *   - a whiteboard in a doc (miro-34) is a member's, and only looks too:
  *     the member's own session (no tokenFetcher) and pictures (imageURL).
+ *   - a call's recording (UXA6-2 item 26a) only looks, as the call does: it
+ *     frames the drawing as a member's canvas first does (fit), and says when
+ *     the board doesn't open (onUnavailable), so the recording draws the
+ *     people rather than an empty frame.
  *
  * This is a deliberately SLIM, isolated view rather than a reuse of the
  * member BoardCanvas: the member canvas depends on authenticated hooks (client
@@ -58,6 +62,7 @@ import { sceneSignature } from "@/lib/board/scene"
 import { useSceneReady } from "@/hooks/useSceneReady"
 import { useBoardPresence } from "@/components/board/boardPresence"
 import { BoardCursors } from "@/components/board/boardCursors"
+import { setCursorsHidden, useCursorsHidden } from "@/lib/board/cursorsHidden"
 import { CanvasPending } from "@/components/guest/canvasPending"
 import { useBoardTheme } from "@/components/board/useBoardTheme"
 import { useSheetMode } from "@/components/ui/overlayMode"
@@ -77,11 +82,15 @@ import type { DrawnApi } from "@/components/board/boardExcalidraw"
 import type { HocuspocusProvider } from "@hocuspocus/provider"
 // What the drawing shares with a parent, held here as by the other canvas: the drawing is cut once (V-1167).
 import "@/components/board/drawingShared"
+import { moveToContent } from "@/lib/board/cameraJump"
+import { frameDrawing } from "@/lib/board/camera"
 
 // A guest's cards stay shut and read nothing; other sites are framed as for members (boardEmbeds).
 const GuestEmbedView = lazyPiece(() => import("@/components/board/boardEmbeds"))
 // A share link's guest's React button (components/guest/guestReact), a chunk of its own.
 const GuestReact = lazyPiece(() => import("@/components/guest/guestReact"))
+// Fit board, Fit selection and Back (miro-01 2, 3): the board's own keys, in the guest's zoom cluster or its phone chrome.
+const BoardCamera = lazyPiece(() => import("@/components/board/boardCamera"))
 // Where an editor presenting a board's frames as slides is, and the outline to see it in (miro-28), a chunk of its own.
 const GuestSlides = lazyPiece(() => import("@/components/board/boardSlides"), { failed: SlidesFailed })
 
@@ -138,7 +147,22 @@ interface GuestBoardViewerProps {
    * are is `user`, as the server's token names them.
    */
   link?: { role: "view" | "comment" | "edit"; unlock?: string; side?: (board: GuestBoardSide) => React.ReactNode }
+  /**
+   * How the drawing is first framed: "drawing" as a member's canvas frames it (lib/board/camera frameDrawing, the
+   * whole drawing to the view's edges), for a call's recording, which shows the board as the call does. Unset, a
+   * guest's: room round it, never past 100%, so a phone's narrow stage never cuts it.
+   */
+  fit?: "drawing"
+  /**
+   * Said when the board doesn't open: the server refused it (at any sign-in, a recheck's too), or it hasn't synced
+   * UNOPENED_MS after the viewer mounted. A call's recording draws the people instead of an empty frame. Unset, the
+   * viewer listens for neither.
+   */
+  onUnavailable?: () => void
 }
+
+/** How long a viewer that says so waits for its board's first sync before saying it didn't open. */
+const UNOPENED_MS = 10_000
 
 /**
  * The board as a link's page sees it once it is up. The page draws its own
@@ -151,17 +175,46 @@ export type GuestBoardSide = { provider: HocuspocusProvider; api: ExcalidrawImpe
 /** A share link's guest: no one to the board's people, so no cursor either way. */
 const NO_ONE = { id: "", name: "" }
 
-export function GuestBoardViewer({ documentName, token, imageURL, tokenFetcher, canDraw = false, user, theme: given, opensAt, onApiReady, quiet = false, link }: GuestBoardViewerProps) {
+export function GuestBoardViewer({ documentName, token, imageURL, tokenFetcher, canDraw = false, user, theme: given, opensAt, onApiReady, quiet = false, link, fit, onUnavailable }: GuestBoardViewerProps) {
   const followed = useBoardTheme()
   const theme = given ?? followed
   const sheetMode = useSheetMode()
-  const { provider, synced, readOnly } = useCollaborationProvider({
+  const { provider, synced, readOnly, openError } = useCollaborationProvider({
     enabled: true,
     documentId: documentName,
     tokenFetcher,
     username: user?.name ?? "Guest",
     userId: user?.id ?? "guest",
   })
+  // A board that doesn't open, for a viewer that says so (a call's recording): the server's refusal, heard from the
+  // board's connection, or a board that couldn't be read; or no first sync UNOPENED_MS after this board was mounted.
+  const unavailable = React.useRef(onUnavailable)
+  React.useEffect(() => {
+    unavailable.current = onUnavailable
+  }, [onUnavailable])
+  const telling = onUnavailable !== undefined
+  const opened = React.useRef("")
+  React.useEffect(() => {
+    if (synced) opened.current = documentName
+  }, [synced, documentName])
+  React.useEffect(() => {
+    if (!telling) return
+    const timer = setTimeout(() => {
+      if (opened.current !== documentName) unavailable.current?.()
+    }, UNOPENED_MS)
+    return () => clearTimeout(timer)
+  }, [telling, documentName])
+  React.useEffect(() => {
+    if (!telling || !provider) return
+    const refused = () => unavailable.current?.()
+    provider.on("authenticationFailed", refused)
+    return () => {
+      provider.off("authenticationFailed", refused)
+    }
+  }, [telling, provider])
+  React.useEffect(() => {
+    if (telling && openError) unavailable.current?.()
+  }, [telling, openError])
   const drawing = (canDraw || link?.role === "edit") && !readOnly
 
   const [api, setApi] = React.useState<DrawnApi | null>(null)
@@ -170,6 +223,8 @@ export function GuestBoardViewer({ documentName, token, imageURL, tokenFetcher, 
   // An edit link's guest (miro-33) shows theirs, as "Guest: <name>", and sees everyone's while drawing too.
   const inCall = user !== undefined && !link
   const seesCursors = inCall || (!!link && drawing)
+  // Who sees them may hide them (miro-20 1): Alt+P on a computer, Board view's menu on a phone.
+  const cursorsHidden = useCursorsHidden()
   const onPointerUpdate = useBoardPresence({
     awareness: seesCursors ? provider?.awareness : null,
     user: user ?? NO_ONE,
@@ -330,9 +385,11 @@ export function GuestBoardViewer({ documentName, token, imageURL, tokenFetcher, 
     const tryFit = () => {
       const els = api.getSceneElements()
       if (els.length > 0) {
+        // A call's recording: as a member's canvas frames it, so the recording shows the board as the call did.
+        if (fit === "drawing") frameDrawing(api)
         // Fitted with room round it (a twentieth of the view each side) and never past 100%: fitted edge to
         // edge, a phone's narrow stage cut the drawing at its sides.
-        api.scrollToContent(els, { fitToViewport: true, viewportZoomFactor: 0.9, maxZoom: 1, animate: false })
+        else moveToContent(api, els, { fitToViewport: true, viewportZoomFactor: 0.9, maxZoom: 1, animate: false })
       } else if (attempts++ < 12) {
         timer = setTimeout(tryFit, 200)
       }
@@ -341,7 +398,7 @@ export function GuestBoardViewer({ documentName, token, imageURL, tokenFetcher, 
     return () => {
       if (timer) clearTimeout(timer)
     }
-  }, [api, synced, sceneReady, opensAt])
+  }, [api, synced, sceneReady, opensAt, fit])
 
   if (!provider) return <CanvasPending />
 
@@ -361,7 +418,7 @@ export function GuestBoardViewer({ documentName, token, imageURL, tokenFetcher, 
         UIOptions={{ canvasActions: { export: false, saveToActiveFile: false, loadScene: false, toggleTheme: false }, tools: { image: false } }}
       />
       {/* A share link's guest sees everyone's laser, and no one's cursor or name. */}
-      <BoardCursors api={api} awareness={provider.awareness} dark={theme === "dark"} cursors={seesCursors} />
+      <BoardCursors api={api} awareness={provider.awareness} dark={theme === "dark"} cursors={seesCursors} publish={seesCursors && drawing} />
       <FollowFrame leader={presenter ? { id: presenter.userId, name: presenter.name } : null} said={followSaid} onStop={stopFollowing} held={held} />
       {api &&
         followedSlide &&
@@ -375,6 +432,11 @@ export function GuestBoardViewer({ documentName, token, imageURL, tokenFetcher, 
       {control && (
         <React.Suspense fallback={null}>
           <GuestReact hereKey={hereKey} host={wrap} />
+        </React.Suspense>
+      )}
+      {api && (
+        <React.Suspense fallback={null}>
+          <BoardCamera api={api} host={wrap} guest cursors={seesCursors ? { hidden: cursorsHidden, hide: setCursorsHidden } : undefined} />
         </React.Suspense>
       )}
       {api && link?.side ? <React.Suspense fallback={null}>{link.side({ provider, api, user: user ?? NO_ONE, editable: drawing })}</React.Suspense> : null}

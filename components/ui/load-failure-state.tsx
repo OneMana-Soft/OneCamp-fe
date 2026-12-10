@@ -122,7 +122,7 @@ function WayBackButton({ back }: { back: WayBack }) {
     )
   }
   return (
-    <Button variant="outline" size="sm" onClick={back.onClick}>
+    <Button type="button" variant="outline" size="sm" onClick={back.onClick}>
       {back.label}
     </Button>
   )

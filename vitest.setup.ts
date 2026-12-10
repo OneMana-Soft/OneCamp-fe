@@ -7,12 +7,21 @@ import { afterEach, beforeAll, expect, vi } from "vitest"
 import { waitingOnCode, waitsOnCode } from "@/lib/testing/lazyCode"
 import { listenForEscape } from "@/lib/keys/escape"
 import { GetEndpointUrl } from "@/services/endPoints"
+// Each kind's held state is its own module, loaded by its own kind's page
+// (lib/conversation/held, MAIN 18:5x). Tests draw a kind's list, box and rows
+// without that page, so all three load here, as each page loads its own;
+// lib/conversation/heldPerKind.test pins which page loads which.
+import "@/lib/conversation/channelHeld"
+import "@/lib/conversation/dmHeld"
+import "@/lib/conversation/groupHeld"
 
 // Surfaces draw with no edition's add-ons (lib/addOns): an edition's read the
 // server's settings on every message, and a test answers its own requests. A
 // test of add-ons gives them itself (components/ai/aiAddOns.test.tsx).
 vi.mock("@/lib/addOns/messages", () => vi.importActual("@/lib/addOns/core"))
 vi.mock("@/lib/addOns/attachments", () => vi.importActual("@/lib/addOns/core"))
+vi.mock("@/lib/addOns/transcript", () => vi.importActual("@/lib/addOns/core"))
+vi.mock("@/lib/addOns/captions", () => vi.importActual("@/lib/addOns/core"))
 
 // Surfaces draw with no edition's add-ons (lib/addOns): an edition's read the
 // server's settings on every message, and a test answers its own requests. A
@@ -115,3 +124,10 @@ afterEach(() => {
 // that opens a picker finds its rows at once, as a user who reached the field
 // does.
 if (typeof window !== "undefined") await import("@/components/ui/combobox").then((m) => m.preloadCombobox())
+
+// So is a message's More menu: its open body is a chunk fetched as More is
+// approached (components/MessageDesktopHover/moreMenuLoad), fetched here before
+// any test, so a test of the menu's rows and their cost finds them at once, as
+// a user who reached the button does. The cold first press is
+// moreMenuOpen.test's: it starts each case from fresh modules.
+if (typeof window !== "undefined") await import("@/components/MessageDesktopHover/moreMenuLoad").then((m) => m.loadMenu())

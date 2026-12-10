@@ -19,6 +19,62 @@ import { ix, withLabel } from "@/lib/ui/interactive"
 
 const useIsoLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect
 
+/**
+ * Places a sliding mark (the tabs' indicator, the segments' chip) on the
+ * chosen item, from a ResizeObserver: its first call comes after the
+ * browser's own layout and before the frame paints, so the mark is there on
+ * the first frame and reading where the item sits costs no layout. It was
+ * measured in a layout effect, which made the browser lay the whole page out
+ * inside React's commit, then again for the page's next commit (fluid-02: on
+ * a phone at 4x, 34 ms of layout and 31 ms of style, twice, as the Inbox
+ * opened). The observer watches the track and every item, so a count that
+ * widens a tab moves the mark too.
+ *
+ * The mark is written straight to its element, so placing it renders
+ * nothing. Its first placement doesn't slide in from the left: no
+ * transition until the next frame. Without a ResizeObserver (a test's DOM)
+ * it is placed at once.
+ */
+function useSlidingMark(
+  track: React.RefObject<HTMLElement | null>,
+  mark: React.RefObject<HTMLElement | null>,
+  chosen: string,
+  items: string,
+  place: (mark: HTMLElement, item: HTMLElement) => void,
+) {
+  const placed = React.useRef(false)
+  const write = React.useRef(place)
+  write.current = place
+  useIsoLayoutEffect(() => {
+    const box = track.current
+    if (!box) return
+    const measure = () => {
+      const item = box.querySelector<HTMLElement>(chosen)
+      const m = mark.current
+      if (!item || !m) return
+      if (!placed.current) {
+        placed.current = true
+        m.style.transition = "none"
+        if (typeof requestAnimationFrame === "function")
+          requestAnimationFrame(() => {
+            m.style.transition = ""
+          })
+        else m.style.transition = ""
+      }
+      write.current(m, item)
+      m.style.opacity = "1"
+    }
+    if (typeof ResizeObserver === "undefined") {
+      measure()
+      return
+    }
+    const ro = new ResizeObserver(measure)
+    ro.observe(box)
+    for (const el of Array.from(box.children)) if (el !== mark.current) ro.observe(el)
+    return () => ro.disconnect()
+  }, [track, mark, chosen, items])
+}
+
 export function HubFrame({
   icon: Icon,
   title,
@@ -63,24 +119,11 @@ export interface HubTab {
 
 export function HubTabs({ tabs, value, onChange, label }: { tabs: HubTab[]; value: string; onChange: (v: string) => void; label: string }) {
   const list = React.useRef<HTMLDivElement>(null)
-  const [bar, setBar] = React.useState<{ x: number; w: number } | null>(null)
-
-  const measure = React.useCallback(() => {
-    const el = list.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(value)}"]`)
-    if (!el) return
+  const bar = React.useRef<HTMLSpanElement>(null)
+  useSlidingMark(list, bar, `[data-tab="${CSS.escape(value)}"]`, tabs.map((t) => t.value).join("|"), (m, el) => {
     // Inset 8px each side, as the mock's rule.
-    setBar({ x: el.offsetLeft + 8, w: Math.max(1, el.offsetWidth - 16) })
-  }, [value])
-
-  useIsoLayoutEffect(() => {
-    measure()
-  }, [measure, tabs])
-  React.useEffect(() => {
-    if (typeof ResizeObserver === "undefined" || !list.current) return
-    const ro = new ResizeObserver(measure)
-    ro.observe(list.current)
-    return () => ro.disconnect()
-  }, [measure])
+    m.style.transform = `translateX(${el.offsetLeft + 8}px) scaleX(${Math.max(1, el.offsetWidth - 16)})`
+  })
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return
@@ -134,10 +177,11 @@ export function HubTabs({ tabs, value, onChange, label }: { tabs: HubTab[]; valu
         )
       })}
       <span
+        ref={bar}
         aria-hidden
         data-tab-indicator=""
-        className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-px origin-left rounded-[2px] bg-ink transition-transform duration-200 ease-out"
-        style={bar ? { transform: `translateX(${bar.x}px) scaleX(${bar.w})` } : { opacity: 0 }}
+        // Unseen until placed (useSlidingMark writes its place and shows it).
+        className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-px origin-left rounded-[2px] bg-ink opacity-0 transition-transform duration-200 ease-out"
       />
     </div>
   )
@@ -153,14 +197,11 @@ export interface HubSegment {
 
 export function HubSegmented({ segments, value, onChange, label }: { segments: HubSegment[]; value: string; onChange: (v: string) => void; label: string }) {
   const track = React.useRef<HTMLDivElement>(null)
-  const [knob, setKnob] = React.useState<{ x: number; w: number } | null>(null)
-  const measure = React.useCallback(() => {
-    const el = track.current?.querySelector<HTMLElement>(`[data-segment="${CSS.escape(value)}"]`)
-    if (el) setKnob({ x: el.offsetLeft, w: el.offsetWidth })
-  }, [value])
-  useIsoLayoutEffect(() => {
-    measure()
-  }, [measure, segments])
+  const knob = React.useRef<HTMLSpanElement>(null)
+  useSlidingMark(track, knob, `[data-segment="${CSS.escape(value)}"]`, segments.map((s) => s.value).join("|"), (m, el) => {
+    m.style.width = `${el.offsetWidth}px`
+    m.style.transform = `translateX(${el.offsetLeft}px)`
+  })
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return
@@ -180,12 +221,13 @@ export function HubSegmented({ segments, value, onChange, label }: { segments: H
       className="relative flex h-7 shrink-0 rounded-md bg-sunken p-0.5 ring-1 ring-inset ring-line dark:bg-white/[0.03]"
     >
       <span
+        ref={knob}
         aria-hidden
         data-segment-knob=""
         // The chip slides by transform; its width snaps to the segment, since a
-        // scaled chip would stretch its corners and its shadow.
-        className="absolute left-0 top-0.5 h-6 rounded-sm bg-raised shadow-e1 transition-transform duration-[180ms] ease-out"
-        style={knob ? { width: knob.w, transform: `translateX(${knob.x}px)` } : { opacity: 0 }}
+        // scaled chip would stretch its corners and its shadow. Unseen until
+        // placed (useSlidingMark writes its place and shows it).
+        className="absolute left-0 top-0.5 h-6 rounded-sm bg-raised opacity-0 shadow-e1 transition-transform duration-[180ms] ease-out"
       />
       {segments.map((s) => {
         const on = s.value === value

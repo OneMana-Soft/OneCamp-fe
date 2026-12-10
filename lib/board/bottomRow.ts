@@ -12,7 +12,16 @@
  * - When the pill, the row and the cluster can't share the width, the cluster
  *   rises over the row's end. Narrower still, the pill rises over the row's
  *   other end. What rises shares one bottom line, the upper tier's: the
- *   facilitation bar's, or GAP over the row with no bar (DB-35).
+ *   facilitation bar's, or GAP over the row with no bar (DB-35). With a bar
+ *   the cluster (and its open map) stands GAP over the bar's band instead, so
+ *   the bar keeps the board's whole width and the row's middle (miro-01,
+ *   MAIN's Option A, 3 Dec: the fit keys put the cluster over the row's end at
+ *   1280 with the sidebar, and a presenting bar narrowed to the room left of it
+ *   and scrolled); the risen pill keeps the bar's bottom line.
+ * - The cluster is laid out as wide as it may grow: Back to where you were
+ *   comes at its start after a jump (components/board/boardCamera), and the
+ *   row, the cluster's rise, the pill and the bar count its room before it
+ *   comes, so its coming moves nothing (miro-01 condition 1).
  * - Where Excalidraw draws no cluster (its MobileMenu, on its own box under
  *   730 px, while the app keeps its computer chrome from 640), its tool row
  *   is where Excalidraw puts it, at the board's top, and only the pill is
@@ -21,7 +30,8 @@
  *   off the board (CR-85).
  * - The facilitation bar keeps GAP from whatever rose into its band (the
  *   cluster, its open map, the pill), moving off the row's middle and, if it
- *   must, narrowing (it scrolls).
+ *   must, narrowing (it scrolls). With the cluster over its band, only the
+ *   risen pill is left in it.
  *
  * The page publishes the places as CSS variables on its own element, so each
  * island moves in the same pass: excalidrawTheme.css reads the row's and the
@@ -29,6 +39,8 @@
  */
 export const ROW_GAP = 8
 export const ROW_EDGE = 12
+/** An unseen stand-in in the zoom cluster for what may come at its start (Back): its width is the cluster's room. */
+export const CLUSTER_ROOM = "data-board-cluster-room"
 
 /** A box on the board, its left and top from the board's own. */
 export interface RowBox {
@@ -44,8 +56,11 @@ export interface BottomRowIn {
   height: number
   /** The tool row as drawn: its left, width, top and height (the row is never moved up or down). */
   tools: { left: number; width: number; top: number; height: number }
-  /** The zoom cluster where it sits on the row, not risen; null where Excalidraw draws none (its MobileMenu). */
-  cluster: RowBox | null
+  /**
+   * The zoom cluster where it sits on the row, not risen; null where Excalidraw draws none (its MobileMenu). Its room:
+   * how much wider it may grow at its start (Back, after a jump), laid out as if it were there.
+   */
+  cluster: (RowBox & { room?: number }) | null
   /** The open map where it sits with the cluster on the row; null when shut. */
   map: RowBox | null
   /** The notes pill's size; null with no pill (a viewer). */
@@ -78,6 +93,9 @@ const fit = (v: number, lo: number, hi: number) => {
 /** Where each island of the bottom row goes (see the module note). Pure. */
 export function placeBottomRow(i: BottomRowIn): BottomRow {
   if (!i.cluster) return placeWithoutCluster(i)
+  // As wide as it may grow at its start: what comes there later (Back) then moves nothing.
+  const room = i.cluster.room ?? 0
+  if (room > 0) return placeBottomRow({ ...i, cluster: { ...i.cluster, left: i.cluster.left - room, width: i.cluster.width + room, room: 0 } })
   const half = i.tools.width / 2
   const beside = i.pill ? i.pill.width + ROW_GAP : 0
   // The row's middle: least with the pill at the left edge, most with the row's end GAP from the cluster.
@@ -91,7 +109,9 @@ export function placeBottomRow(i: BottomRowIn): BottomRow {
   const centre = fit(i.width / 2, lo, hi)
   // The upper tier's one bottom line: the bar's, or GAP over the row with no bar (never nearer the row than GAP).
   const tier = Math.min(i.tools.top - ROW_GAP, i.bar ? i.bar.top + i.bar.height : Infinity)
-  const lift = oneRow ? 0 : Math.max(0, Math.ceil(i.cluster.top + i.cluster.height - tier))
+  // The risen cluster's (its map rises with it): GAP over the bar's band, so the bar keeps the width and the middle.
+  const over = i.bar ? Math.min(tier, i.bar.top - ROW_GAP) : tier
+  const lift = oneRow ? 0 : Math.max(0, Math.ceil(i.cluster.top + i.cluster.height - over))
 
   let pill: BottomRow["pill"] = null
   if (i.pill) {

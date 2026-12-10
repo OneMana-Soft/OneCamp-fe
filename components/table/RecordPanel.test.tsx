@@ -5,6 +5,8 @@ import type { ComponentProps, ComponentType } from "react"
 const fill = vi.fn()
 // AI on, unless a test says otherwise (hooks/useClientConfig reads the server's config).
 const ai = vi.hoisted(() => ({ on: true }))
+// Who may add a customer request (hooks/useIsMember) reads the signed-in profile: nobody here, so no request row.
+vi.mock("@/hooks/useIsMember", () => ({ useIsMember: () => false, useMemberId: () => null }))
 vi.mock("@/hooks/useClientConfig", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useClientConfig")>()),
   useAIAvailable: () => ai.on,
@@ -16,7 +18,7 @@ vi.mock("@/services/tableService", async (importOriginal) => ({
 // One confirm for every render: a test may answer what it asked (the record's delete).
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => confirm }))
-const ledger = vi.hoisted(() => ({ batchRows: vi.fn(), undoChange: vi.fn() }))
+const ledger = vi.hoisted(() => ({ batchRows: vi.fn(), undoChange: vi.fn(), readRowHistory: vi.fn() }))
 vi.mock("@/lib/tables/ledger", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tables/ledger")>()), ...ledger }))
 // The toasts the record offers, each with its Undo.
 const offers = vi.hoisted(() => [] as { title: string; undo: () => unknown }[])
@@ -52,10 +54,18 @@ vi.mock("@/hooks/useFetch", async (importOriginal) => {
 // The row's page is its own chunk too (components/table/rowPage): a stand-in
 // that shows which row and page the record hands it.
 vi.mock("@/components/table/rowPage/RowPage", () => {
-  function RowPageStandIn(p: { rowId: string; page?: string }) {
-    return <div data-testid="row-page" data-row={p.rowId} data-page={p.page ?? ""} />
+  function RowPageStandIn(p: { rowId: string; page?: string; rests?: boolean }) {
+    return <div data-testid="row-page" data-row={p.rowId} data-page={p.page ?? ""} data-rests={String(!!p.rests)} />
   }
   return { default: RowPageStandIn }
+})
+// The row's follow bell reads the row's follow (RowFollow.test.tsx covers it):
+// a stand-in here, so a record's tests don't reach the network.
+vi.mock("@/components/table/follow/RowFollow", () => {
+  function RowFollowStandIn(p: { rowId: string }) {
+    return <div data-testid="row-follow" data-row={p.rowId} />
+  }
+  return { default: RowFollowStandIn }
 })
 const { copy } = vi.hoisted(() => ({ copy: vi.fn() }))
 vi.mock("@/hooks/useCopyToClipboard", () => ({ useCopyToClipboard: () => ({ copy, copied: false }) }))
@@ -258,6 +268,15 @@ describe("a row's record", () => {
     render(<RecordPanel tableId="t" tableName="Launch budget" fields={[...fields, tags]} rows={[r]} rowId="r1" canManage commit={{ commitCell: vi.fn(), linkCell: vi.fn(), write: pass, undo: vi.fn(), edits: new Map() }} onStep={vi.fn()} onClose={vi.fn()} onChange={vi.fn()} />)
     for (const label of ["A", "B", "C", "D"]) expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     expect(screen.queryByText("+2")).toBeNull()
+  })
+
+  // FileText already means "this row has a page" on the same screens: a template wears the house's template icon (DESIGN-REVIEWER-3 item 7).
+  it("draws its Save as a template button with the template icon", () => {
+    const templatesPart = { View: () => null, prefetch: () => undefined } as never
+    render(<RecordPanel tableId="t" tableName="Launch budget" fields={fields} rows={[row()]} rowId="r1" canManage rowTemplates={templatesPart} commit={{ commitCell: vi.fn(), linkCell: vi.fn(), write: pass, undo: vi.fn(), edits: new Map() }} onStep={vi.fn()} onClose={vi.fn()} onChange={vi.fn()} />)
+    const save = screen.getByRole("button", { name: "Save as a template" })
+    expect(save.querySelector("svg.lucide-layout-template")).not.toBeNull()
+    expect(save.querySelector("svg.lucide-file-text")).toBeNull()
   })
 })
 
@@ -556,11 +575,13 @@ describe("on a phone the record is the Drawer", () => {
   let off = () => {}
   afterEach(() => off())
   const two: TableRow[] = [row(), { ...row(), id: "r2", position: 1, values: JSON.stringify({ item: "Banner", summary: "", notes: "" }) }]
+  // The page hands the record its record-templates chunk (Save as a template); never opened here.
+  const templatesPart = { View: () => null, prefetch: () => undefined } as never
   const phone = (rowId: string, canManage = true) => {
     off = putOnScreen(SCREENS["a phone in portrait"])
     const onStep = vi.fn()
     const onClose = vi.fn()
-    const at = (id: string) => <RecordPanel tableId="t" tableName="Launch budget" fields={fields} rows={two} rowId={id} canManage={canManage} commit={{ commitCell: vi.fn(), linkCell: vi.fn(), write: pass, undo: vi.fn(), edits: new Map() }} onStep={onStep} onClose={onClose} onChange={vi.fn()} />
+    const at = (id: string) => <RecordPanel tableId="t" tableName="Launch budget" fields={fields} rows={two} rowId={id} canManage={canManage} rowTemplates={templatesPart} commit={{ commitCell: vi.fn(), linkCell: vi.fn(), write: pass, undo: vi.fn(), edits: new Map() }} onStep={onStep} onClose={onClose} onChange={vi.fn()} />
     const { rerender } = render(at(rowId))
     const sheet = screen.getByRole("dialog", { name: `${rowId === "r1" ? "Booth" : "Banner"}, a row of Launch budget` })
     // The page hands the record the row stepped to (J/K, or a chevron in its head).
@@ -585,7 +606,12 @@ describe("on a phone the record is the Drawer", () => {
     const more = screen.getByRole("button", { name: "More for this row" })
     await act(async () => void fireEvent.keyDown(more, { key: "Enter" }))
     const items = screen.getAllByRole("menuitem").map((i) => i.textContent?.trim())
-    expect(items).toEqual(["Copy a link to this row", "Delete this row"])
+    // A manager may also keep the row as a record template (airtable-17).
+    expect(items).toEqual(["Save as a template", "Copy a link to this row", "Delete this row"])
+    // A template wears the house's template icon: FileText already means "this row has a page" (DESIGN-REVIEWER-3 item 7).
+    const save = screen.getByRole("menuitem", { name: "Save as a template" })
+    expect(save.querySelector("svg.lucide-layout-template")).not.toBeNull()
+    expect(save.querySelector("svg.lucide-file-text")).toBeNull()
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy a link to this row" }))
     expect(copy).toHaveBeenCalledWith(expect.stringContaining("row=r1"), expect.any(String))
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
@@ -741,5 +767,127 @@ describe("a row's record, under the pointer", () => {
     expect(screen.getByText("Launch plan")).toBeTruthy()
     for (const name of ["Add a link", "Add a person", "Add files"]) expect(screen.queryByRole("button", { name }), name).toBeNull()
     expect(groupsWithout(document.body)).toEqual([])
+  })
+})
+
+// gsheets-collab-05: the record of a row a table's edit rules lock for its
+// reader. A locked field rests and says why under it; a locked row says so
+// once, at the top, and every field rests. The rest edit as ever.
+describe("a record a table's edit rules lock for its reader (gsheets-collab-05)", () => {
+  const WHY = 'The "Notes" column is locked: only the people chosen for it edit it. The table\'s owner or an admin can change that.'
+  const ROW = "This row is locked: only the person who added it edits it. The table's owner or an admin can change that."
+  const record = (cell: (r: TableRow, f: string) => string | null, column: (f: string) => string | null = () => null) =>
+    render(
+      <TableEditProvider value lock={Object.assign(cell, { column })}>
+        <RecordPanel tableId="t" tableName="Launch budget" fields={fields} rows={[row()]} rowId="r1" canManage={false} commit={{ commitCell: vi.fn(), linkCell: vi.fn(), write: pass, undo: vi.fn(), edits: new Map() }} onStep={vi.fn()} onClose={vi.fn()} onChange={vi.fn()} />
+      </TableEditProvider>,
+    )
+
+  it("rests a locked field and says why under it, while the others still edit", () => {
+    const notes = (f: string) => (f === "notes" ? WHY : null)
+    record((_r, f) => notes(f), notes)
+    expect((screen.getByRole("textbox", { name: "Notes" }) as HTMLTextAreaElement).readOnly).toBe(true)
+    expect(screen.getByText(WHY)).toBeTruthy()
+    expect((screen.getByRole("textbox", { name: "Item" }) as HTMLTextAreaElement).readOnly).toBe(false)
+    expect(document.querySelector("[data-row-locked]")).toBeNull()
+  })
+
+  it("says once that a locked row is locked, and rests every field", () => {
+    record(() => ROW)
+    expect(screen.getAllByText(ROW)).toHaveLength(1)
+    expect(document.querySelector("[data-row-locked]")).not.toBeNull()
+    expect(screen.queryByRole("textbox", { name: "Item" })).toBeNull()
+    expect((screen.getByRole("textbox", { name: "Notes" }) as HTMLTextAreaElement).readOnly).toBe(true)
+  })
+
+  // CR-617 L1: before the profile says who the reader is, the lock answers ""
+  // (editLocks cellLock): no note says a lock, and no field edits.
+  it("says no lock and rests every field while it isn't yet known whose the row is", () => {
+    record(
+      () => "",
+      () => "",
+    )
+    expect(document.querySelector("[data-row-locked]")).toBeNull()
+    expect(screen.queryByText(/is locked/)).toBeNull()
+    expect(screen.queryByRole("textbox", { name: "Item" })).toBeNull()
+    expect((screen.getByRole("textbox", { name: "Notes" }) as HTMLTextAreaElement).readOnly).toBe(true)
+  })
+
+  // CR-621 L10: a row's page is the row's too (V-1518: the server refuses to make it, and
+  // caps it at comment, where a rule leaves the row to others). The record rests its page
+  // as it rests its fields; a locked column leaves the row's page to its reader.
+  it("rests the row's page with the row, and only with the row", async () => {
+    record(() => ROW)
+    expect((await screen.findByTestId("row-page")).dataset.rests).toBe("true")
+    cleanup()
+    record(
+      () => "",
+      () => "",
+    )
+    expect((await screen.findByTestId("row-page")).dataset.rests).toBe("true")
+    cleanup()
+    const notes = (f: string) => (f === "notes" ? WHY : null)
+    record((_r, f) => notes(f), notes)
+    expect((await screen.findByTestId("row-page")).dataset.rests).toBe("false")
+  })
+
+  // CR-617 L3: Fill again writes the row's AI cell, which the server refuses
+  // where a rule locks it for its reader: the record offers it only where the
+  // cell is theirs to edit.
+  it("offers Fill again only on an AI cell the rules leave to its reader", () => {
+    const SUMMARY = 'The "Summary" column is locked: only the people chosen for it edit it. The table\'s owner or an admin can change that.'
+    const summary = (f: string) => (f === "summary" ? SUMMARY : null)
+    record((_r, f) => summary(f), summary)
+    expect(screen.getByText(SUMMARY)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Fill again" })).toBeNull()
+    cleanup()
+    record(() => null)
+    expect(screen.getAllByRole("button", { name: "Fill again" })).toHaveLength(1)
+  })
+
+  it("offers no Fill again on a row the rules lock", () => {
+    record(() => ROW)
+    expect(screen.queryByRole("button", { name: "Fill again" })).toBeNull()
+  })
+
+  // Two changes to Notes, the newest first, as a row's history reads them.
+  const at = new Date().toISOString()
+  const change = (id: string, before: string, after: string) => ({ change_set: id, kind: "edit" as const, actor_kind: "person" as const, actor_name: "Maya", at, changes: [{ field: "notes", before, after }] })
+  const history = async () => {
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "History" })))
+    expect(await screen.findAllByText(/^Maya .*Notes/)).toHaveLength(2)
+  }
+
+  // gsheets-collab-03: a put back from the row's history writes the row, which the server
+  // refuses where a rule locks it for its reader: the history stays, read-only, on a locked row.
+  it("offers a put back in the row's history only on a row the rules leave to its reader", async () => {
+    ledger.readRowHistory.mockResolvedValue({ items: [change("c2", "Draft", "Final"), change("c1", "", "Draft")], more: false })
+    record(() => ROW)
+    await history()
+    expect(screen.queryByRole("button", { name: /^Put / })).toBeNull()
+    cleanup()
+    record(() => null)
+    await history()
+    expect(screen.getAllByRole("button", { name: "Put the row back to how it was after this change" })).toHaveLength(1)
+    ledger.readRowHistory.mockReset()
+  })
+
+  // CR-714 F3: a column the rules lock for its reader rests in the record, and its cells offer no put back of
+  // their own (the server refuses that write whole). The row's "Put back to here" stays: the server decides it,
+  // and says in its own words what is locked and who can change that.
+  it("offers no put back of a cell on a column the rules lock for its reader", async () => {
+    ledger.readRowHistory.mockResolvedValue({ items: [change("c2", "Draft", "Final"), change("c1", "", "Draft")], more: false })
+    record(
+      () => null,
+      (f) => (f === "notes" ? WHY : null),
+    )
+    await history()
+    expect(screen.queryByRole("button", { name: /^Put Notes back/ })).toBeNull()
+    expect(screen.getAllByRole("button", { name: "Put the row back to how it was after this change" })).toHaveLength(1)
+    cleanup()
+    record(() => null)
+    await history()
+    expect(screen.getAllByRole("button", { name: /^Put Notes back to / })).toHaveLength(1)
+    ledger.readRowHistory.mockReset()
   })
 })

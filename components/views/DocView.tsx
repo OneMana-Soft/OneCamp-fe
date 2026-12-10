@@ -8,7 +8,7 @@ import {ActiveUsersBar} from "@/components/docEditor/ActiveUsersBar";
 import { DocHeader, DocShortcutsDialog } from "@/components/docEditor/DocHeader";
 import { DocSaveNotice } from "@/components/docEditor/DocSaveNotice";
 import { LazyConnectionPill } from "@/components/docEditor/LazyConnectionPill";
-import { RecoveredEditsBanner } from "@/components/docEditor/RecoveredEditsBanner";
+import { LazyRecoveredEditsBanner } from "@/components/docEditor/LazyRecoveredEditsBanner";
 import type { DocSaveSource } from "@/components/docEditor/docSaveState";
 import { useLeaveGuard } from "@/components/docEditor/leaveGuard";
 import { hasPendingImageUploads } from "@/components/minimal-tiptap/extensions/image/uploads";
@@ -41,6 +41,7 @@ import { createTitleStore } from "@/components/docEditor/docTitleStore";
 import {useMqttTopic} from "@/hooks/useMqttTopic";
 import { DocBodySkeleton, DocPageSkeleton } from "@/components/doc/DocPageSkeleton";
 import { usePost } from "@/hooks/usePost";
+import { useRecordView } from "@/hooks/useRecordView";
 import { useDocSession, type DocAccessLevel } from "@/hooks/useDocSession";
 import { useDocAbilities } from "@/hooks/useDocAbilities";
 import { DocAccessNote } from "@/components/docEditor/DocAccessNote";
@@ -55,7 +56,8 @@ import { paletteEntriesFor } from "@/components/docEditor/registry/readers";
 import { MORE_GROUPS } from "@/components/docEditor/actions/doc";
 import { useEditionGate } from "@/components/docEditor/registry/gate";
 import { useActionKeys } from "@/components/docEditor/registry/actionKeys";
-import { DialogOutlet, rootClassesFor, SlotOutlet, useRegistryVersion } from "@/components/docEditor/registry/slots";
+import { rootClassesFor, SlotOutlet, useRegistryVersion } from "@/components/docEditor/registry/slots";
+import { DialogOutlet } from "@/components/docEditor/registry/dialogOutlet";
 import { dialogFor, panelFor } from "@/components/docEditor/registry/registry";
 import type { ActionContext } from "@/components/docEditor/registry/types";
 import { lazyPiece } from "@/lib/lazy/lazyPiece";
@@ -109,24 +111,8 @@ export function DocView({ docId }: { docId: string }) {
 
     const { isMobile, isDesktop } = useMedia();
     const { makeRequest: updateDoc } = usePost();
-    const { makeRequest: recordDocView } = usePost();
-
-    // Record a view once per doc open, after access is confirmed (docInfo only
-    // loads if the caller can access it). Backend dedupes/throttles; the ref
-    // guards against double-firing within a single mount.
-    const viewRecordedRef = React.useRef<string | null>(null);
-    useEffect(() => {
-        if (!docId || !docInfo) return;
-        if (viewRecordedRef.current === docId) return;
-        viewRecordedRef.current = docId;
-        recordDocView({
-            apiEndpoint: ProjectsPost.RecordDocView,
-            payload: { doc_uuid: docId },
-            showErrorToast: false,
-        }).catch(() => {
-            // View tracking is best-effort; never surface an error.
-        });
-    }, [docId, docInfo, recordDocView]);
+    // docInfo only loads if the caller can access the doc.
+    useRecordView(ProjectsPost.RecordDocView, "doc_uuid", docId, !!docInfo);
 
     useEffect(() => {
         if(docInfo) {
@@ -584,7 +570,7 @@ export function DocView({ docId }: { docId: string }) {
             {/* Document content area */}
             <div ref={bodyRef} className="flex-1 w-full flex flex-col overflow-hidden relative">
                 {!focusMode && <LazyConnectionPill problem={connectionProblem} onRetry={retryCollab} docked={isMobile} besideNotice={!isDesktop} />}
-                {recovered && <RecoveredEditsBanner recovered={recovered} onDismiss={dismissRecovered} className="shrink-0" />}
+                <LazyRecoveredEditsBanner recovered={recovered} onDismiss={dismissRecovered} className="shrink-0" />
                 {editorReady ? (
                     <MinimalTiptapDocInput
                         throttleDelay={3000}

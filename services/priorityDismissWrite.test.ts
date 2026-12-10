@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vitest"
 const post = vi.fn<(url: string, body: unknown, config: unknown) => Promise<{ data: { msg: string } }>>(async () => ({ data: { msg: "ok" } }))
 vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { post: (url: string, body: unknown, config: unknown) => post(url, body, config) } }))
 
-const { setPriorityDismissed, DISMISS_KEYS_MAX } = await import("@/services/activityService")
+const { setPriorityDismissed } = await import("@/services/activityService")
+const { DISMISS_KEYS_MAX } = await import("@/lib/activity/keyPages")
 
 describe("setPriorityDismissed", () => {
   it("writes the keys twenty to a write, each without the app's error toast", async () => {

@@ -10,7 +10,7 @@
 
 import * as React from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { ShareFooter, ShareHeading, ShareTokenInvite, ShareUserRow, type ShareRole } from "@/components/dialog/shareParts"
+import { ShareFooter, ShareHeading, ShareTokenInvite, ShareUserRow, usersOf, type ShareRole } from "@/components/dialog/shareParts"
 import { useFetch, useFetchOnlyOnce } from "@/hooks/useFetch"
 import { usePost } from "@/hooks/usePost"
 import { toast } from "@/hooks/use-toast"
@@ -131,7 +131,7 @@ export default function ShareCalendarDialog({
         </DialogHeader>
 
         <div className="flex max-h-[min(70dvh,560px)] flex-col gap-5 overflow-y-auto px-5 pb-5 pt-4">
-          {id ? <ShareTokenInvite search={search} roles={SHARE_LEVELS} defaultRole="details" existing={existing} onInvite={invite} /> : null}
+          {id ? <ShareTokenInvite search={search} roles={SHARE_LEVELS} defaultRole="details" existing={existing} onInvite={(picked, role) => invite(usersOf(picked), role)} /> : null}
 
           <section className="flex flex-col gap-1.5" aria-busy={!read.data && !read.isError ? true : undefined}>
             <ShareHeading>People with access</ShareHeading>

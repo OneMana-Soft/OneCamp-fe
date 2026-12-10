@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { check, missed, problems } from "../scripts/fluidity/budgets.mjs"
-import { addNet, fingerScroll, netBytes, scrollGesture, sumSelectors, touchStrokes } from "../scripts/fluidity/lib.mjs"
+import { addNet, fingerScroll, netBytes, scrollGesture, sumSelectors, touchStrokes, typeAsPerson } from "../scripts/fluidity/lib.mjs"
 
 // The fluidity budgets, held whole (Fluidity budgets #6; PLATFORM-LEAD, 17 Oct
 // 2026). Every budgets file is sound and registered, every scenario
@@ -244,5 +244,53 @@ describe("a step's bytes", () => {
     expect(all.scriptKB).toBe(556)
     expect(all.scripts).toBe(3)
     expect(all.topScripts.map((t) => t.file)).toEqual(["chunks/app.js", "chunks/settings.js", "chunks/home.js"])
+  })
+})
+
+// A step timed from its last key looks from that key (fluid-13, 6 Dec 2026):
+// Playwright's type held the last key down for its delay before ready() could
+// start, so the palette's found task, on screen 0.8 s before the last key,
+// read 102 ms at 90 ms a key, and no build could meet fluid-13's 100.
+describe("a typed step's last key", () => {
+  type Keyed = [kind: "down" | "up", key: string, at: number]
+  // Playwright's Keyboard as playwright-core's server has it: press puts the
+  // key down, waits its delay, and lets it go; type presses each key so.
+  const keyboard = (log: Keyed[]) => {
+    const press = async (key: string, o: { delay?: number } = {}) => {
+      log.push(["down", key, Date.now()])
+      if (o.delay) await new Promise((r) => setTimeout(r, o.delay))
+      log.push(["up", key, Date.now()])
+    }
+    return {
+      press,
+      type: async (text: string, o: { delay?: number } = {}) => {
+        for (const key of text) await press(key, o)
+      },
+    }
+  }
+
+  it("goes down a key's gap after the one before, and up at once, so the step looks from it", async () => {
+    vi.useFakeTimers()
+    try {
+      const log: Keyed[] = []
+      let back = Number.NaN
+      const typing = typeAsPerson(keyboard(log), "launch email", 90).then(() => (back = Date.now()))
+      await vi.runAllTimersAsync()
+      await typing
+      const downs = log.filter((e) => e[0] === "down")
+      expect(downs.map((e) => e[1]).join("")).toBe("launch email")
+      expect(downs.slice(1).map((e, i) => e[2] - downs[i][2])).toEqual(Array(11).fill(90))
+      expect(log.filter((e) => e[0] === "up")).toHaveLength(12)
+      // act() is back, and ready() looks, as the last key goes down: not 90 ms on.
+      expect(back - (downs.at(-1)?.[2] ?? 0)).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("is how fluid-13's search steps type, the palette on a computer and the search page on a phone", () => {
+    const src = readFileSync(join(DIR, "surfaces/shell.mjs"), "utf8")
+    expect(src.match(/typeAsPerson\(page\.keyboard, "launch email", (90|120)\)/g)).toHaveLength(2)
+    expect(src).not.toMatch(/keyboard\.type\("launch email"/)
   })
 })

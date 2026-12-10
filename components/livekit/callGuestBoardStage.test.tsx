@@ -95,3 +95,38 @@ describe("the board on a call's stage, for a guest", () => {
   // every board: the canvas every board draws through marks it
   // (components/board/toolRow.test.tsx).
 })
+
+// The call's recording draws the same stage (UXA6-2, item 26a): its recorder
+// holds a board token of its own, which it never fetches, and only looks.
+describe("the board on a call's stage, for its recording", () => {
+  it("opens it with the recorder's own token, never asks the server for one, and never draws, whatever guests may do", async () => {
+    render(<CallGuestBoardStage board={BOARD} presenter="Maya Chen" recorderToken="board-token" me={{ identity: "recorder-r1", name: "Recording" }} />)
+    expect(screen.getByText("Maya Chen's board")).toBeTruthy()
+    const p = viewer.at(-1)!
+    expect(p).toMatchObject({ documentName: "board:b1", boardId: "b1", canDraw: false, theme: "dark" })
+    await expect((p.tokenFetcher as () => Promise<string>)()).resolves.toBe("board-token")
+    // Its pictures load through the same token.
+    await vi.waitFor(() => expect(viewer.at(-1)?.token).toBe("board-token"))
+    expect(publicCall).not.toHaveBeenCalled()
+    expect(screen.queryByText("You can draw")).toBeNull()
+    expect(document.querySelector("[data-call-board]")).toHaveAttribute("data-board-view-only")
+  })
+
+  // DESIGN-REVIEWER-8: the recording frames the board as a member's canvas does (the call's), and draws the people
+  // for a board that doesn't open rather than an empty frame.
+  it("frames the drawing as the call does, and says which board didn't open", () => {
+    const gone = vi.fn()
+    render(<CallGuestBoardStage board={BOARD} presenter="Maya Chen" recorderToken="board-token" onUnavailable={gone} me={{ identity: "recorder-r1", name: "Recording" }} />)
+    const p = viewer.at(-1)!
+    expect(p.fit).toBe("drawing")
+    ;(p.onUnavailable as () => void)()
+    expect(gone).toHaveBeenCalledWith("b1")
+  })
+
+  it("leaves a guest's framing and connection as they were", () => {
+    publicCall.mockResolvedValue({ ok: true, data: { collab_token: "collab-1", document_name: "board:b1", board: "b1" } })
+    render(stage())
+    expect(viewer.at(-1)?.fit).toBeUndefined()
+    expect(viewer.at(-1)?.onUnavailable).toBeUndefined()
+  })
+})

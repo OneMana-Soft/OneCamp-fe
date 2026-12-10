@@ -2,6 +2,7 @@ import { expect, test, type Page, type Request, type TestInfo } from "@playwrigh
 
 import { holdChunk } from "./holdChunk"
 import { SAM, stubBackend, withStatus } from "./stubbedApp"
+import { toastRegion } from "./toasts"
 
 // The backlog tab (projects B3, STEP4_PLAN §4 #9 and STEP5 spec F): two
 // cycles and the backlog, a drag in progress into the next cycle, a cycle
@@ -450,7 +451,7 @@ for (const theme of ["light", "dark"] as const) {
       await shot(page, "side-by-side", theme)
       // Off is refused while the two share days, in the server's words, and the switch stays on.
       await side.click()
-      await expect(page.getByLabel("Notifications (Alt+T)").getByText("Cycle 3 and Launch week share days.", { exact: false })).toBeVisible()
+      await expect(toastRegion(page).getByText("Cycle 3 and Launch week share days.", { exact: false })).toBeVisible()
       await expect(side).toHaveAttribute("aria-checked", "true")
       expect(state.parallel).toBe(true)
       // The list's chip names the one ending first and counts the other; its switcher holds both.

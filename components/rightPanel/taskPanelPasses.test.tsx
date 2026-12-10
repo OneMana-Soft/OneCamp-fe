@@ -63,7 +63,7 @@ const { ChatGet } = await import("@/services/endpoints/chat")
 const { projectStatusesKey } = await import("@/lib/projectStatusesKey")
 const { TooltipProvider } = await import("@/components/ui/tooltip")
 const { appMutate, bindAppMutate } = await import("@/lib/swrMutate")
-const { markSeeded } = await import("@/lib/swrSeed")
+const { seedKey } = await import("@/lib/swrSeed")
 
 const PROJECT = "7a6b5c4d-0000-4000-8000-000000000032"
 const TASK = {
@@ -111,7 +111,7 @@ const KEPT = {
   ],
 }
 // A task in another project, read without its parts: what a seeded part
-// leaves fresh (markSeeded) is the other two's.
+// leaves fresh (seedKey) is the other two's.
 const LATE_PROJECT = "7a6b5c4d-0000-4000-8000-000000000037"
 const LATE = { ...TASK, task_uuid: "7a6b5c4d-0000-4000-8000-000000000036", task_project: { ...TASK.task_project, project_uuid: LATE_PROJECT } }
 // A task with older history to ask for, and the page that answers it.
@@ -239,8 +239,7 @@ describe("a task's page on a phone", () => {
     const kept = (data: unknown) => ({ data, isLoading: false, isValidating: false })
     cache.set(`${GetEndpointUrl.GetTaskInfo}/${KEPT.task_uuid}`, kept({ msg: "ok", data: structuredClone(KEPT), included: { time_summary: { data: TIME }, statuses: { data: STATUSES } } }))
     for (const [key, data] of [[`${GetEndpointUrl.TaskTime}/${KEPT.task_uuid}`, { data: TIME }], [projectStatusesKey(PROJECT), { data: STATUSES }]] as const) {
-      cache.set(key, kept(data))
-      markSeeded(key)
+      seedKey((k, d) => cache.set(k, kept(d)), key, data)
     }
     const draws = () => h.draws.filter((name) => name === KEPT.task_name).length
     render(<TaskInfoPanel taskUUID={KEPT.task_uuid} onPage />, { wrapper: wrap(cache) })

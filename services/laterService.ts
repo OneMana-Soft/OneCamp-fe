@@ -10,6 +10,7 @@ export interface LaterItem {
   link: string
   title: string
   context: string
+  keys?: string[]
   remind_at?: string
   reminded_at?: string
   done_at?: string
@@ -25,7 +26,8 @@ export interface LaterList {
 
 export interface SaveLaterInput {
   item_type: LaterItemType
-  item_id: string
+  item_id?: string
+  keys?: string[]
   link: string
   title: string
   context?: string

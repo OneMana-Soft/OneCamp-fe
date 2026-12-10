@@ -16,6 +16,7 @@ import { WorkToolbar, type Layout } from "@/components/task/WorkToolbar";
 import { KeyboardList } from "@/components/task/KeyboardList";
 import { GroupedTaskList, MINE_PROPS, type RowProp } from "@/components/task/GroupedTaskList";
 import { useListDisplay, keepsFinished } from "@/hooks/useListDisplay";
+import { useListViews } from "@/hooks/useListViews";
 import { WorkState } from "@/components/task/workFrame";
 import { ErrorState } from "@/components/ui/error-state";
 import {useMyTaskColumn} from "@/hooks/useMyTaskColumn";
@@ -117,6 +118,17 @@ export const MyTaskTable = ({ onLayout }: { onLayout?: (layout: Layout) => void 
         [taskListState, display.showCompleted],
     );
     const sortedBy: RowProp | undefined = sorting[0]?.id === "task_due_date" ? "due" : undefined;
+    // Saved views (linear-30): the list opens on its address's view, else the
+    // person's own last one here; never over a shared link's own list.
+    const applyView = useListViews({
+        scope: "mine",
+        table,
+        setDisplay,
+        layout: "list",
+        onLayout,
+        addressed: ["filters", "sort", "search"].some((k) => searchParams.has(k)),
+        last: display.view,
+    });
 
     return (
         <KeyboardList tasks={taskListState} canEdit={canEditMine}>
@@ -125,6 +137,9 @@ export const MyTaskTable = ({ onLayout }: { onLayout?: (layout: Layout) => void 
                 table={table}
                 grouping={display.grouping}
                 onGrouping={(grouping) => setDisplay({ grouping })}
+                subGrouping={display.subGrouping}
+                onSubGrouping={(subGrouping) => setDisplay({ subGrouping })}
+                onView={applyView}
                 props={display.props}
                 allProps={ALL_PROPS}
                 onProps={(props) => setDisplay({ props })}
@@ -148,6 +163,8 @@ export const MyTaskTable = ({ onLayout }: { onLayout?: (layout: Layout) => void 
                     tasks={shown}
                     options={MINE_OPTIONS}
                     grouping={display.grouping}
+                    subGrouping={display.subGrouping}
+                    collapseKey={display.view}
                     props={display.props}
                     canEdit={canEditMine}
                     loading={firstLoad}

@@ -69,7 +69,7 @@ export function useBoardVoting(provider: HocuspocusProvider, user: { id: string;
       // A refusal reads neutral: the info tile, never the success tick.
       toast(
         votesLeft === 0
-          ? { title: `You've used all ${voting.perPerson} votes`, description: "Take one back to vote for something else.", tone: "info" }
+          ? { title: `You've used ${voting.perPerson === 1 ? "your vote" : `all ${voting.perPerson} votes`}`, description: "Take one back to vote for something else.", tone: "info" }
           : { title: `${votesLeft} ${votesLeft === 1 ? "vote" : "votes"} left`, description: "Pick fewer notes, or take a vote back.", tone: "info" },
       )
       return

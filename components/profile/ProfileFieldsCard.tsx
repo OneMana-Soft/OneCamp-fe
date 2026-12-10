@@ -11,8 +11,8 @@
 // changes, in its own card (AppearOnlineCard).
 
 import * as React from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { useForm, type Resolver } from "react-hook-form"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useForm, type Resolver, type UseFormReturn } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useTranslation } from "@/lib/utils/i18n"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
@@ -37,7 +37,6 @@ const NO_NAMES: SavedNames = { fullName: "", displayName: "", handle: "" }
 /** The fields, batched with the card's footer. `onSaved` runs after a save that held. */
 export function ProfileFieldsCard({ onSaved, onDirtyChange }: { onSaved?: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { profile, save } = useSelfProfile()
-  const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState("")
   const [justSaved, setJustSaved] = useState(false)
@@ -76,9 +75,12 @@ export function ProfileFieldsCard({ onSaved, onDirtyChange }: { onSaved?: () => 
 
   // A fresh answer (first load, or another part of the page saved) resets
   // the fields, unless the person is in the middle of editing them.
+  // The answer the form was made with needs no reset: that reset drew every
+  // field again as the page opened.
   const loaded = !!profile
+  const madeWith = useRef(defaults)
   useEffect(() => {
-    if (!loaded) return
+    if (!loaded || defaults === madeWith.current) return
     if (Object.keys(form.formState.dirtyFields).length === 0) form.reset(defaults)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, defaults])
@@ -100,9 +102,13 @@ export function ProfileFieldsCard({ onSaved, onDirtyChange }: { onSaved?: () => 
     const names = profileNamesPayload(data, saved)
     const outcome = await save({
       ...names,
-      user_job_title: data.jobTitle || profile?.user_job_title || "",
+      // An emptied field sends its empty value: it sent the saved one, said
+      // "Saved", and the old title came back on the next visit (UX review
+      // 7 Dec, A10). The form starts from the saved values, so an untouched
+      // field still sends what it holds.
+      user_job_title: data.jobTitle ?? "",
       user_app_lang: data.language || profile?.user_app_lang || "en",
-      user_hobbies: data.hobbies || profile?.user_hobbies || "",
+      user_hobbies: data.hobbies ?? "",
     })
     setSaving(false)
     if (!outcome.ok) {
@@ -121,6 +127,12 @@ export function ProfileFieldsCard({ onSaved, onDirtyChange }: { onSaved?: () => 
     onSaved?.()
   }
 
+  // The fields' body is memoised: it takes the submit through a ref, so a
+  // draw of the card (each keystroke, the form's ready pass) leaves it be.
+  const submitRef = useRef(onSubmit)
+  submitRef.current = onSubmit
+  const submit = useCallback((data: ProfileFormValues) => submitRef.current(data), [])
+
   if (!profile) {
     return (
       <SettingsCard>
@@ -128,23 +140,6 @@ export function ProfileFieldsCard({ onSaved, onDirtyChange }: { onSaved?: () => 
       </SettingsCard>
     )
   }
-
-  const nameField = (name: "displayName" | "fullName", autoComplete: string) => (
-    <FormField
-      control={form.control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel>{profileNameField(name).label}</FormLabel>
-          <FormControl>
-            <Input {...field} autoComplete={autoComplete} />
-          </FormControl>
-          <FormDescription className="you-helper">{profileNameField(name).help}</FormDescription>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  )
 
   return (
     <SettingsCard
@@ -175,101 +170,142 @@ export function ProfileFieldsCard({ onSaved, onDirtyChange }: { onSaved?: () => 
       <span className="sr-only" role="status" aria-live="polite">
         {justSaved ? "Saved" : ""}
       </span>
-      <Form {...form}>
-        <form
-          id="profile-fields"
-          onSubmit={form.handleSubmit(onSubmit)}
-          className="you-fields @container set-row"
-          aria-label="Your name and details"
-        >
-          <div className="grid grid-cols-1 gap-x-4 gap-y-4 @min-[640px]:grid-cols-2">
-            {nameField("displayName", "nickname")}
-            {nameField("fullName", "name")}
-            <FormField
-              control={form.control}
-              name="handle"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{profileNameField("handle").label}</FormLabel>
-                  <div className="relative">
-                    <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-ink-3">
-                      @
-                    </span>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        autoComplete="off"
-                        autoCapitalize="off"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        className="pl-6 pr-8"
-                      />
-                    </FormControl>
-                    {handleState === "valid" && (
-                      <Check
-                        data-handle-ok=""
-                        aria-label="This handle can be used"
-                        className="absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-success-ink"
-                      />
-                    )}
-                  </div>
-                  <FormDescription className="you-helper">{profileNameField("handle").help}</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="jobTitle"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t("jobTitle")}</FormLabel>
-                  <FormControl>
-                    <Input {...field} autoComplete="organization-title" placeholder="Product designer…" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="hobbies"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Hobbies</FormLabel>
-                  <FormControl>
-                    <Input {...field} autoComplete="off" placeholder="Climbing, film photography…" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="language"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t("language")}</FormLabel>
-                  <FormControl>
-                    <AppLanguageCombobox onLangChange={field.onChange} userLang={field.value} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
-          {problem && (
-            <p role="alert" className="mt-3 text-xs text-danger-ink text-pretty">
-              {problem}
-            </p>
-          )}
-          {/* Enter in a field saves, as in any form. */}
-          <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
-        </form>
-      </Form>
+      <ProfileFieldRows form={form} handleState={handleState} problem={problem} onSubmit={submit} />
     </SettingsCard>
   )
 }
+
+/**
+ * Details' fields, behind a memo boundary. useForm draws the card that calls
+ * it once more inside the commit that mounts it (react-hook-form sets isReady
+ * in a layout effect, before the first paint), and again on each keystroke:
+ * those draws stop at the card. Each field draws for its own state (its
+ * Controller and the form parts read their field, components/ui/form).
+ */
+const ProfileFieldRows = memo(function ProfileFieldRowsBody({
+  form,
+  handleState,
+  problem,
+  onSubmit,
+}: {
+  form: UseFormReturn<ProfileFormValues>
+  handleState: "invalid" | "valid" | "same"
+  problem: string
+  onSubmit: (data: ProfileFormValues) => Promise<void>
+}) {
+  const { t } = useTranslation()
+  const nameField = (name: "displayName" | "fullName", autoComplete: string) => (
+    <FormField
+      control={form.control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{profileNameField(name).label}</FormLabel>
+          <FormControl>
+            <Input {...field} autoComplete={autoComplete} />
+          </FormControl>
+          <FormDescription className="you-helper">{profileNameField(name).help}</FormDescription>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  )
+
+  return (
+    <Form {...form}>
+      <form
+        id="profile-fields"
+        onSubmit={form.handleSubmit(onSubmit)}
+        className="you-fields @container set-row"
+        aria-label="Your name and details"
+      >
+        <div className="grid grid-cols-1 gap-x-4 gap-y-4 @min-[640px]:grid-cols-2">
+          {nameField("displayName", "nickname")}
+          {nameField("fullName", "name")}
+          <FormField
+            control={form.control}
+            name="handle"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{profileNameField("handle").label}</FormLabel>
+                <div className="relative">
+                  <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-ink-3">
+                    @
+                  </span>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      autoComplete="off"
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="pl-6 pr-8"
+                    />
+                  </FormControl>
+                  {handleState === "valid" && (
+                    <Check
+                      data-handle-ok=""
+                      aria-label="This handle can be used"
+                      className="absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-success-ink"
+                    />
+                  )}
+                </div>
+                <FormDescription className="you-helper">{profileNameField("handle").help}</FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="jobTitle"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t("jobTitle")}</FormLabel>
+                <FormControl>
+                  <Input {...field} autoComplete="organization-title" placeholder="Product designer…" />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="hobbies"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Hobbies</FormLabel>
+                <FormControl>
+                  <Input {...field} autoComplete="off" placeholder="Climbing, film photography…" />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="language"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t("language")}</FormLabel>
+                <FormControl>
+                  <AppLanguageCombobox onLangChange={field.onChange} userLang={field.value} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+        {problem && (
+          <p role="alert" className="mt-3 text-xs text-danger-ink text-pretty">
+            {problem}
+          </p>
+        )}
+        {/* Enter in a field saves, as in any form. */}
+        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+      </form>
+    </Form>
+  )
+})
 
 /** Appear online: a switch, so it saves the moment it changes, in its own card. */
 export function AppearOnlineCard() {

@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { SAM } from "../stubbedApp"
 import { TableServer } from "./tableServer"
+import { toastDescription } from "../toasts"
 
 // V-617: a range's write (a paste, a fill) the server couldn't store (Postgres out of space) answers 503 since
 // backend b235, nothing of it written. The web dropped its cells like any refusal, so a paste refused for space
@@ -142,7 +143,7 @@ for (const phone of [false, true]) {
 
     // Kept and marked, said once with Retry in two short sentences (G2: the fallback, never the server's longer
     // words); the range says nothing of its own, and the new row isn't drawn.
-    await expect(offer.locator(".toast-desc")).toHaveText("1 new row wasn't added. Try again in a moment.")
+    await expect(toastDescription(offer)).toHaveText("1 new row wasn't added. Try again in a moment.")
     await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(1)
     await expect(toast(page, "Couldn't paste")).toHaveCount(0)
     await markedWhole(page)
@@ -152,7 +153,7 @@ for (const phone of [false, true]) {
     if (phone) {
       // G2 at 390: the title on one line, the description on at most two, its count whole.
       const title = await offer.locator(".toast-title").evaluate(lines)
-      const desc = await offer.locator(".toast-desc").evaluate((el) => ({ n: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)), cut: el.scrollWidth > el.clientWidth }))
+      const desc = await toastDescription(offer).evaluate((el) => ({ n: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)), cut: el.scrollWidth > el.clientWidth }))
       testInfo.annotations.push({ type: "G2 at 390", description: `title ${title} line(s), description ${desc.n} line(s), cut ${desc.cut}` })
       expect(title).toBe(1)
       expect(desc.n).toBeLessThanOrEqual(2)

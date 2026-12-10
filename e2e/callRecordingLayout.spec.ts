@@ -1,7 +1,10 @@
 import { expect, test, type Browser, type Page, type Request } from "@playwright/test"
-import { createHmac, randomUUID } from "crypto"
+import { randomUUID } from "crypto"
 import { writeFileSync } from "fs"
 import path from "path"
+import * as Y from "yjs"
+import { devToken } from "../scripts/calls/harness/devToken.mjs"
+import { collabStub } from "./collabStub"
 
 // THE RECORDING DRAWS THE STAGE (H3, meet-17, 6 Nov 2026). LiveKit's egress opens
 // /call-recording-layout in its own Chrome and records it from START_RECORDING
@@ -28,12 +31,9 @@ const SECRET = process.env.H3_LIVEKIT_SECRET ?? "secret"
 const UMD = path.resolve("node_modules/livekit-client/dist/livekit-client.umd.js")
 const ROUTE = "/call-recording-layout"
 
-const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url")
-/** A LiveKit access token, signed with the dev server's key. */
+/** A LiveKit access token, signed with the dev server's key (the join harness's one signer). */
 function token(identity: string, video: Record<string, unknown>, name?: string, attributes?: Record<string, string>): string {
-  const now = Math.floor(Date.now() / 1000)
-  const body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ iss: KEY, sub: identity, name, attributes, nbf: now - 5, exp: now + 600, video })}`
-  return `${body}.${createHmac("sha256", SECRET).update(body).digest("base64url")}`
+  return devToken(identity, video, { name, attributes, key: KEY, secret: SECRET })
 }
 /** The grant LiveKit's egress gives its recorder: hidden, subscribe-only. */
 const recorderToken = (room: string) =>
@@ -100,8 +100,11 @@ async function people(browser: Browser, room: string, n: number, { off = [], inv
 }
 
 /** The page as egress opens it, at `width`x`height`, with what it says to egress, and every request and socket it opens. */
-async function recorder(browser: Browser, width: number, height: number, address: string) {
+async function recorder(browser: Browser, width: number, height: number, address: string, board?: Y.Doc) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: "light" })
+  // The board's canvas reads the collaboration service, which no gate starts here: a stub answers it as the service
+  // would (e2e/collabStub), signed in read-only. Without one, the recording gives the board up for the people.
+  if (board) await collabStub(page, board)
   const said: string[] = []
   const sockets: string[] = []
   const requests: Request[] = []
@@ -291,6 +294,52 @@ test.describe("against a LiveKit dev server", () => {
     }
     await scene(wide.page, "faces-spotlight")
     await scene(phone.page, "faces-spotlight")
+    await Promise.all([cast.close(), wide.page.close(), phone.page.close()])
+  })
+
+  // A recording keeps the board on the stage (UXA6-2, item 26a). With the recorder's own board token in the fragment
+  // (&b=, which the backend mints for that recorder alone), the page draws the board where the call draws it, read-only,
+  // named for its presenter, and the people beside it. The board's canvas reads the collaboration service, which no
+  // gate starts here: a stub signs the recorder in read-only and answers with an empty board, as the service would (a
+  // board that never opens is given up for the people: callRecordingBoard.spec.ts, with a drawing). The frame, its
+  // presenter and its place are the page's, and what the canvas draws is GuestBoardViewer's own (its tests). The board
+  // token goes to that service's socket (in a message, never its address);
+  // with nothing drawn here no picture asks with it (a picture would, through the board's guest picture route, as a
+  // call's guest's does), so no other request carries it.
+  test("draws the board on the stage, read-only, named for its presenter, with the people beside it", async ({ browser }) => {
+    test.setTimeout(180_000)
+    const room = `h3fe-${randomUUID().slice(0, 8)}`
+    const cast = await people(browser, room, 3)
+    const board = randomUUID()
+    await roomService("UpdateRoomMetadata", { room, metadata: JSON.stringify({ board: { uuid: board, by: "p1", draw: "everyone", guests: true } }) })
+    const boardToken = `recorder-board-${randomUUID()}`
+    const withBoard = (t: string) => `${ticket(t)}&b=${encodeURIComponent(boardToken)}`
+    const wide = await recorder(browser, 1280, 720, withBoard(recorderToken(room)), new Y.Doc())
+    const phone = await recorder(browser, 390, 844, withBoard(recorderToken(room)), new Y.Doc())
+    for (const { page } of [wide, phone]) {
+      await expect(page.locator(`[data-stage-focus] [data-call-board="${board}"]`)).toBeVisible({ timeout: 60_000 })
+      await expect(page.locator("[data-board-presenter]")).toHaveText("Person 1's board")
+      // It only looks: no tools, and never "You can draw", though the call lets everyone, guests too.
+      await expect(page.locator("[data-call-board]")).toHaveAttribute("data-board-view-only", "")
+      await expect(page.getByText("You can draw")).toHaveCount(0)
+      // The canvas draws, and none of its controls: no zoom, no Board view (the recording shows no controls).
+      await expect(page.locator("[data-call-board] canvas").first()).toBeVisible({ timeout: 60_000 })
+      await expect(page.locator("[data-call-board] button:visible, [data-call-board] [role=toolbar]:visible")).toHaveCount(0)
+      expect(page.url()).toMatch(/\/call-recording-layout$/)
+    }
+    // Beside the board at 1280, the three people; on a phone's width the board fills the stage, as on the call.
+    await expect(wide.page.locator("[data-stage-strip] [data-stage-tile]")).toHaveCount(3, { timeout: 60_000 })
+    await expect(phone.page.locator("[data-stage-tile]")).toHaveCount(0)
+    await scene(wide.page, "board")
+    await scene(phone.page, "board")
+    expect(wide.said).toEqual(["START_RECORDING"])
+
+    // The board leaves the stage: the people's grid again.
+    await roomService("UpdateRoomMetadata", { room, metadata: JSON.stringify({}) })
+    await expect(wide.page.locator("[data-call-board]")).toHaveCount(0, { timeout: 30_000 })
+    await expect(wide.page.locator("[data-stage-grid] [data-stage-tile]")).toHaveCount(3)
+
+    for (const seen of [wide, phone]) expect(await sentElsewhere(seen, boardToken)).toEqual([])
     await Promise.all([cast.close(), wide.page.close(), phone.page.close()])
   })
 

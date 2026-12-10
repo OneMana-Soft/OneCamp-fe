@@ -158,7 +158,7 @@ export const SidebarHeader = memo(function SidebarHeader({ isAdmin, onCollapse, 
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom">
-          New message<span className="shell-tip-kbd">N</span>
+          New message
         </TooltipContent>
       </Tooltip>
     </div>

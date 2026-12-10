@@ -5,6 +5,7 @@ import dynamic from "next/dynamic"
 import { PageHeader } from "@/components/ui/pageHeader"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useFetch } from "@/hooks/useFetch"
+import { useProjectTeams } from "@/hooks/useProjectTeams"
 import { ProjectsGet } from "@/services/endpoints/projects"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
@@ -28,7 +29,7 @@ import { SafeHtml } from "@/components/safeHtml/SafeHtml"
 import { sanitizeRichHtml } from "@/lib/sanitizeHtml"
 import { templateGlyph, templateHue } from "@/lib/docTemplates"
 import { docTemplatePayload } from "@/services/docHomeService"
-
+import { makesLine, tableTemplateGlyph, tableTemplatePayload, type TableTemplatePayload } from "@/lib/tables/tableTemplates"
 import { cn } from "@/lib/utils/helpers/cn"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
@@ -74,18 +75,24 @@ const isKind = (v: string | null): v is GalleryKind => !!v && v in KIND_META
 /** A card's kind: a tag, so rounded-sm, as every chip is (app/radiusScale.test.ts). */
 const kindTag = "rounded-sm bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground"
 
-// A doc or a board starts here: used, not installed.
-const startsHere = (kind: TemplateKind) => kind === "doc" || kind === "board"
+// A doc, a board or a table starts here: used, not installed.
+const startsHere = (kind: TemplateKind) => kind === "doc" || kind === "board" || kind === "table"
+
+/** A doc's or a table's own look (lib/templates/templateLook; a table's names the tables it makes), or none for the other kinds. */
+const lookOf = (t: MarketplaceTemplate): Partial<TableTemplatePayload> | null =>
+  t.kind === "doc" ? docTemplatePayload(t) : t.kind === "table" ? tableTemplatePayload(t) : null
 
 // Loaded after the cards.
 const BoardTemplateDrawing = dynamic(() => import("@/components/board/teamTemplateDrawing"), { ssr: false })
+// Loaded when a table template's preview opens.
+const AroundChoice = dynamic(() => import("@/components/templates/AroundChoice"), { ssr: false })
 
-/** A doc template's tile: its own hue and glyph (lib/docTemplates). */
-function DocTemplateTile({ t, size = "sm" }: { t: MarketplaceTemplate; size?: "sm" | "md" }) {
-  const p = docTemplatePayload(t)
-  const Glyph = templateGlyph(p.glyph)
+/** A doc or a table template's tile: its own hue, and a glyph from its kind's own set. */
+function TemplateTile({ t }: { t: MarketplaceTemplate }) {
+  const p = lookOf(t)
+  const Glyph = (t.kind === "table" ? tableTemplateGlyph : templateGlyph)(p?.glyph)
   return (
-    <Tile hue={templateHue(p.hue)} size={size}>
+    <Tile hue={templateHue(p?.hue)} size="sm">
       <Glyph />
     </Tile>
   )
@@ -103,6 +110,9 @@ export default function TemplatesPage() {
   })
   const [selected, setSelected] = React.useState<MarketplaceTemplate | null>(null)
   const [selectedProject, setSelectedProject] = React.useState<TemplateSummary | null>(null)
+  // The teams a table template's project and channel may go in (the ones the
+  // member may make projects in), read only while its preview is open.
+  const teamsRead = useProjectTeams(selected?.kind === "table")
 
   // Projects alone read only the project templates; All reads both.
   const shared = kind !== "project"
@@ -125,14 +135,24 @@ export default function TemplatesPage() {
   }
 
   const [busyId, setBusyId] = React.useState<string | null>(null)
+  const selectedLook = selected && lookOf(selected)
+  // Use template wears the kind it starts (KIND_META); Install, a download.
+  const UseIcon = selected && startsHere(selected.kind) ? KIND_META[selected.kind].icon : Download
+  // The team a table template's project and channel go in, while its preview
+  // is the one open; none (the default) installs as it always has.
+  const [around, setAround] = React.useState({ id: "", team: "" })
+  const aroundTeam = selected && around.id === selected.id ? around.team : ""
 
   const handleInstall = async (t: MarketplaceTemplate) => {
     setBusyId(t.id)
     try {
-      const res = await installTemplate(t.id)
-      toast(startsHere(res.kind) ? { title: `Started “${res.name}”`, description: "Opening it now." } : { title: `Installed "${res.name}"`, description: "Opening it now." })
+      const res = await installTemplate(t.id, aroundTeam ? { project_team_uuid: aroundTeam } : undefined)
+      const made = res.project_name ? ` Its project ${res.project_name} and channel #${res.channel_name} are made too.` : ""
+      toast(startsHere(res.kind) ? { title: `Started “${res.name}”`, description: `Opening it now.${made}` } : { title: `Installed "${res.name}"`, description: "Opening it now." })
       setSelected(null)
-      router.push(installedPath(res, t.id))
+      // A template that made a base (airtable-17) opens its home.
+      const base = (res as { base_id?: string }).base_id
+      router.push(base ? `/app/tables?base=${base}` : installedPath(res, t.id))
     } catch {
       // surfaced by interceptor
     } finally {
@@ -231,6 +251,7 @@ export default function TemplatesPage() {
           {templates.map((t) => {
             const meta = KIND_META[t.kind]
             const Icon = meta?.icon || Sparkles
+            const look = lookOf(t)
             return (
               <button
                 key={t.id}
@@ -239,8 +260,8 @@ export default function TemplatesPage() {
                 className="flex flex-col gap-2 rounded-xl border border-border/60 p-4 text-left transition-colors hover:border-border"
               >
                 <div className="flex items-center gap-2">
-                  {t.kind === "doc" ? (
-                    <DocTemplateTile t={t} />
+                  {look ? (
+                    <TemplateTile t={t} />
                   ) : t.kind === "board" ? (
                     <span className="relative block h-9 w-12 shrink-0 overflow-hidden rounded-md bg-sunken shadow-e1" aria-hidden="true">
                       <BoardTemplateDrawing template={t} height={36} pad={4} className="rounded-md" />
@@ -249,13 +270,14 @@ export default function TemplatesPage() {
                     <span className="text-lg">{t.icon || <Icon className="h-5 w-5 text-muted-foreground" />}</span>
                   )}
                   <span className={kindTag}>
-                    {t.kind === "doc" ? docTemplatePayload(t).category || meta.label : meta?.label || t.kind}
+                    {look?.category || meta?.label || t.kind}
                   </span>
                 </div>
                 <p className="font-medium leading-tight">{t.name}</p>
                 {t.description && (
                   <p className="line-clamp-2 text-sm text-muted-foreground">{t.description}</p>
                 )}
+                {!!look?.tables?.length && <p className="text-ui-sm text-ink-2">{makesLine(look.tables)}</p>}
                 {t.author_name && (
                   <p className="mt-auto pt-2 text-xs text-muted-foreground">by {t.author_name}</p>
                 )}
@@ -294,8 +316,8 @@ export default function TemplatesPage() {
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
-                  {selected.kind === "doc" ? (
-                    <DocTemplateTile t={selected} />
+                  {selectedLook ? (
+                    <TemplateTile t={selected} />
                   ) : (
                     <span className="text-xl">{selected.icon || <Sparkles className="h-5 w-5 text-primary" />}</span>
                   )}
@@ -309,6 +331,8 @@ export default function TemplatesPage() {
               {selected.description && (
                 <p className="text-sm text-muted-foreground">{selected.description}</p>
               )}
+              {/* The tables it makes, linked, the first of which opens. */}
+              {!!selectedLook?.tables?.length && <p className="text-ui-sm text-ink-2">{makesLine(selectedLook.tables)}</p>}
               {selected.kind === "board" && (
                 <div className="group/tpl rounded-lg bg-sunken p-4" data-board-template-preview={selected.id}>
                   <BoardTemplateDrawing template={selected} height={220} className="rounded-md" count />
@@ -325,20 +349,22 @@ export default function TemplatesPage() {
                   />
                 </div>
               )}
+              {selected.kind === "table" && (
+                <AroundChoice
+                  teams={teamsRead.teams}
+                  failed={teamsRead.status === "failed"}
+                  team={aroundTeam}
+                  onTeam={(team) => setAround({ id: selected.id, team })}
+                />
+              )}
 
               <div className="flex items-center gap-2">
                 <Button onClick={() => handleInstall(selected)} busy={busyId === selected.id} className="gap-1.5">
-                  {selected.kind === "doc" ? (
-                    <FileText className="h-4 w-4" />
-                  ) : selected.kind === "board" ? (
-                    <LayoutDashboard className="h-4 w-4" />
-                  ) : (
-                    <Download className="h-4 w-4" />
-                  )}
+                  <UseIcon className="h-4 w-4" />
                   {startsHere(selected.kind) ? "Use template" : "Install"}
                 </Button>
-                {/* OneCamp's own doc templates are every workspace's: nobody removes them. */}
-                {!(selected.kind === "doc" && docTemplatePayload(selected).builtin) && (
+                {/* OneCamp's own templates are every workspace's: nobody removes them. */}
+                {!selectedLook?.builtin && (
                   <Button
                     variant="ghost"
                     size="sm"

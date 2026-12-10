@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { changeText, historyLines, valueText, whoDid } from "@/lib/tables/history"
+import { changeText, historyLines, valueText, whoDid, type HistoryKind } from "@/lib/tables/history"
 import type { HistoryItem } from "@/lib/tables/ledger"
 import type { TableField } from "@/services/tableService"
 import { pinTestClock } from "@/lib/testing/testClock"
@@ -8,7 +8,9 @@ pinTestClock()
 
 const field = (id: string, name: string, type: TableField["type"]): TableField => ({ id, table_id: "t", name, type, config: "{}", position: 0 })
 const fields = [field("status", "Status", "select"), field("notes", "Notes", "text"), field("paid", "Paid", "checkbox"), field("tags", "Tags", "multi_select"), field("docs", "Docs", "relation")]
-const item = (over: Partial<HistoryItem>): HistoryItem => ({ change_set: "c", kind: "edit", actor_kind: "person", actor_name: "Maya", at: "2026-10-16T10:00:00Z", changes: [], ...over })
+// A kind only the history names ("put_back") comes from the server as any other.
+const item = (over: Partial<Omit<HistoryItem, "kind">> & { kind?: HistoryKind }): HistoryItem =>
+  ({ change_set: "c", kind: "edit", actor_kind: "person", actor_name: "Maya", at: "2026-10-16T10:00:00Z", changes: [], ...over }) as HistoryItem
 
 describe("a row's history, line by line", () => {
   it("says who changed a cell, from what to what", () => {
@@ -50,6 +52,12 @@ describe("a row's history, line by line", () => {
     expect(historyLines(item({ kind: "undo", changes: [{ field: "status", before: "Won", after: "Open" }] }), fields)).toEqual(["Maya changed Status from Won to Open (undoing a change)"])
     expect(historyLines(item({ kind: "field", changes: [{ field: "status", before: "Todo", after: "To do" }] }), fields)).toEqual([
       "Maya changed Status from Todo to To do (by changing the column)",
+    ])
+  })
+
+  it("says a put back from the history made it", () => {
+    expect(historyLines(item({ kind: "put_back", changes: [{ field: "status", before: "Won", after: "Open" }] }), fields)).toEqual([
+      "Maya changed Status from Won to Open (putting back an earlier version)",
     ])
   })
 

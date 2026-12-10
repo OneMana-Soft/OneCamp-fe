@@ -35,7 +35,7 @@ function open(step: "dedupe" | "trim" | "split", from?: string, write = pass) {
   const onClose = vi.fn()
   // The toasts' one Undo path (the page's commit.undo).
   const undo = vi.fn(async () => undefined)
-  render(<CleanupDialog write={write} undo={undo} step={step} field={from} tableId="t" shown={shown} view={view} onChanged={onChanged} onClose={onClose} />)
+  render(<CleanupDialog commit={{ write, undo }} step={step} field={from} tableId="t" shown={shown} view={view} onChanged={onChanged} onClose={onClose} />)
   return { onChanged, onClose, undo }
 }
 

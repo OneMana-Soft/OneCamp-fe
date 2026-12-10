@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test"
 import { reviewShot, SAM, stubBackend, tidy, untilStill } from "./stubbedApp"
+import { LONG_PRESS_WITHIN_MS, holdUntil } from "./sheetLayout"
 
 // A PHONE THREAD'S SHEETS ASK BEFORE DELETING (UX-CHAT-H1: the audit's
 // CHAT-05, CHAT-04 step 1; the chat lane's V-724), in a real browser with no
@@ -74,14 +75,10 @@ async function stubbed(page: Page, testInfo: Parameters<typeof stubBackend>[1]) 
 /** A finger held on a message of the thread's page until its sheet opens; the settled sheet. */
 async function longPress(page: Page, text: string): Promise<Locator> {
   const row = page.locator("[data-message-row]").filter({ hasText: text }).first()
-  await page.waitForTimeout(1500) // the page's own settling scroll would cancel a press (useLongPress)
-  const b = (await row.boundingBox())!
-  await page.mouse.move(b.x + b.width / 2, b.y + Math.min(20, b.height / 2))
-  await page.mouse.down()
-  await page.waitForTimeout(900)
-  await page.mouse.up()
   const sheet = page.getByRole("dialog").filter({ hasText: "Message actions" }).first()
-  await expect(sheet).toBeVisible({ timeout: 10_000 })
+  // Held until the sheet is up, then lifted (sheetLayout's holdUntil, which also waits out the list's settling
+  // scroll): a fixed 900 ms hold is a tap on a busy page, where useLongPress's late timer lets the lift go first.
+  await holdUntil(page, row.getByText(text).first(), sheet, { within: LONG_PRESS_WITHIN_MS })
   await untilStill(page)
   return sheet
 }

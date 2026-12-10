@@ -27,6 +27,7 @@ import { BottomMenu } from "@/components/message/bottomMenu"
 import { MessageAttachments } from "@/components/message/MessageAttachments"
 import { ContinuedGutter } from "@/components/message/continuedGutter"
 import { useDispatch, useSelector } from "react-redux"
+import { MarkUnreadMenuItem, useUnreadOnAltClick } from "@/components/conversation/desktopUnread"
 import { openUI } from "@/store/slice/uiSlice"
 import type { AttachmentMediaReq } from "@/types/attachment"
 import { MessageReplyCount } from "@/components/message/messageReplyCount"
@@ -34,12 +35,14 @@ import { replyParticipants, ThreadParticipants } from "@/components/message/thre
 import { useBotKind, useBotKindMap } from "@/hooks/useBotKinds"
 import { AgentResultCards } from "@/components/message/AgentResultCards"
 import { WorkLinkCards } from "@/components/message/WorkLinkCards"
+import { LinkPreviews } from "@/components/message/LinkPreviews"
 import { openRightPanel } from "@/store/slice/desktopRightPanelSlice"
 import { useInternalLinkRouter } from "@/lib/utils/useInternalLinkRouter"
 import { messageDomId, scrollToMessage } from "@/lib/utils/scrollToMessage"
 import { FailedMark, SendStatus, SendingNote } from "@/components/message/sendStatus"
 import { usePrimeActions } from "@/components/message/primeActions"
 import type { SendState } from "@/lib/chat/pendingSend"
+import type { RowIds } from "@/lib/conversation/rowIds"
 import { isAIBot } from "@/lib/botCopy"
 import { agentIdsOf, mentionsUser, type MentionContext } from "@/components/message/tintMentions"
 import { useKeywordsFor } from "@/hooks/useMyKeywords"
@@ -227,14 +230,8 @@ interface BaseMessageCardProps {
   // the server reads no attachments (a task, a project, a profile).
   source?: AttachmentSource
   rightPanelConfig: RightPanelConfig
-  hoverOptionsConfig: {
-    chatUUID?: string
-    groupUUID?: string
-    chatGrpID?: string
-    chatMessageID?: string
-    channelUUID?: string
-    postUUID?: string
-  }
+  /** The message's ids in its conversation, as each list names them (lib/conversation/rowIds). */
+  hoverOptionsConfig: RowIds
   isAdmin?: boolean
   addReaction: (emojiId: string, reactionId: string) => void
   removeReaction: (reactionId: string) => void
@@ -307,6 +304,7 @@ export const BaseMessageCard = React.memo(({
   const selfProfile = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
   const selfId = selfProfile.data?.data.user_uuid
   const dispatch = useDispatch()
+  const onAltClick = useUnreadOnAltClick(hoverOptionsConfig.postUUID || hoverOptionsConfig.chatMessageID)
 
   // Route internal /app deep links (e.g. AI citation footers) through client
   // navigation. Disabled while editing so link clicks edit text as usual.
@@ -436,6 +434,8 @@ export const BaseMessageCard = React.memo(({
       data-message-row=""
       data-for-me={forMe || undefined}
       data-failed={failed || undefined}
+      // Yours, for Up in an empty composer (components/conversation/useMessageFocus): the menu's own isOwner.
+      data-own={(!!selfId && message.from.user_uuid === selfId) || undefined}
       onPointerEnter={(e) => {
         const row = e.currentTarget
         pointerIn.current = true
@@ -456,12 +456,15 @@ export const BaseMessageCard = React.memo(({
       // A touch or a pen has no hover: a tap on the message shows its
       // actions (hooks/useTouchReveal), as the pointer does.
       onPointerUp={touchReveal.onPointerUp}
+      onClick={onAltClick}
       className={cn(
         // The row grid (design v3 chat, §2.1): a 36px avatar column and the
         // text, 12px apart, 20px in from the left and 24px from the right.
         // The first row of a turn breathes 6px; a continued one sits 1px
         // from its neighbours.
         "group/row group relative isolate grid grid-cols-[36px_minmax(0,1fr)] gap-x-3 pl-5 pr-6",
+        // The focused message (useMessageFocus): the ring, inside the row, in both themes.
+        "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
         continued && !isMessageEditEnabled ? "py-px" : "py-1.5",
         "transition-colors duration-[140ms] ease-out",
         // Hover is the ink overlay, colour only: a row never moves under the
@@ -593,6 +596,10 @@ export const BaseMessageCard = React.memo(({
               agent's provenance, the thread, reactions, then send status. */}
           {message.from.is_bot && !isMessageEditEnabled && <AgentResultCards text={message.bodyText} />}
           {!isMessageEditEnabled && <WorkLinkCards text={message.bodyText} />}
+          {!isMessageEditEnabled && (
+            <LinkPreviews text={message.bodyText} kind={hoverOptionsConfig.postUUID ? "post" : "chat"} id={message.uuid}
+              mayRemove={!message.kind && (message.from?.user_uuid === selfId || (!!hoverOptionsConfig.postUUID && !!isAdmin))} />
+          )}
 
           {(message.fwdMsgPost || message.fwdMsgChat) && !isMessageEditEnabled && (
             <MessagePreview
@@ -664,6 +671,7 @@ export const BaseMessageCard = React.memo(({
               authorName={authorName}
               onReply={onReply}
               addOns={addOn.actions}
+              unreadItem={MarkUnreadMenuItem}
               {...hoverOptionsConfig}
             />
           </div>

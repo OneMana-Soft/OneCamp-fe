@@ -15,6 +15,7 @@ import dynamic from "next/dynamic"
 import { BoardSkeleton } from "@/components/kanbanComponents/BoardSkeleton"
 import { useSearchParams } from "next/navigation"
 import { useState, useEffect, useCallback, useMemo, startTransition } from "react"
+import { useLayoutKey } from "@/hooks/useLayoutKey"
 import { KeptTab, useSeenTabs, useTabInAddress } from "@/components/task/keptTabs"
 import { useTranslation } from "@/lib/utils/i18n";
 
@@ -45,11 +46,13 @@ export const MyTaskDesktop = () => {
             startTransition(() => setSelectedTab(value as TabValue))
         }
     }, [])
+    // Ctrl/⌘ + B: the list and the board swap (hooks/useLayoutKey), while one of them is shown.
+    const layoutRoot = useLayoutKey(selectedTab, handleTabChange, selectedTab === "list" || selectedTab === "kanban")
 
     useEffect(() => tabInAddress("tab", selectedTab), [selectedTab, tabInAddress])
 
     return (
-        <div className="flex h-full flex-col overflow-hidden">
+        <div ref={layoutRoot} className="flex h-full flex-col overflow-hidden">
             {/* The header (work.md W14): the title, your day in counts, what waits for your answer, and the layout. */}
             <header className="flex h-[52px] shrink-0 items-center gap-4 px-6 pt-2">
                 <h1 className="text-title-1 font-[590] tracking-[-0.019em] text-foreground">{t("myTasks")}</h1>

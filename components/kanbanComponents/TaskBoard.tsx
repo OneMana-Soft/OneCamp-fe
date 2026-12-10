@@ -60,6 +60,7 @@ import { moveKeyOf, spotLabel, stepSpot } from "@/lib/board/keyMove"
 import { cardOf, measuredCard } from "@/lib/board/cardOf"
 import type { TaskInfoInterface } from "@/types/task"
 import { dropMovedCard, insertionIndex, placeCard, type SettledDrop } from "@/lib/utils/kanbanDrop"
+import { placeByRank } from "@/lib/board/moveInto"
 import { cn } from "@/lib/utils/helpers/cn"
 import { isClosedStatus, type StatusOption } from "@/lib/taskStatus"
 import { TaskStatusCell } from "@/components/task/taskStatusCell"
@@ -71,7 +72,7 @@ import { BoardActionsContext, type BoardActions } from "@/components/kanbanCompo
 import { ChevronDown, ChevronRight, Plus } from "@/lib/icons"
 import { useCollapsedColumns } from "@/hooks/useCollapsedColumns"
 import { useRowSelected } from "@/hooks/useListSelection"
-import { cellKey, intoCells, splitCell, type Lane, type LaneSpec } from "@/lib/board/lanes"
+import { cellKey, intoCells, splitCell, type Cell, type Lane, type LaneSpec } from "@/lib/board/lanes"
 import { feedback } from "@/lib/ui/feedback"
 import { usePhone } from "@/hooks/usePhone"
 import { useSheetMode } from "@/components/ui/overlayMode"
@@ -208,6 +209,8 @@ export function TaskBoard({
     columns,
     visible,
     canDrag,
+    canDrop,
+    keepsPlace,
     onMove,
     boardKey,
     onQuickAdd,
@@ -226,6 +229,17 @@ export function TaskBoard({
     visible: StatusOption[]
     /** Whether this person may move this task. */
     canDrag: (task: TaskInfoInterface) => boolean
+    /**
+     * Whether they may drop it from one list into another (its column and lane each); any drop when unset. One who
+     * may change only a part of it, such as its status, moves it between columns but not within one.
+     */
+    canDrop?: (task: TaskInfoInterface, from: Cell, to: Cell) => boolean
+    /**
+     * Whether a drop of it into another column keeps its place in the project's order (one who may set its status but
+     * not change it: lib/board/moveInto keepsPlace): it lands where the server puts it, by its rank, not where it was
+     * let go, so nothing jumps after the save. Dropped where it is let go when unset.
+     */
+    keepsPlace?: (task: TaskInfoInterface) => boolean
     /** Save a drop. The board already shows it. With lanes, drop.column is the
      * status and `lane` says which row the card left and which it entered. */
     onMove: (task: TaskInfoInterface, drop: SettledDrop<TaskInfoInterface>, lane?: { from: string; to: string }) => void
@@ -301,6 +315,10 @@ export function TaskBoard({
 
     const canDragRef = useRef(canDrag)
     canDragRef.current = canDrag
+    const canDropRef = useRef(canDrop)
+    canDropRef.current = canDrop
+    const keepsPlaceRef = useRef(keepsPlace)
+    keepsPlaceRef.current = keepsPlace
     const canDragTask = useCallback((task: TaskInfoInterface) => canDragRef.current(task), [])
 
     // Follow the server between drags, never during one. After a drop, keep
@@ -441,8 +459,13 @@ export function TaskBoard({
     const settle = (task: TaskInfoInterface): Target | null => {
         const t = targetRef.current
         if (!t) return null
-        const drop = placeCard(itemsRef.current, task.task_uuid, t.column, t.index)
+        const from = Object.keys(itemsRef.current).find((k) => itemsRef.current[k].some((c) => c.task_uuid === task.task_uuid))
+        // Into another column, a card that keeps its place goes where its rank puts it (keepsPlace).
+        const byRank = from !== undefined && splitCell(from).column !== splitCell(t.column).column && keepsPlaceRef.current?.(task)
+        const drop = placeCard(itemsRef.current, task.task_uuid, t.column, byRank ? placeByRank(itemsRef.current[t.column] ?? [], task) : t.index)
         if (!drop || !dropMovedCard(itemsRef.current, drop, task.task_uuid)) return null
+        // A drop they may not make goes back, as one that moved nothing.
+        if (from && canDropRef.current && !canDropRef.current(task, splitCell(from), splitCell(drop.column))) return null
         heldFrom.current = columnsRef.current
         setItems(drop.items)
         // Save on the next frame, so the drop animation starts first: the
@@ -561,9 +584,9 @@ export function TaskBoard({
         const ls = lanesRef.current
         const list = ls ? cellKey(ls.laneOf(task), column) : column
         targetRef.current = { column: list, index: 0 }
-        settle(task)
+        const moved = settle(task)
         targetRef.current = null
-        say(`Moved ${task.task_name} to ${visibleRef.current.find((v) => v.value === column)?.label ?? column}.`)
+        say(moved ? `Moved ${task.task_name} to ${visibleRef.current.find((v) => v.value === column)?.label ?? column}.` : `Put back where it was.`)
     }
     const onOpenRef = useRef(onOpen)
     onOpenRef.current = onOpen

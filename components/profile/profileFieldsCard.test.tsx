@@ -67,6 +67,25 @@ describe("saving a profile", () => {
     expect(onSaved).toHaveBeenCalled()
   })
 
+  // An emptied field sends its empty value: it sent the saved one, said
+  // "Saved", and the old title came back on the next visit (UX review 7 Dec, A10).
+  it("sends an emptied job title and interests as empty", async () => {
+    const before = fetched.data.data
+    fetched.data.data = { ...profile, user_job_title: "Designer", user_hobbies: "Chess" }
+    try {
+      open()
+      await waitFor(() => expect((screen.getByLabelText("jobTitle") as HTMLInputElement).value).toBe("Designer"))
+      fireEvent.change(screen.getByLabelText("jobTitle"), { target: { value: "" } })
+      fireEvent.change(screen.getByLabelText("Hobbies"), { target: { value: "" } })
+      await save()
+      const payload = sent()
+      expect(payload.user_job_title).toBe("")
+      expect(payload.user_hobbies).toBe("")
+    } finally {
+      fetched.data.data = before
+    }
+  })
+
   it("sends a changed handle as it is kept", async () => {
     open()
     await waitFor(() => expect((screen.getByLabelText("Handle") as HTMLInputElement).value).toBe("sam_1a2b3"))

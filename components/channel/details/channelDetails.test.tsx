@@ -172,6 +172,26 @@ describe("the channel's Details sheet", () => {
     expect((makeRequest.mock.calls[0][0] as { payload: { channel_private: boolean } }).payload.channel_private).toBe(false)
   })
 
+  // Quiet channels (slack-02 B2): keeping a channel out of the workspace's
+  // rule is a workspace admin's, whoever manages the channel.
+  it("shows Keep active to a workspace admin only, whether or not they manage the channel", () => {
+    sheet()
+    expect(screen.queryByRole("switch", { name: "Keep active" }), "a member").toBeNull()
+    cleanup()
+
+    admin = true
+    sheet()
+    expect(within(section("Settings")).queryByRole("switch", { name: "Keep active" }), "a channel admin who isn't a workspace admin").toBeNull()
+    cleanup()
+
+    admin = false
+    workspaceAdmin = true
+    sheet()
+    const settings = section("Settings")
+    expect(within(settings).getByRole("switch", { name: "Keep active" }).getAttribute("aria-checked")).toBe("false")
+    expect(within(settings).queryByLabelText("Announcement channel"), "the channel's own settings stay its admins'").toBeNull()
+  })
+
   // "Members · 0" sat over the loading rows for a second (QA F-19).
   it("never counts the members as 0 while their list loads", () => {
     membersLoading = true
@@ -215,6 +235,24 @@ describe("the channel's Details sheet", () => {
     fireEvent.click(within(section("About")).getByRole("button", { name: "Save" }))
     await vi.waitFor(() => expect(requestFor("Couldn't save the description")).toBeTruthy())
     expect((screen.getByLabelText("Description") as HTMLInputElement).value).toBe("Plan the Q1 launch")
+  })
+
+  // slack-11 gap 1: saving an empty description sent "" and the server kept
+  // the old topic; now the empty save is the removal, said as such.
+  it("removes the description when it's saved empty", async () => {
+    admin = true
+    sheet()
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }))
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "   " } })
+    fireEvent.click(within(section("About")).getByRole("button", { name: "Save" }))
+    await vi.waitFor(() => expect(requestFor("Couldn't remove the description")?.payload).toEqual(expect.objectContaining({ channel_about: "" })))
+    await vi.waitFor(() => expect(toasted).toHaveBeenCalledWith(expect.objectContaining({ title: "Description removed" })))
+    // A save of another setting never sends the topic, so it never clears it.
+    makeRequest.mockClear()
+    fireEvent.click(screen.getByRole("radio", { name: "Nothing" }))
+    fireEvent.click(within(section("Settings")).getByRole("switch", { name: "Announcement channel" }))
+    await vi.waitFor(() => expect(makeRequest).toHaveBeenCalled())
+    for (const [req] of makeRequest.mock.calls as unknown as [{ payload?: object }][]) expect(req.payload ?? {}).not.toHaveProperty("channel_about")
   })
 
   // Review, 15 Oct 2026: typing a description in Japanese, the Enter that

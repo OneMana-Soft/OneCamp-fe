@@ -36,46 +36,60 @@ export function useTaskDependencies(projectId: string) {
   const { revalidateTaskKeys } = useTaskUpdate()
 
   return useCallback(
-    async (taskId: string, blockerId: string, remove = false, way: DependencyWay = FINISH_TO_START) => {
-      void appMutate(
-        timelineKey(projectId),
-        (current: { data?: TimelineData } | undefined) => {
-          if (!current?.data) return current
-          const tasks = current.data.tasks.map((t) => {
-            if (t.task_uuid !== taskId) return t
-            const was = t.task_blocked_by ?? []
-            if (remove) return { ...t, task_blocked_by: was.filter((b) => b.task_uuid !== blockerId) }
-            const entry = withWay(was.find((b) => b.task_uuid === blockerId) ?? { task_uuid: blockerId }, "task_blocked_by", way)
-            return { ...t, task_blocked_by: [...was.filter((b) => b.task_uuid !== blockerId), entry] }
-          })
-          return { ...current, data: { ...current.data, tasks } }
-        },
-        { revalidate: false },
-      )
-      if (!remove) {
-        void appMutate(`${GetEndpointUrl.GetTaskInfo}/${taskId}`, changeEntry("task_blocked_by", blockerId, way), { revalidate: false })
-        void appMutate(`${GetEndpointUrl.GetTaskInfo}/${blockerId}`, changeEntry("task_blocks", taskId, way), { revalidate: false })
-      }
-      let ok = true
-      try {
-        await axiosInstance.post(
-          remove ? ProjectsPost.RemoveTaskDependency : ProjectsPost.AddTaskDependency,
-          remove ? { task_uuid: taskId, blocked_by_uuid: blockerId } : { task_uuid: taskId, blocked_by_uuid: blockerId, kind: way.kind, lag: way.lag },
-          OWN_ERRORS,
-        )
-      } catch (err) {
-        ok = false
-        toast({
-          variant: "destructive",
-          title: remove ? "The dependency wasn't removed" : "The dependency wasn't saved",
-          description: apiErrorMessage(err, "Try again in a moment."),
-        })
-      }
-      revalidateTaskKeys(projectId)
-      void appMutate(`${GetEndpointUrl.GetTaskInfo}/${taskId}`)
-      void appMutate(`${GetEndpointUrl.GetTaskInfo}/${blockerId}`)
-      return ok
-    },
+    (taskId: string, blockerId: string, remove = false, way: DependencyWay = FINISH_TO_START) => relateTasks(projectId, revalidateTaskKeys, taskId, blockerId, remove, way),
     [projectId, revalidateTaskKeys],
   )
+}
+
+/**
+ * The same change, outside a component: a selection's relations (the list's
+ * bar, components/task/bulkRelate), handed the project's lists' refresh
+ * (useTaskUpdate revalidateTaskKeys). Whether the server took it.
+ */
+export async function relateTasks(
+  projectId: string,
+  revalidateTaskKeys: (projectId?: string) => void,
+  taskId: string,
+  blockerId: string,
+  remove = false,
+  way: DependencyWay = FINISH_TO_START,
+): Promise<boolean> {
+  void appMutate(
+    timelineKey(projectId),
+    (current: { data?: TimelineData } | undefined) => {
+      if (!current?.data) return current
+      const tasks = current.data.tasks.map((t) => {
+        if (t.task_uuid !== taskId) return t
+        const was = t.task_blocked_by ?? []
+        if (remove) return { ...t, task_blocked_by: was.filter((b) => b.task_uuid !== blockerId) }
+        const entry = withWay(was.find((b) => b.task_uuid === blockerId) ?? { task_uuid: blockerId }, "task_blocked_by", way)
+        return { ...t, task_blocked_by: [...was.filter((b) => b.task_uuid !== blockerId), entry] }
+      })
+      return { ...current, data: { ...current.data, tasks } }
+    },
+    { revalidate: false },
+  )
+  if (!remove) {
+    void appMutate(`${GetEndpointUrl.GetTaskInfo}/${taskId}`, changeEntry("task_blocked_by", blockerId, way), { revalidate: false })
+    void appMutate(`${GetEndpointUrl.GetTaskInfo}/${blockerId}`, changeEntry("task_blocks", taskId, way), { revalidate: false })
+  }
+  let ok = true
+  try {
+    await axiosInstance.post(
+      remove ? ProjectsPost.RemoveTaskDependency : ProjectsPost.AddTaskDependency,
+      remove ? { task_uuid: taskId, blocked_by_uuid: blockerId } : { task_uuid: taskId, blocked_by_uuid: blockerId, kind: way.kind, lag: way.lag },
+      OWN_ERRORS,
+    )
+  } catch (err) {
+    ok = false
+    toast({
+      variant: "destructive",
+      title: remove ? "The dependency wasn't removed" : "The dependency wasn't saved",
+      description: apiErrorMessage(err, "Try again in a moment."),
+    })
+  }
+  revalidateTaskKeys(projectId)
+  void appMutate(`${GetEndpointUrl.GetTaskInfo}/${taskId}`)
+  void appMutate(`${GetEndpointUrl.GetTaskInfo}/${blockerId}`)
+  return ok
 }

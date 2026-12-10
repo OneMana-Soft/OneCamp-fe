@@ -45,7 +45,7 @@ export function FileDropZone({ place, label, className, children }: { place: Upl
       <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 inset-ring-2 inset-ring-brand transition-opacity duration-[160ms] ease-[var(--ease-out)] group-data-[over]/drop:opacity-100" />
       <span
         aria-live="polite"
-        className="pointer-events-none absolute bottom-4 left-1/2 flex -translate-x-1/2 translate-y-1 items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-ui-sm font-medium text-white opacity-0 shadow-e2 transition-[opacity,transform] duration-[180ms] ease-[var(--ease-out)] group-data-[over]/drop:translate-y-0 group-data-[over]/drop:opacity-100"
+        className="pointer-events-none absolute bottom-4 left-1/2 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 translate-y-1 items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-ui-sm font-medium text-brand-foreground opacity-0 shadow-e2 transition-[opacity,transform] duration-[180ms] ease-[var(--ease-out)] group-data-[over]/drop:translate-y-0 group-data-[over]/drop:opacity-100"
       >
         <Upload className="size-3.5" aria-hidden="true" />
         {over ? `Drop to upload to ${label}` : ""}

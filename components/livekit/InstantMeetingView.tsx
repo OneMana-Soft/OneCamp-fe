@@ -8,7 +8,8 @@
 
 import { displayNameOf } from "@/lib/personName"
 import { useCallback, useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
+import { goBack } from "@/lib/navigation/back"
 import { LazyVideoConference as VideoConference } from "@/components/livekit/LazyCall"
 import { CallRemoved } from "@/components/livekit/CallStage"
 import { useTranscriptionConfig } from "@/components/livekit/CallView"
@@ -87,10 +88,9 @@ export function InstantMeetingView({ meetingId }: { meetingId: string }) {
   // Another device of yours in this meeting (meet-04): a companion, present only, or Switch here.
   const companion = memberCompanion(life, call?.session, self.data?.data.user_uuid)
 
-  const back = useCallback(() => {
-    if (window.history.length > 1) router.back()
-    else router.push("/app/home")
-  }, [router])
+  // Back in the app, or up a level when the meeting is where they came in (lib/navigation/back): never out of the app.
+  const pathname = usePathname()
+  const back = useCallback(() => goBack(router, pathname ?? ""), [router, pathname])
 
   const newLink = useCallback(
     async (revokePrevious: boolean) => {

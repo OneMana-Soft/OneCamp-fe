@@ -21,10 +21,15 @@ vi.mock("@/components/whoKnows/WhoKnowsStrip", () => ({ WhoKnowsStrip: () => nul
 const task = { type: "task", task: { task_id: "t1", task_name: "Launch task 1", task_project_name: "Q4 launch", created_date: 1791614952 } }
 const searched = "launch plan"
 vi.mock("@/hooks/useQuerySearch", () => ({
-  useQuerySearch: () => ({
+  useQuerySearchField: () => ({
     inputValue: searched,
     setInputValue: vi.fn(),
-    debouncedValue: searched,
+    handleResultClick: vi.fn(),
+    handlePreview: vi.fn(),
+    handleSearchSubmit: vi.fn(),
+  }),
+  useQuerySearchAnswer: () => ({
+    sentValue: searched,
     results: [task],
     resultsFor: searched,
     scope: "all",
@@ -39,9 +44,6 @@ vi.mock("@/hooks/useQuerySearch", () => ({
     isError: false,
     isRetrying: false,
     retry: vi.fn(),
-    handleResultClick: vi.fn(),
-    handlePreview: vi.fn(),
-    handleSearchSubmit: vi.fn(),
     hasMore: false,
     loadMore: vi.fn(),
     isLoadingMore: false,

@@ -8,7 +8,7 @@
 // (components/charts/BurndownPart); the velocity follows it here.
 
 import * as React from "react"
-import SvgChart from "@/components/charts/SvgChart"
+import { SvgChartPart, warmSvgChart } from "@/components/charts/svgChartPart"
 import { BurndownPart } from "@/components/charts/BurndownPart"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ErrorState } from "@/components/ui/error-state"
@@ -18,6 +18,9 @@ import { browserTZ } from "@/lib/utils/timeZone"
 import { ProjectsGet } from "@/services/endpoints/projects"
 import { cycleDates, cycleLabel, type Cycle } from "@/lib/tasks/cycles"
 import { loadNote, velocityChart, type BurndownView } from "@/lib/tasks/cycleBurndown"
+
+/** Awaited by this dialog's loader (components/charts/svgChartCode's withSvgChart): its charts draw at once. */
+export const ready = warmSvgChart
 
 export const burndownKey = (projectId: string, cycleId: string, tz: string = browserTZ()) =>
   `${ProjectsGet.ProjectCycles}/${projectId}/cycles/${cycleId}/burndown?tz=${encodeURIComponent(tz)}`
@@ -92,7 +95,7 @@ export function CycleBurndown({ projectId, cycleId }: { projectId: string; cycle
             ) : (
               <>
                 {load && <p className="text-sm text-ink-2">{load}</p>}
-                <SvgChart chart={velocityChart(v, shown)} variant="card" className="my-0" />
+                <SvgChartPart chart={velocityChart(v, shown)} variant="card" className="my-0" />
               </>
             )}
           </section>

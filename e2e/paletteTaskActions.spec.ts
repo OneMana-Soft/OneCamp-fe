@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Request, type TestInfo } from "@playwright/test"
 
 import { SAM, SHOT_THEMES, TASK_PANEL_READS, reviewShot, stubBackend, type Answers } from "./stubbedApp"
+import { toast } from "./toasts"
 
 // linear-28: ⌘K acts on the task you are on, as Linear's does on the issue. The task's panel offers its own actions to
 // the palette (lib/ui/paletteEntries, lib/work/taskPaletteEntries). With nothing typed they lead, under "This task";
@@ -28,7 +29,8 @@ const task = {
   task_deleted_at: NONE,
   task_sub_task_count: 0,
   task_comment_count: 0,
-  task_assignee: SAM,
+  // Anyone's or nobody's: a task nobody has is a change for I (the third below).
+  task_assignee: SAM as typeof SAM | undefined,
   task_project: { project_uuid: P, project_name: "Billing" },
 }
 /** An AI teammate the task can be handed to, as /user/dm-ai-targets sends one: a bot. */
@@ -367,19 +369,22 @@ test.describe("at 1280, a viewer", () => {
 // (KeyboardList hides it on a phone), so this runs at 1280.
 const T2 = "7a5c00a8-0000-4000-8000-000000000002"
 const second = { ...task, task_uuid: T2, task_name: "Draft the pricing FAQ" }
+const T3 = "7a5c00a8-0000-4000-8000-000000000003"
+// Nobody's yet, so I (take it) is a change: the bar sends nothing for a task already that person's (lib/bulkTasks).
+const third = { ...task, task_uuid: T3, task_name: "Email the pilot customers", task_assignee: undefined }
 /** What a project admin may do, as /project/info answers it. */
 const ADMIN = { role: "admin", view: true, comment: true, create_tasks: true, edit_tasks: "all", delete_tasks: "all", log_time: true, post_updates: true, add_files: true, manage: true, manage_people: true, archive: true }
 
 /** The project's backlog with its two tasks, and every read its page makes; /task/bulk keeps what it's sent. */
-async function openBacklog(page: Page, testInfo: TestInfo, theme: string) {
-  const state: { bulk: unknown[] } = { bulk: [] }
+async function openBacklog(page: Page, testInfo: TestInfo, theme: string, more: Answers = {}, tasks = [task, second]) {
+  const state: { bulk: unknown[]; dependency: unknown[] } = { bulk: [], dependency: [] }
   const admin = { ...project, project_access: ADMIN }
   await page.addInitScript((t) => {
     localStorage.setItem("ui-theme", t)
     localStorage.setItem("oc_keys_tip_seen", "1")
   }, theme)
   await stubBackend(page, testInfo, {
-    [`/project/${P}/backlog`]: { msg: "ok", data: { backlog: { cycles: [], tasks: [task, second], count: 2, estimate_minutes: 0 }, schedule: null, can_edit: true, can_plan: true } },
+    [`/project/${P}/backlog`]: { msg: "ok", data: { backlog: { cycles: [], tasks, count: tasks.length, estimate_minutes: 0 }, schedule: null, can_edit: true, can_plan: true } },
     [`/project/taskList/${P}`]: { msg: "ok", data: { ...admin, project_task_count: 2, project_tasks: [] }, pageCount: 1 },
     [`/project/info/${P}`]: { msg: "ok", data: admin },
     [`/project/membersInfo/${P}`]: { msg: "ok", data: admin },
@@ -410,7 +415,13 @@ async function openBacklog(page: Page, testInfo: TestInfo, theme: string) {
     "/user/dm-ai-targets": { msg: "ok", data: [] },
     "/notices": { msg: "ok", data: { notices: [] } },
     "/search/unifiedSearch": { msg: "ok", data: { page: [] } },
+    [`/task/info/${T3}`]: infoOf(third),
+    "/task/dependency": (_url: URL, request: Request) => {
+      state.dependency.push(request.postDataJSON())
+      return { msg: "ok" }
+    },
     ...TASK_PANEL_READS,
+    ...more,
   })
   await page.goto(`/app/project/${P}?tab=backlog`, { waitUntil: "domcontentloaded", timeout: 120_000 })
   await expect(page.locator("[data-backlog]")).toBeVisible({ timeout: 60_000 })
@@ -435,7 +446,23 @@ for (const theme of SHOT_THEMES) {
       const lead = palette.locator("[cmdk-group]").first()
       await expect(lead.locator("[cmdk-group-heading]")).toHaveText("2 tasks selected")
       const fields = lead.locator("[cmdk-item]")
-      await expect(fields).toHaveText([/^Change status…\s*S/, /^Assign to…\s*A/, /^Add or remove tag…\s*T/, /^Set priority…\s*P/, /^Set due date…\s*D/, /^Move to cycle…\s*⇧ C/, /^Move to milestone…\s*⇧ M/])
+      // The bar's fields, then the other Work Commands for the selection (linear-27), each with its key.
+      await expect(fields).toHaveText([
+        /^Change status…\s*S/,
+        /^Assign to…\s*A/,
+        /^Add or remove tag…\s*T/,
+        /^Set priority…\s*P/,
+        /^Set due date…\s*D/,
+        /^Move to cycle…\s*⇧ C/,
+        /^Move to milestone…\s*⇧ M/,
+        /^Assign to me\s*I/,
+        /^Mark as blocked by…\s*M B/,
+        /^Mark as blocking…\s*M X/,
+        /^Remind me…\s*H/,
+        /^Copy link/,
+        /^Copy branch name/,
+        /^Delete task/,
+      ])
       await expect(row(lead, "Change status…")).toHaveAttribute("aria-selected", "true")
       await expect(row(lead, "Set due date…").locator(".palette-mark .lucide-calendar-days")).toHaveCount(1)
       await reviewShot(page, "paletteSelection-lead", theme)
@@ -447,7 +474,7 @@ for (const theme of SHOT_THEMES) {
       await row(palette, "High").click()
       await expect(palette).toBeHidden()
       await expect.poll(() => state.bulk).toEqual([{ task_uuids: [T, T2], op: "priority", value: "high" }])
-      await expect(page.getByText("Set 2 tasks to High priority", { exact: true })).toBeVisible()
+      await expect(toast(page, "Set 2 tasks to High priority")).toBeVisible()
 
       // The milestones are read as their page opens, under the key the bar's own picker reads.
       palette = await openPalette(page)
@@ -460,13 +487,139 @@ for (const theme of SHOT_THEMES) {
       await expect.poll(() => state.bulk.at(-1)).toEqual({ task_uuids: [T, T2], op: "milestone", value: BETA.id })
       await expect(page.getByText("Put 2 tasks in Beta", { exact: true })).toBeVisible()
 
-      // Esc clears the selection, and the palette leads with nothing of it.
+      // Esc clears the selection; the palette then acts on the task the keys are on (linear-27), not the selection.
       await page.locator(`[data-task-id="${T}"]`).focus()
       await page.keyboard.press("Escape")
       await expect(page.getByRole("toolbar", { name: /selected/ })).toBeHidden()
       palette = await openPalette(page)
       await expect(palette.getByText("2 tasks selected")).toHaveCount(0)
-      await expect(row(palette, "Set due date…")).toHaveCount(0)
+      await expect(palette.locator("[cmdk-group]").first().locator("[cmdk-group-heading]")).toHaveText("This task")
+    })
+
+    // linear-27: Work Commands. Three tasks selected with X and Shift+J, then ⌘K's Set priority acts on all three; with
+    // the selection cleared, I takes the task the keys are on and M then B marks it blocked by another; ? lists the keys.
+    test("⌘K acts on the three selected; I takes a task; M then B marks a blocker; ? lists the keys (linear-27)", async ({ page }, testInfo) => {
+      test.setTimeout(240_000)
+      const assigned: unknown[] = []
+      const state = await openBacklog(
+        page,
+        testInfo,
+        theme,
+        {
+          "/user/profile": { msg: "ok", data: SAM },
+          // An assignee goes as each task's own request, as the bar's Assign to sends it (lib/bulkTasks).
+          "/task/updateTaskAssignee": (_url: URL, request: Request) => {
+            assigned.push(request.postDataJSON())
+            return { msg: "ok" }
+          },
+        },
+        [task, second, third],
+      )
+      await page.locator(`[data-task-id="${T}"]`).focus()
+      await page.keyboard.press("x")
+      await page.keyboard.press("Shift+j")
+      await page.keyboard.press("Shift+j")
+      await expect(page.getByRole("toolbar", { name: "3 tasks selected" })).toBeVisible()
+      const palette = await openPalette(page)
+      await row(palette.locator("[cmdk-group]").first(), "Set priority…").click()
+      await row(palette, "Urgent").click()
+      await expect(palette).toBeHidden()
+      await expect.poll(() => state.bulk).toEqual([{ task_uuids: [T, T2, T3], op: "priority", value: "urgent" }])
+      await reviewShot(page, "workCommands-three", theme)
+
+      // I: the task the keys are on, to the person themself.
+      await page.locator(`[data-task-id="${T3}"]`).focus()
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("toolbar", { name: /selected/ })).toBeHidden()
+      await page.keyboard.press("i")
+      await expect.poll(() => assigned).toEqual([expect.objectContaining({ task_uuid: T3, task_assignee_uuid: SAM.user_uuid })])
+
+      // M then B: the palette asks which task blocks it, and the pick is the dependency's own write.
+      await page.locator(`[data-task-id="${T3}"]`).focus()
+      await page.keyboard.press("Escape")
+      await page.keyboard.press("m")
+      await page.keyboard.press("b")
+      const ask = page.getByRole("dialog", { name: "Search, jump, or ask" })
+      await expect(ask.getByPlaceholder("Mark as blocked by…")).toBeVisible({ timeout: 30_000 })
+      await reviewShot(page, "workCommands-blockedBy", theme)
+      await row(ask, "Price the enterprise plan").click()
+      await expect.poll(() => state.dependency).toEqual([expect.objectContaining({ task_uuid: T3, blocked_by_uuid: T })])
+
+      // ? lists the Work Commands' keys, by their words.
+      await page.keyboard.press("?")
+      const keys = page.getByRole("dialog", { name: /Keyboard shortcuts/ })
+      // A key is a chip, and a sequence's keys are chips with "then" between: the row reads them together.
+      await expect(keys.getByRole("listitem").filter({ hasText: "Mark as blocked by" })).toContainText(/M\s*then\s*B/)
+      await expect(keys.getByText("Take it: assign it to yourself")).toBeVisible()
+    })
+
+    // Space peeks where Space isn't the row's lift: a planner's backlog rows lift on Space (ProjectBacklog, the keyboard's
+    // drag into a cycle), so the peek is read on a backlog this person reads but can't plan, where nothing lifts.
+    test("Space peeks at the task beside the list; J moves the peek along; Space closes it (linear-27)", async ({ page }, testInfo) => {
+      test.setTimeout(180_000)
+      await openBacklog(page, testInfo, theme, {
+        [`/project/${P}/backlog`]: { msg: "ok", data: { backlog: { cycles: [], tasks: [task, second], count: 2, estimate_minutes: 0 }, schedule: null, can_edit: true, can_plan: false } },
+      })
+      await page.locator(`[data-task-id="${T}"]`).focus()
+      await page.keyboard.press(" ")
+      await expect(page.locator('[data-split-view="0"]')).toBeVisible({ timeout: 30_000 })
+      await page.locator(`[data-task-id="${T}"]`).focus()
+      await page.keyboard.press("j")
+      await expect(page.locator('[data-split-view="0"]')).toContainText("Draft the pricing FAQ", { timeout: 30_000 })
+      await reviewShot(page, "workCommands-peek", theme)
+      await page.locator(`[data-task-id="${T2}"]`).focus()
+      await page.keyboard.press(" ")
+      await expect(page.locator('[data-split-view="0"]')).toHaveCount(0)
+    })
+  })
+}
+
+// linear-27 on a phone: the palette is a drawer, and the task's Work Commands are its rows, answered by a tap; keys are
+// a computer's (a phone's list has no keys and no selection: KeyboardList), so the drawer is where they are. "Assign to
+// me" is the panel's own assignee change; "Delete task" is the list's own delete (one /task/bulk), as the keys' are.
+for (const theme of SHOT_THEMES) {
+  test.describe(`on a phone, by touch, the task's Work Commands, ${theme}`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: theme })
+
+    test("the drawer offers Assign to me and Delete task beside the task's changes; a tap on each sends its own write (linear-27)", async ({ page }, testInfo) => {
+      test.setTimeout(180_000)
+      const assigned: unknown[] = []
+      const bulk: unknown[] = []
+      await openTask(page, testInfo, [], theme, undefined, {
+        "/user/profile": { msg: "ok", data: SAM },
+        "/task/updateTaskAssignee": (_url: URL, request: Request) => {
+          assigned.push(request.postDataJSON())
+          return { msg: "ok" }
+        },
+        "/task/bulk": (_url: URL, request: Request) => {
+          bulk.push(request.postDataJSON())
+          return { msg: "ok", data: { changed: [T], unchanged: [], refused: [] } }
+        },
+      })
+
+      // A drawer on a phone, its rows the task's: its changes, then the Work Commands this row adds.
+      let palette = await openPalette(page)
+      await expect(palette).toHaveAttribute("data-phone", "")
+      const lead = palette.locator("[cmdk-group]").first()
+      await expect(lead.locator("[cmdk-group-heading]")).toHaveText("This task")
+      for (const label of ["Change status…", "Assign to…", "Assign to me", "Copy link", "Delete task"]) await expect(row(lead, label)).toHaveCount(1)
+      await expect(row(lead, "Assign to me").locator(".palette-mark svg")).toHaveCount(1)
+      await expect(row(lead, "Delete task").locator(".palette-mark svg")).toHaveCount(1)
+      await reviewShot(page, "workCommands-phone", theme)
+
+      // A tap on Assign to me is the panel's own assignee change, to the person themself.
+      await row(lead, "Assign to me").tap()
+      await expect(palette).toBeHidden()
+      await expect.poll(() => assigned).toEqual([expect.objectContaining({ task_uuid: T, task_assignee_uuid: SAM.user_uuid })])
+
+      // Typed, it is found as the task's; a tap on Delete task is the delete the list's keys and bar make.
+      palette = await openPalette(page)
+      await palette.locator("[cmdk-input]").fill("delete")
+      const found = row(palette, "Delete task").filter({ hasText: "This task" })
+      await expect(found).toHaveCount(1)
+      await found.tap()
+      await expect(palette).toBeHidden()
+      await expect.poll(() => bulk).toEqual([expect.objectContaining({ task_uuids: [T], op: "delete" })])
     })
   })
 }

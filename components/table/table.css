@@ -157,6 +157,17 @@
   position: absolute;
   inset: 0;
 }
+/* A cell people are talking about (gsheets-collab-02): a sun corner, as a
+   spreadsheet marks a commented cell, over the cell's control; it takes no
+   press, which stays the cell's, and says nothing: the cell's own title (the
+   td's) says the count, unless it says "Not saved". */
+.v3-grid tbody td[data-kind] > [data-cell-comments] {
+  inset: 0 0 auto auto;
+  z-index: 1;
+  border-top: 8px solid var(--camp-sun);
+  border-left: 8px solid transparent;
+  pointer-events: none;
+}
 /* On a touch screen a text box at rest ignores taps, and its cell takes
    them (TextCell hands the focus on). A browser gives a tap to the target
    it scores best near the finger, and scores a text box by its text line,

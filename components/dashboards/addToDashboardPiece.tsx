@@ -21,10 +21,10 @@ function Failed({ onClose, retry }: AddToDashboardProps & { retry: () => void })
           <DialogDescription>It couldn&apos;t load. Check the connection and try again.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Close
           </Button>
-          <Button onClick={retry}>Try again</Button>
+          <Button type="button" onClick={retry}>Try again</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

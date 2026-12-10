@@ -107,7 +107,7 @@ export const MobileMessage = memo(({  userInfo, grpId, docId, isAdmin, deleteMes
                 onReactionSelect(reaction: StandardReaction | SyncCustomReaction): void {
                     handleEmojiClick(reaction.id)
                 },
-                showCustomReactions: false
+                showCustomReactions: true
             }
         }))
     }, [dispatch, handleEmojiClick]);
@@ -119,10 +119,18 @@ export const MobileMessage = memo(({  userInfo, grpId, docId, isAdmin, deleteMes
     }, [body, copyToClipboard]);
 
     const handleLongPressPostComment = useCallback(() => {
+        // A thread's root, as its sheet shows it and keeps it: Save for later
+        // stores these words (it stored "A message" for every root, UX review
+        // 7 Dec A22), and the sheet lifts them above itself, as a list's does.
+        const root = {
+            messageText: body,
+            preview: { name: authorName, profileKey: userInfo.user_profile_object_key, userUUID: userInfo.user_uuid, isBot: !!userInfo.is_bot, html: body, createdAt },
+        }
         if(postUUID && channelUUID && !commentUUID) {
             dispatch(openUI({
                 key: 'postMessageLongPress',
                 data: {
+                    ...root,
                     onAddReaction: () => addEmojiReaction('postMessageLongPress'),
                     postUUID: postUUID,
                     channelUUID: channelUUID,
@@ -157,6 +165,8 @@ export const MobileMessage = memo(({  userInfo, grpId, docId, isAdmin, deleteMes
                     },
                     handleEmojiClick: handleEmojiClick,
                     onAddReaction: () => addEmojiReaction('postCommentLongPress'),
+                    reply: { root: postUUID, id: commentUUID },
+                    html: body,
                     isOwner: (selfProfile.data?.data?.user_uuid == userInfo.user_uuid),
                     isAdmin: isAdmin
                 }
@@ -168,6 +178,7 @@ export const MobileMessage = memo(({  userInfo, grpId, docId, isAdmin, deleteMes
             dispatch(openUI({
                 key: 'dmChatMessageLongPress',
                 data: {
+                    ...root,
                     copyTextToClipboard: copyText,
                     deleteMessage: () => {
                         deleteMessage(chatMessageUUID)
@@ -203,6 +214,8 @@ export const MobileMessage = memo(({  userInfo, grpId, docId, isAdmin, deleteMes
                     handleEmojiClick: handleEmojiClick,
 
                     onAddReaction: () => addEmojiReaction('dmChatCommentLongPress'),
+                    reply: { root: chatMessageUUID, id: commentUUID },
+                    html: body,
                     isOwner: (selfProfile.data?.data?.user_uuid == userInfo.user_uuid),
                     isAdmin: isAdmin
                 }
@@ -213,6 +226,7 @@ export const MobileMessage = memo(({  userInfo, grpId, docId, isAdmin, deleteMes
             dispatch(openUI({
                 key: 'dmGroupChatMessageLongPress',
                 data: {
+                    ...root,
                     copyTextToClipboard: copyText,
                     deleteMessage: () => {
                         deleteMessage(chatMessageUUID)
@@ -253,7 +267,7 @@ export const MobileMessage = memo(({  userInfo, grpId, docId, isAdmin, deleteMes
             }))
         }
 
-    }, [postUUID, channelUUID, commentUUID, chatMessageUUID, chatUUID, grpId, docId, dispatch, addEmojiReaction, openEdit, deleteMessage, selfProfile.data?.data?.user_uuid, userInfo.user_uuid, isAdmin, handleEmojiClick, copyText, body, authorName]);
+    }, [postUUID, channelUUID, commentUUID, chatMessageUUID, chatUUID, grpId, docId, dispatch, addEmojiReaction, openEdit, deleteMessage, selfProfile.data?.data?.user_uuid, userInfo.user_uuid, isAdmin, handleEmojiClick, copyText, body, authorName, userInfo, createdAt]);
 
     const longPressEvent = useLongPress(handleLongPressPostComment, {
         threshold: 500, // Reduced from 800ms to 500ms for quicker long press

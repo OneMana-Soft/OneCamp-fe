@@ -14,7 +14,6 @@ import { useSceneElements } from "@/hooks/useSceneElements"
 import { useToast } from "@/hooks/use-toast"
 import { useDebounce } from "@/hooks/useDebounce"
 import { useStableCallback } from "@/hooks/useStableCallback"
-import { prefersReducedMotion } from "@/lib/reducedMotion"
 import { CaseSensitive, ChevronDown, ChevronUp, Replace, ReplaceAll, SunDim, WholeWord } from "@/lib/icons"
 import { isComposingKey } from "@/lib/keys/ime"
 import { cn } from "@/lib/utils/helpers/cn"
@@ -27,9 +26,10 @@ import { BoardVeil } from "@/components/board/boardVeil"
 import { useSheetMode } from "@/components/ui/overlayMode"
 import { sceneToLocal } from "@/lib/board/viewport"
 import { boxAllInView, offsetsOf, roomAbove, viewBesidePanel } from "@/lib/board/panelView"
-import { boardTopFoot } from "@/components/board/presentFrame"
+import { boardTopFoot } from "@/lib/board/canvasRoom"
 import { FindIconButton } from "@/components/ui/findIconButton"
 import { useUndoToast } from "@/components/ui/undoToast"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 /** Rows the list draws; the count, stepping and Replace all cover every match. */
 const LISTED = 200
@@ -158,7 +158,7 @@ export default function FindPanel({
   const show = React.useCallback(
     (target: Element) => {
       const s = api.getAppState()
-      api.scrollToContent([target] as never, { fitToContent: true, animate: !prefersReducedMotion(), canvasOffsets: offsetsOf({ ...s, zoom: s.zoom.value }, openView(), roomAbove(target)) })
+      jumpToContent(api, [target], { fitToContent: true, animate: true, canvasOffsets: offsetsOf({ ...s, zoom: s.zoom.value }, openView(), roomAbove(target)) })
     },
     [api, openView],
   )

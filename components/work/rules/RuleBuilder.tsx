@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Pick } from "@/components/ui/pick"
 import { SegmentedControl } from "@/components/ui/segmentedControl"
-import { TimeField } from "@/components/ui/date-field"
+import { DateField, TimeField } from "@/components/ui/date-field"
 import { ToggleChip } from "@/components/ui/toggleChip"
 import { PeopleChips, type Person } from "@/components/work/rules/PeopleChips"
 import { WorkflowSentence } from "@/components/admin/workflowsParts"
@@ -20,14 +20,23 @@ import { ARRIVAL_DOORS, ARRIVES, FIELD_LABEL, FIELD_OPS, MAX_REASON, actionKinds
 import type { ProjectForm } from "@/lib/forms/forms"
 import { ordinal, repeatOf, ruleOf, type RepeatKind } from "@/lib/rules/schedule"
 import { forEachTask, ruleSentence, suggestedName, type RuleNames } from "@/lib/rules/sentence"
-import { sourceWord } from "@/lib/work/triage"
+import { CELL_OPS, MAX_CELLS, ROW_SOURCES, ROW_TRIGGERS, cellIdOf, cellStart, newCellCondition, newSetCells, type RowCatalogue, type RowField } from "@/lib/rules/rows"
+import { sourceWord } from "@/lib/work/triageSources"
 import type { StatusOption } from "@/lib/taskStatus"
 import {
   MAX_ACTIONS, MAX_CONDITIONS, type ApprovalOutcome, type ConditionField, type RuleAction, type RuleActionType, type RuleCondition, type RuleDraft, type RuleTrigger,
   type RuleTriggerConfig, type WatchedField,
 } from "@/lib/rules/types"
 
-export type { Person }
+export type { Person, RowCatalogue }
+
+/**
+ * What a rule is about, which says what the builder offers: a project's
+ * tasks (its triggers, the task's fields, what a rule does to a task), or a
+ * table's rows (lib/rules/rows: a row added or changed, its cells tested
+ * and set), built from the table's fields by the table's dialog.
+ */
+export type RuleCatalogue = "task" | RowCatalogue
 
 const TRIGGERS: { value: RuleTrigger; label: string }[] = [
   { value: "task_created", label: "A task is made" },
@@ -71,6 +80,7 @@ const ACTION_LABEL: Partial<Record<RuleActionType, string>> = {
   add_comment: "Comment on it",
   add_subtask: "Add a subtask",
   notify: "Tell someone",
+  set_cells: "Set cells",
 }
 const DECISIONS = [{ value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }]
 const AS_IT_IS = "__as_is"
@@ -184,7 +194,7 @@ function ConditionRow({
   statuses: StatusOption[]
   people: Person[]
 }) {
-  const ops = FIELD_OPS[c.field]
+  const ops = FIELD_OPS[c.field as ConditionField]
   const value = (() => {
     if (!needsValue(c.op)) return null
     switch (c.field) {
@@ -223,12 +233,111 @@ function ConditionRow({
   )
 }
 
+const TICKS = [{ value: "true", label: "Ticked" }, { value: "false", label: "Not ticked" }]
+
+/** A cell condition's value: one of an option field's labels, ticked or not, or words. Every cell is read as text. */
+function CellTest({ f, value, onChange }: { f?: RowField; value: string; onChange: (v: string) => void }) {
+  if (f?.kind === "checkbox") return <Pick label="Value" value={value || "true"} onChange={onChange} options={TICKS} className="w-full md:w-36" />
+  if ((f?.kind === "option" || f?.kind === "options") && f.options?.length) {
+    const options = f.options.includes(value) || !value ? f.options : [value, ...f.options]
+    return <Pick label="Value" value={value || f.options[0]} onChange={onChange} options={options.map((o) => ({ value: o, label: o }))} className="w-full md:w-40" />
+  }
+  return <Input aria-label="Value" value={value} maxLength={200} onChange={(e) => onChange(e.target.value)} className="h-11 w-full min-w-0 md:h-8 md:w-44" />
+}
+
+/** One condition on a row's cell: the field, how it compares, and what with. */
+function CellConditionRow({ c, cat, onChange, onRemove }: { c: RuleCondition; cat: RowCatalogue; onChange: (c: RuleCondition) => void; onRemove: () => void }) {
+  const id = cellIdOf(c.field)
+  const f = cat.fields.find((x) => x.id === id)
+  // A field since deleted stays named as such until another is picked.
+  const fields = [...cat.fields.map((x) => ({ value: x.id, label: x.name })), ...(f || !id ? [] : [{ value: id, label: "A deleted field" }])]
+  return (
+    <div data-rule-condition="" className="relative flex flex-wrap items-center gap-2 rounded-lg bg-sunken p-2 pr-14 md:pr-2">
+      <Pick label="Field" value={id} onChange={(next) => onChange(newCellCondition(cat, next))} options={fields} className="w-[calc(50%-0.25rem)] md:w-36" />
+      <Pick label="Comparison" value={c.op} onChange={(op) => onChange({ ...c, op: op as RuleCondition["op"], value: needsValue(op as RuleCondition["op"]) ? c.value : undefined })}
+        options={CELL_OPS.map((o) => ({ value: o.op, label: o.label }))} className="w-[calc(50%-0.25rem)] md:w-32" />
+      {needsValue(c.op) && <CellTest f={f} value={c.value ?? ""} onChange={(value) => onChange({ ...c, value })} />}
+      <Remove label="Remove this condition" onClick={onRemove} />
+    </div>
+  )
+}
+
+/** What a step writes into a cell, in its field's own terms: words, a number, an option or several, a tick, a day. */
+function CellValue({ f, value, onChange }: { f: RowField; value: unknown; onChange: (v: unknown) => void }) {
+  const label = `${f.name}'s new value`
+  switch (f.kind) {
+    case "checkbox":
+      return <SegmentedControl aria-label={label} value={value === false ? "false" : "true"} options={TICKS} onValueChange={(v) => onChange(v === "true")} />
+    case "option":
+      return <Pick label={label} value={String(value ?? "")} onChange={onChange} options={(f.options ?? []).map((o) => ({ value: o, label: o }))} className="w-full md:w-44" />
+    case "options": {
+      const picked = Array.isArray(value) ? value.map(String) : []
+      return (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+          {(f.options ?? []).map((o) => (
+            <ToggleChip tone="neutral" offMark="plus" key={o} pressed={picked.includes(o)} onPressedChange={(on) => onChange(on ? [...picked, o] : picked.filter((x) => x !== o))}>{o}</ToggleChip>
+          ))}
+        </div>
+      )
+    }
+    case "date":
+      return <DateField aria-label={label} value={typeof value === "string" ? value : ""} onChange={onChange} className="h-11 w-full md:h-8 md:w-44" />
+    case "number":
+      return (
+        <Input aria-label={label} type="number" inputMode="decimal" value={typeof value === "number" ? String(value) : ""}
+          onChange={(e) => onChange(e.target.value.trim() === "" ? null : Number(e.target.value))} className="h-11 w-full tabular-nums md:h-8 md:w-32" />
+      )
+  }
+  return <Input aria-label={label} value={typeof value === "string" ? value : ""} maxLength={2000} onChange={(e) => onChange(e.target.value)} className="h-11 w-full min-w-0 md:h-8 md:w-56" />
+}
+
+/** A step's cells: each a field it may write and the value it writes, at most MAX_CELLS, each field once. */
+function SetCellsFields({ a, cat, onChange }: { a: RuleAction; cat: RowCatalogue; onChange: (a: RuleAction) => void }) {
+  const cells = Object.entries(a.cells ?? {})
+  const settable = cat.fields.filter((f) => f.settable)
+  const unused = settable.filter((f) => !(f.id in (a.cells ?? {})))
+  const write = (next: [string, unknown][]) => onChange({ ...a, cells: Object.fromEntries(next) })
+  if (!settable.length) return <p className="w-full text-meta text-ink-3">This table has no field a rule can write yet: add a text, number, option, tick or date field.</p>
+  return (
+    <div className="w-full space-y-2" data-rule-cells="">
+      {cells.map(([id, v], i) => {
+        const f = settable.find((x) => x.id === id)
+        const choices = [...(f ? [f] : []), ...unused].map((x) => ({ value: x.id, label: x.name }))
+        if (!f) choices.unshift({ value: id, label: "A field it can't write" })
+        return (
+          <div key={id} data-rule-cell="" className="flex flex-wrap items-center gap-2">
+            <Pick label="Field" value={id} options={choices} className="w-full md:w-40"
+              onChange={(next) => {
+                const to = settable.find((x) => x.id === next)
+                if (to) write(cells.map((c, j) => (j === i ? [to.id, cellStart(to)] : c)))
+              }} />
+            <span className="text-xs text-ink-3" aria-hidden="true">to</span>
+            {f ? <CellValue f={f} value={v} onChange={(nv) => write(cells.map((c, j) => (j === i ? [id, nv] : c)))} /> : null}
+            {cells.length > 1 && (
+              <Button type="button" variant="ghost" size="icon" aria-label={`Stop setting ${f?.name ?? "this cell"}`} className="size-11 shrink-0 text-ink-3 md:size-8" onClick={() => write(cells.filter((_, j) => j !== i))}>
+                <X className="size-4" />
+              </Button>
+            )}
+          </div>
+        )
+      })}
+      {cells.length < MAX_CELLS && unused.length > 0 && (
+        <Button type="button" variant="ghost" className="h-11 gap-1.5 text-brand-text md:h-8" onClick={() => write([...cells, [unused[0].id, cellStart(unused[0])]])}>
+          <Plus className="size-4" /> Set another cell
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /** The pick for OneCamp AI among a rule's AI teammates (a select's value can't be empty). */
 
 function ActionRow({
-  a, onChange, onRemove, statuses, people, kinds, fixed, agents = [], arrival = false,
+  a, onChange, onRemove, statuses, people, kinds, fixed, agents = [], arrival = false, cat,
 }: {
   a: RuleAction
+  /** A table's rule: the fields its cells are set in. */
+  cat?: RowCatalogue
   onChange: (a: RuleAction) => void
   onRemove?: () => void
   statuses: StatusOption[]
@@ -247,6 +356,8 @@ function ActionRow({
   const onDuty = (v: string | undefined) => (arrival || v === ON_DUTY.value ? [ON_DUTY] : [])
   const fields = (() => {
     switch (a.type) {
+      case "set_cells":
+        return cat ? <SetCellsFields a={a} cat={cat} onChange={onChange} /> : null
       case "triage":
         return (
           <>
@@ -330,8 +441,8 @@ function ActionRow({
   })()
   return (
     <div data-rule-action={a.type} className={cn("relative flex flex-wrap items-center gap-2 rounded-lg bg-sunken p-2 md:pr-2", onRemove && "pr-14")}>
-      {fixed ? (
-        <span className="w-full text-xs font-medium text-ink-2 md:w-44">Make a task</span>
+      {fixed || kinds.length === 1 ? (
+        <span className="w-full text-xs font-medium text-ink-2 md:w-44">{fixed ? "Make a task" : kinds[0].label}</span>
       ) : (
         <Pick label="Action" value={a.type} onChange={(t) => onChange(newAction(t as RuleActionType))} options={kinds} className="w-full md:w-44" />
       )}
@@ -342,9 +453,12 @@ function ActionRow({
 }
 
 function Actions({
-  list, onChange, statuses, people, addLabel, kinds, makesTask, agents, arrival,
+  list, onChange, statuses, people, addLabel, kinds, makesTask, agents, arrival, cat, fresh,
 }: {
   list: RuleAction[]
+  cat?: RowCatalogue
+  /** The step "Add" starts. */
+  fresh: () => RuleAction
   onChange: (list: RuleAction[]) => void
   statuses: StatusOption[]
   people: Person[]
@@ -358,12 +472,12 @@ function Actions({
   return (
     <>
       {list.map((a, i) => (
-        <ActionRow key={i} a={a} statuses={statuses} people={people} kinds={kinds} fixed={makesTask && i === 0} agents={agents} arrival={arrival}
+        <ActionRow key={i} a={a} statuses={statuses} people={people} kinds={kinds} fixed={makesTask && i === 0} agents={agents} arrival={arrival} cat={cat}
           onChange={(next) => onChange(list.map((x, j) => (j === i ? next : x)))}
           onRemove={makesTask && i === 0 ? undefined : () => onChange(list.filter((_, j) => j !== i))} />
       ))}
       {list.length < MAX_ACTIONS && (
-        <Button type="button" variant="ghost" className="h-11 gap-1.5 text-brand-text md:h-8" onClick={() => onChange([...list, newAction("add_comment")])}>
+        <Button type="button" variant="ghost" className="h-11 gap-1.5 text-brand-text md:h-8" onClick={() => onChange([...list, fresh()])}>
           <Plus className="size-4" /> {addLabel}
         </Button>
       )}
@@ -378,9 +492,11 @@ function Actions({
  * people), so a saved rule never names something the project lacks.
  */
 export function RuleBuilder({
-  draft, onChange, statuses, people, names, agents = false, agentChoices = [], autoName = false, onNamed, forms = [],
+  draft, onChange, statuses, people, names, agents = false, agentChoices = [], autoName = false, onNamed, forms = [], catalogue = "task",
 }: {
   draft: RuleDraft
+  /** What the rule is about: a project's tasks (the default), or a table's rows, from its fields. */
+  catalogue?: RuleCatalogue
   onChange: (d: RuleDraft) => void
   statuses: StatusOption[]
   /** The project's people, and its AI teammates marked as such. */
@@ -406,12 +522,16 @@ export function RuleBuilder({
   const makesTask = schedule && !each
   const humans = people.filter((p) => !p.agent)
   const arrival = draft.trigger_type === ARRIVES
-  const offered = actionKinds(draft.trigger_type).map((value) => ({ value, label: ACTION_LABEL[value] ?? value }))
+  // A table's rule (lib/rules/rows): about a row, its cells tested and set; nothing of a task's.
+  const rows = catalogue === "task" ? undefined : catalogue
+  const offered = (rows ? (["set_cells"] as RuleActionType[]) : actionKinds(draft.trigger_type)).map((value) => ({ value, label: ACTION_LABEL[value] ?? value }))
   const kinds = offered
+  const fresh = (then: RuleActionType) => () => (rows ? newSetCells(rows) : newAction(then))
   const fields = conditionFields(draft.trigger_type)
   const setConfig = (trigger_config: RuleTriggerConfig) => set({ trigger_config })
   // A form's rule starts on the project's first form; its messages can say each of its answers.
   const pickTrigger = (t: RuleTrigger) => {
+    if (rows) return emit({ ...draft, trigger_type: t, trigger_config: {} })
     const next = withTrigger(draft, t)
     emit(t === "form_submitted" && forms[0]?.id ? { ...next, trigger_config: { ...next.trigger_config, form_id: forms[0].id } } : next)
   }
@@ -433,9 +553,14 @@ export function RuleBuilder({
           }} className="h-11 md:h-9" />
       </div>
 
-      <Step n="1" title="When" hint={schedule ? `On a schedule, in your time zone: ${zoneLabel(browserTZ())}` : draft.trigger_type === "form_submitted" ? "Each time it's sent, about the task it makes" : draft.trigger_type === "approval_decided" ? "When a task's request is answered for good" : arrival ? "Work from a form, the API, an agent, GitHub or a chat, as it comes to wait in triage" : "What starts the rule"}>
+      <Step n="1" title="When" hint={rows ? (draft.trigger_type === "row_changed" ? "When cells of a row change, by anyone or anything but a rule" : "When a row is added to the table") : schedule ? `On a schedule, in your time zone: ${zoneLabel(browserTZ())}` : draft.trigger_type === "form_submitted" ? "Each time it's sent, about the task it makes" : draft.trigger_type === "approval_decided" ? "When a task's request is answered for good" : arrival ? "Work from a form, the API, an agent, GitHub or a chat, as it comes to wait in triage" : "What starts the rule"}>
         <div className="flex flex-wrap items-center gap-2">
-          <Pick label="Trigger" value={draft.trigger_type} onChange={(v) => pickTrigger(v as RuleTrigger)} options={TRIGGERS} className="w-full md:w-60" />
+          <Pick label="Trigger" value={draft.trigger_type} onChange={(v) => pickTrigger(v as RuleTrigger)} options={rows ? ROW_TRIGGERS : TRIGGERS} className="w-full md:w-60" />
+          {rows && draft.trigger_type === "row_created" && (
+            <Pick label="Added by" value={draft.trigger_config.source || ANY_STATUS}
+              onChange={(v) => set({ trigger_config: v === ANY_STATUS ? {} : { source: v as RuleTriggerConfig["source"] } })}
+              options={[{ value: ANY_STATUS, label: "Anyone or anything" }, ...ROW_SOURCES.map((x) => ({ value: x.value, label: x.label }))]} className="w-full md:w-48" />
+          )}
           {draft.trigger_type === "form_submitted" && forms.length > 0 && (
             <Pick label="Form" value={draft.trigger_config.form_id ?? ""} onChange={(form_id) => set({ trigger_config: { ...draft.trigger_config, form_id } })}
               options={forms.filter((f) => f.id).map((f) => ({ value: f.id!, label: f.title }))} className="w-full md:w-56" />
@@ -451,6 +576,20 @@ export function RuleBuilder({
               options={[{ value: ANY_STATUS, label: "Any status" }, ...statuses.map((s) => ({ value: s.value, label: s.label }))]} className="w-full md:w-44" />
           )}
         </div>
+        {rows && draft.trigger_type === "row_changed" && (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which fields">
+            {rows.fields.map((f) => {
+              const watched = draft.trigger_config.fields ?? []
+              return (
+                <ToggleChip tone="neutral" offMark="plus" key={f.id} pressed={watched.includes(f.id)}
+                  onPressedChange={(on) => set({ trigger_config: { fields: on ? [...watched, f.id] : watched.filter((x) => x !== f.id) } })}>
+                  {f.name}
+                </ToggleChip>
+              )
+            })}
+            {!(draft.trigger_config.fields ?? []).length && <span className="self-center text-meta text-ink-3">any of them</span>}
+          </div>
+        )}
         {draft.trigger_type === "task_field_changed" && (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which details">
             {WATCHED.map((f) => {
@@ -481,26 +620,31 @@ export function RuleBuilder({
       </Step>
 
       {!makesTask && (
-      <Step n="2" title={each ? "Which tasks" : "If"} hint={each ? "Open tasks in the project that match, read when it runs" : conds.length ? "Read from the task when the rule runs" : "Optional: only for some tasks"}>
+      <Step n="2" title={each ? "Which tasks" : "If"} hint={each ? "Open tasks in the project that match, read when it runs" : conds.length ? `Read from the ${rows ? "row" : "task"} when the rule runs` : `Optional: only for some ${rows ? "rows" : "tasks"}`}>
         {conds.length > 1 && (
           <SegmentedControl aria-label="Match" value={draft.conditions.match ?? "all"} onValueChange={(m) => set({ conditions: { ...draft.conditions, match: m } })}
             options={[{ value: "all", label: "All of these" }, { value: "any", label: "Any of these" }]} />
         )}
-        {conds.map((c, i) => (
-          <ConditionRow key={i} c={c} statuses={statuses} people={humans} fields={fields}
-            onChange={(next) => setConds(conds.map((x, j) => (j === i ? next : x)))}
-            onRemove={() => setConds(conds.filter((_, j) => j !== i))} />
-        ))}
-        {conds.length < MAX_CONDITIONS && (
-          <Button type="button" variant="ghost" className="h-11 gap-1.5 text-brand-text md:h-8" onClick={() => setConds([...conds, newCondition("priority")])}>
+        {conds.map((c, i) => {
+          const change = (next: RuleCondition) => setConds(conds.map((x, j) => (j === i ? next : x)))
+          const remove = () => setConds(conds.filter((_, j) => j !== i))
+          return rows ? (
+            <CellConditionRow key={i} c={c} cat={rows} onChange={change} onRemove={remove} />
+          ) : (
+            <ConditionRow key={i} c={c} statuses={statuses} people={humans} fields={fields} onChange={change} onRemove={remove} />
+          )
+        })}
+        {conds.length < MAX_CONDITIONS && (!rows || rows.fields.length > 0) && (
+          <Button type="button" variant="ghost" className="h-11 gap-1.5 text-brand-text md:h-8" onClick={() => setConds([...conds, rows ? newCellCondition(rows) : newCondition("priority")])}>
             <Plus className="size-4" /> Add a condition
           </Button>
         )}
       </Step>
       )}
 
-      <Step n={makesTask ? "2" : "3"} title="Then" hint={makesTask ? "It makes the task, then does the rest to it, as you" : each ? "What it does to each task, as you" : "What it does, in order, as you"}>
-        <Actions list={draft.actions} onChange={(actions) => set({ actions })} statuses={statuses} people={people} addLabel="Add an action" kinds={kinds} makesTask={makesTask} arrival={arrival} agents={agentChoices} />
+      <Step n={makesTask ? "2" : "3"} title="Then" hint={makesTask ? "It makes the task, then does the rest to it, as you" : each ? "What it does to each task, as you" : rows ? "What it does to the row, in order, as you" : "What it does, in order, as you"}>
+        <Actions list={draft.actions} onChange={(actions) => set({ actions })} statuses={statuses} people={people} addLabel="Add an action" kinds={kinds} makesTask={makesTask} arrival={arrival} agents={agentChoices} cat={rows} fresh={fresh("add_comment")} />
+        {!rows && (
         <div data-rule-variables="" className="text-meta text-ink-3">
           Messages can say {variablesFor(draft.trigger_type).join(", ")}{answers.length ? ", and each answer:" : "."}
           {answers.length > 0 && (
@@ -514,15 +658,16 @@ export function RuleBuilder({
             </span>
           )}
         </div>
+        )}
       </Step>
 
       {conds.length > 0 && !schedule && (
         draft.else_actions.length > 0 ? (
           <Step n="4" title="Otherwise" hint="When the conditions don't hold">
-            <Actions list={draft.else_actions} onChange={(else_actions) => set({ else_actions })} statuses={statuses} people={people} addLabel="Add an action" kinds={kinds} arrival={arrival} agents={agentChoices} />
+            <Actions list={draft.else_actions} onChange={(else_actions) => set({ else_actions })} statuses={statuses} people={people} addLabel="Add an action" kinds={kinds} arrival={arrival} agents={agentChoices} cat={rows} fresh={fresh("add_comment")} />
           </Step>
         ) : (
-          <Button type="button" variant="ghost" className="h-11 w-full justify-start gap-2 rounded-xl text-ink-2 md:h-9" onClick={() => set({ else_actions: [newAction("notify")] })}>
+          <Button type="button" variant="ghost" className="h-11 w-full justify-start gap-2 rounded-xl text-ink-2 md:h-9" onClick={() => set({ else_actions: [fresh("notify")()] })}>
             <GitBranch className="size-4" /> Add what happens otherwise
           </Button>
         )

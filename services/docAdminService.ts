@@ -5,7 +5,8 @@
  * links off. Admin routes; the server records every change.
  */
 import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
-import { ADMIN_POLICIES_KEY, type PolicyInfo } from "@/services/workAccessService"
+import type { PolicyInfo } from "@/services/workAccessService"
+import { ADMIN_POLICIES_KEY } from "@/components/admin/adminPolicies"
 
 /** The docs policies, by key (business/Policy). */
 export const DOCS_EXPORT_MEMBERS = "docs.export.members"

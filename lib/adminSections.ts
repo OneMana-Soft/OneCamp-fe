@@ -144,6 +144,7 @@ export const SETTINGS_PLACES: SettingsPlace[] = [
     keywords: ["push", "mute", "pause", "do not disturb", "keyword", "vip", "viewed by"],
   }),
   fromSettings("/app/settings/connectors", { keywords: ["gmail", "google calendar", "github"] }),
+  fromSettings("/app/settings/emoji", { cards: [{ title: "All custom emoji", id: "custom-emoji" }], keywords: ["emoji", "reactions", "upload emoji", "add emoji"] }),
   fromSettings("/app/settings/api-tokens", { icon: Key, keywords: ["token", "api key", "script"] }),
   fromSettings("/app/settings/workflows", { keywords: ["automation", "rules"] }),
 
@@ -216,6 +217,7 @@ export const SETTINGS_PLACES: SettingsPlace[] = [
       { title: "Who can join without an invitation", id: "general-workspace" },
       { title: "Where new members start", id: "general-channels" },
       { title: "Read receipts", id: "general-read-receipts" },
+      { title: "Custom emoji", id: "general-custom-emoji" },
       { title: "Push notifications", id: "general-push" },
     ],
     keywords: ["domains", "allow list", "default channels"],

@@ -14,12 +14,28 @@ describe("doc embeds", () => {
     expect(card).toMatch(/flex h-10 items-center/)
   })
 
-  it.each(["extensions/table-embed/components/table-embed-view.tsx", "extensions/poll/poll-view.tsx", "extensions/diff-embed/diff-embed-view.tsx"])(
+  // A table's card is TableEmbed's, which a doc's block and a conversation's tab (chat B16) both draw.
+  it.each(["extensions/table-embed/components/TableEmbed.tsx", "extensions/poll/poll-view.tsx", "extensions/diff-embed/diff-embed-view.tsx"])(
     "%s uses it",
     (file) => {
       expect(read(file)).toMatch(/<EmbedCard\b/)
     },
   )
+
+  it("draws a table's block through TableEmbed", () => {
+    expect(read("extensions/table-embed/components/table-embed-view.tsx")).toMatch(/<TableEmbed\b/)
+  })
+
+  // TableEmbed has one way in, the doc's own blocks (chat B16-6): imported by a
+  // conversation's tab too, it stood apart from them, and Turbopack merged the
+  // blocks into a new chunk per place a doc opens (the to-do list's code went
+  // from 1 copy to 11).
+  it("draws a conversation's table tab through the doc's own blocks", () => {
+    const tab = readFileSync("components/conversation/tabs/TabPanel.tsx", "utf8")
+    expect(tab).toMatch(/import\("@\/components\/minimal-tiptap\/blocks\/docOnly"\)[^\n]*TableEmbedCard/)
+    expect(tab).not.toMatch(/table-embed\/components\/TableEmbed"/)
+    expect(read("blocks/docOnly.ts")).toMatch(/export \{ TableEmbed as TableEmbedCard \} from "\.\.\/extensions\/table-embed\/components\/TableEmbed"/)
+  })
 
   it("grows a poll's bars by scaling, not by animating their width", () => {
     // The bars are the shared poll choices', a message's poll's and a call's.

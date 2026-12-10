@@ -3,6 +3,7 @@ import {Separator} from "@/components/ui/separator";
 import {ListSkeleton} from "@/components/ui/ListSkeleton";
 import { Search } from "@/lib/icons";
 import {useFetch} from "@/hooks/useFetch";
+import { ErrorState } from "@/components/ui/error-state";
 import {TeamInfoRawInterface} from "@/types/team";
 import {GetEndpointUrl} from "@/services/endPoints";
 import {ProjectInfoInterface} from "@/types/project";
@@ -54,6 +55,9 @@ export const TeamProjectList = ({teamId}:{teamId: string}) => {
             <div className="flex-1 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
                 {teamProjectList.isLoading ? (
                     <ListSkeleton rows={4} showAvatar={false} className="px-0 py-2" />
+                ) : teamProjectList.isError && !teamProjectList.data ? (
+                    // A failed read, said as one: "No projects yet" told a team with projects it had none.
+                    <ErrorState compact subject="the team's projects" onRetry={() => void teamProjectList.mutate()} />
                 ) : (teamProjectList.data?.data.team_projects?.length || 0) === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 text-center">
                         <div className="bg-primary/10 p-3 rounded-full mb-4">

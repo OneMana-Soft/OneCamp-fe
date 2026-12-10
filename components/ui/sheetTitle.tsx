@@ -13,7 +13,7 @@ export const TitledBy = React.createContext<React.Dispatch<React.SetStateAction<
  * panel) never imports the sheet itself: that import gave the sheet a place
  * in the panel's chunks and re-cut every /app route's shared ones.
  */
-export function OverlaySheetTitle(props: React.HTMLAttributes<HTMLDivElement>) {
+export function OverlaySheetTitle({ after, ...props }: React.HTMLAttributes<HTMLDivElement> & { after?: React.ReactNode }) {
   const tell = React.useContext(TitledBy)
   const id = React.useId()
   React.useLayoutEffect(() => {
@@ -21,5 +21,14 @@ export function OverlaySheetTitle(props: React.HTMLAttributes<HTMLDivElement>) {
     tell(id)
     return () => tell((by) => (by === id ? null : by))
   }, [tell, id])
-  return <div {...props} id={id} />
+  if (after === undefined) return <div {...props} id={id} />
+  // `after` rides in the title's box and is no part of its name (a title's
+  // save state, components/ui/saveStatus).
+  const { children, ...box } = props
+  return (
+    <div {...box}>
+      <div id={id}>{children}</div>
+      {after}
+    </div>
+  )
 }

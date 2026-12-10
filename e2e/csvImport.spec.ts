@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page, type Request, type TestInfo } fr
 import { scrollsInItsBody } from "./sheetLayout"
 import { SAM, reviewShot, stubBackend } from "./stubbedApp"
 import { expectTouchSize } from "./touchTarget"
+import { toast } from "./toasts"
 
 // A CSV of tasks brought in from Admin › Import (asana-16, jira-16), on a
 // production build with no backend. The file goes straight to storage (a
@@ -244,7 +245,7 @@ for (const theme of ["light", "dark"] as const) {
 
         await press(dialog.getByRole("button", { name: "Start import" }))
         await expect(dialog).toBeHidden()
-        await expect(page.getByText("Import started", { exact: true })).toBeVisible()
+        await expect(toast(page, "Import started")).toBeVisible()
         expect(sent.runs).toEqual([
           { options: { columns: chosen }, status_mappings: { "to do": "todo", doing: "inProgress", done: "done" }, priority_mappings: {} },
         ])

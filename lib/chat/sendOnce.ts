@@ -1,7 +1,8 @@
 import { newLocalId } from "./pendingSend"
 
 // Its own module, beside newLocalId (the one id minter): pendingSend is in every
-// route's first load through the store, and only the reply boxes send this way.
+// route's first load through the store, and only the reply boxes and a forward
+// (components/dialog/useForwardDraft) send this way.
 
 // The id each draft's send goes with, by the draft's key (a thread's root id
 // for a reply): one slot a draft, emptied once the send went through.

@@ -2,7 +2,6 @@
 
 import { displayNameOf } from "@/lib/personName"
 import React, { useCallback } from "react"
-import { usePathname } from "next/navigation"
 import { useDispatch } from "react-redux"
 import { BaseMessageCard, mapChatInfoToBaseMessage } from "@/components/message/baseMessageCard"
 import { GetEndpointUrl } from "@/services/endPoints"
@@ -12,8 +11,11 @@ import { setChatReplyTarget } from "@/store/slice/chatSlice"
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
 import type { UserProfileInterface } from "@/types/user"
 import type { ChatInfo } from "@/types/chat"
+import { rowIds } from "@/lib/conversation/rowIds"
 
 interface ChatMessageProps {
+  /** The person the DM is with, from its list: never the address, which in split view is another conversation's. */
+  otherUserUUID: string
   chatInfo: ChatInfo
   isAdmin?: boolean
   addReaction: (emojiId: string, reactionId: string) => void
@@ -27,8 +29,7 @@ interface ChatMessageProps {
   arrived?: boolean
 }
 
-export const ChatMessage = React.memo(({ updatePost, chatInfo, addReaction, removeReaction, isAdmin, removePost, priority, continued, arrived }: ChatMessageProps) => {
-  const otherUserUUID = usePathname().split("/")[3]
+export const ChatMessage = React.memo(({ otherUserUUID, updatePost, chatInfo, addReaction, removeReaction, isAdmin, removePost, priority, continued, arrived }: ChatMessageProps) => {
   const dispatch = useDispatch()
   const selfProfile = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
   const selfUUID = selfProfile?.data?.data?.user_uuid || ""
@@ -54,7 +55,8 @@ export const ChatMessage = React.memo(({ updatePost, chatInfo, addReaction, remo
       mediaGetUrl={GetEndpointUrl.GetChatMedia + "/" + otherUserUUID}
       source={{ srcKey: "chat", srcRef: otherUserUUID }}
       rightPanelConfig={{ chatMessageUUID: chatInfo.chat_uuid, chatUUID: otherUserUUID, channelUUID: "", postUUID: "", taskUUID: "", groupUUID: "", docUUID: "" }}
-      hoverOptionsConfig={{ chatUUID: otherUserUUID, chatMessageID: chatInfo.chat_uuid, chatGrpID }}
+      // Its ids by the one rule a thread panel's root names its message by too (lib/conversation/rowIds).
+      hoverOptionsConfig={rowIds({ kind: "dm", id: chatGrpID, other: otherUserUUID }, chatInfo.chat_uuid)}
       isAdmin={isAdmin}
       addReaction={addReaction}
       removeReaction={removeReaction}

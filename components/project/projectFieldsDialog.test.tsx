@@ -6,9 +6,12 @@ const create = vi.fn<(...a: unknown[]) => Promise<void>>(() => Promise.resolve()
 const update = vi.fn<(...a: unknown[]) => Promise<void>>(() => Promise.resolve())
 const remove = vi.fn<(...a: unknown[]) => Promise<void>>(() => Promise.resolve())
 let fields: TaskField[] = []
+// The read's state (UX review A27): loading and failed are said, never "No fields yet".
+let read: { isLoading?: boolean; isError?: unknown } = {}
+const refresh = vi.fn()
 
 vi.mock("@/hooks/useProjectFields", () => ({
-  useProjectFields: () => ({ fields, create, update, remove, reorder: vi.fn(() => Promise.resolve()) }),
+  useProjectFields: () => ({ fields, ...read, refresh, create, update, remove, reorder: vi.fn(() => Promise.resolve()) }),
 }))
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }))
 
@@ -162,5 +165,28 @@ describe("Esc in an option's name", () => {
     expect(onOpenChange).not.toHaveBeenCalled()
     fireEvent.keyDown(blog, { key: "Escape" })
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+})
+
+describe("the fields, before they are read", () => {
+  afterEach(() => {
+    read = {}
+    fields = []
+    refresh.mockReset()
+  })
+  it("says a failed read, with Try again, and offers no Add form on it", () => {
+    read = { isError: new Error("500") }
+    render(<ProjectFieldsDialog projectId="p" open onOpenChange={() => {}} />)
+    expect(screen.getByText("Couldn't load the project's fields")).toBeTruthy()
+    expect(screen.queryByText(/No fields yet/)).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Add field/ })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+  it("draws loading as loading, not 'No fields yet'", () => {
+    read = { isLoading: true }
+    render(<ProjectFieldsDialog projectId="p" open onOpenChange={() => {}} />)
+    expect(screen.getByRole("status", { name: "Loading the fields" })).toBeTruthy()
+    expect(screen.queryByText(/No fields yet/)).toBeNull()
   })
 })

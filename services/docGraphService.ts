@@ -123,8 +123,8 @@ export async function previewDocMove(req: DocMoveRequest): Promise<DocMovePrevie
   return unwrap(await axiosInstance.post(DocGraphEndpoint.MovePreview, req))
 }
 
-export async function createDoc(req: DocCreateRequest): Promise<DocInfoInterface> {
-  const doc = unwrap<DocInfoInterface>(await axiosInstance.post(DocGraphEndpoint.Create, req))
+export async function createDoc(req: DocCreateRequest, opts?: WriteOptions): Promise<DocInfoInterface> {
+  const doc = unwrap<DocInfoInterface>(await axiosInstance.post(DocGraphEndpoint.Create, req, configOf(opts)))
   refreshDocGraph()
   return doc
 }

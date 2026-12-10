@@ -15,11 +15,13 @@ import {
     restoreUnsentChannelPost,
     retryPendingPost,
     updateChannelCallStatus,
-    updateChannelScrollToBottom,
 } from "@/store/slice/channelSlice"
 import { addUserChannelList, resetUserChannelUnread } from "@/store/slice/userSlice"
 import { useFetch } from "@/hooks/useFetch"
 import { useUnreadOnOpen } from "@/hooks/useUnreadOnOpen"
+import { useComposeOnArrival } from "@/hooks/useComposeOnArrival"
+// What a channel holds, its own module (MAIN 18:5x): this page loads it, so the readers of any kind find it here.
+import { channelHeld } from "@/lib/conversation/channelHeld"
 import { isHeldUnread, releaseUnread } from "@/lib/conversation/unreadHold"
 import { markChannelSeen } from "@/services/channelService"
 import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints"
@@ -47,7 +49,7 @@ export function channelKind(channelId: string): ConversationKind<PostsRes, Creat
             fail: (localId) => failPendingPost({ channelId, localId }),
             retry: (localId) => retryPendingPost({ channelId, localId }),
             remove: (localId) => removePendingPost({ channelId, localId }),
-            find: (state, localId) => state.channel.channelPosts[channelId]?.find((p) => p.post_local_id === localId),
+            find: (state, localId) => channelHeld.rows(state, channelId)?.find((p) => p.post_local_id === localId),
             payloadOf: (post) => ({
                 post_attachments: post.post_attachments,
                 channel_id: channelId,
@@ -94,9 +96,9 @@ export function channelKind(channelId: string): ConversationKind<PostsRes, Creat
                 : undefined,
             post_comment_count: 0,
         }),
-        hasMine: (state, self) => (state.channel.channelPosts[channelId] || []).some((p) => p.post_by?.user_uuid === self),
+        hasMine: (state, self) => (channelHeld.rows(state, channelId) || []).some((p) => p.post_by?.user_uuid === self),
         schedule: { kind: "channel", target: channelId },
-        afterSend: updateChannelScrollToBottom({ channelId, scrollToBottom: true }),
+        afterSend: channelHeld.goToEnd(channelId, true),
         pages: { computer: Computer, phone: Phone },
     }
 }
@@ -148,6 +150,8 @@ export function ChannelConversation({ channelId }: { channelId: string }) {
 
     // The count reaches only the list and the catch-up banner (components/
     // conversation/openCount): the body, made once per channel, isn't redrawn when it lands.
-    const body = useMemo(() => <ConversationBody kind={channelKind(channelId)} />, [channelId])
+    // A new member lands here with the message box ready (lib/landing.ts): a channel's own, so the body takes it.
+    const focusComposer = useComposeOnArrival(channelId)
+    const body = useMemo(() => <ConversationBody kind={channelKind(channelId)} focusComposer={focusComposer} />, [channelId, focusComposer])
     return <OpenCount.Provider value={unreadOnOpen}>{body}</OpenCount.Provider>
 }

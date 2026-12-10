@@ -102,13 +102,15 @@ describe("useBottomRow", () => {
     const placed = {
       // The row's middle moves from 384 to 398, so the pill fits at the edge beside it.
       "--board-row-shift": "14px",
-      // The cluster rises to the upper tier's one bottom line, the bar's (798 + 36 - 780; DB-35).
-      "--board-cluster-lift": "54px",
+      // The cluster rose to the upper tier's one bottom line, the bar's (798 + 36 - 780 = 54; DB-35); with a bar it now
+      // stands GAP over the bar's band (798 + 36 - (736 - 8) = 106; miro-01, MAIN's Option A, 3 Dec).
+      "--board-cluster-lift": "106px",
       "--board-pill-x": "12px",
       "--board-pill-y": "794px",
-      // The bar ends 8 px or more before the risen cluster (at 527): its middle 393, 9 right of the board's.
-      "--board-facilitation-x": "9px",
-      "--board-facilitation-max": "507px",
+      // The bar ended 8 px or more before the risen cluster (at 527: its middle 393, max 507); with the cluster over its
+      // band it keeps the row's middle, 398 (14 right of the board's), and the board's whole width, 768 - 2 * 12.
+      "--board-facilitation-x": "14px",
+      "--board-facilitation-max": "744px",
     }
     expect(vars(page)).toEqual(placed)
     expect(page.getAttribute("data-board-row")).toBe("two")

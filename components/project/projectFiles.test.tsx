@@ -48,7 +48,7 @@ import { ProjectAttachmentList } from "./projectAttachmentList"
 import { ProjectListTabContent } from "./projectListTabContent"
 import { fileSize } from "@/lib/utils/format/formatFileSizeForAttachment"
 import { sentOf } from "./fileCard"
-import { shownFiles } from "./projectFiles"
+import { filesTabState, shownFiles } from "./projectFiles"
 
 afterEach(() => {
   cleanup()
@@ -282,3 +282,21 @@ for (const [where, Tab] of [
     })
   })
 }
+
+describe("a project's files tab state, when its files can't be read", () => {
+  // UX review A27: a failed read counted as "nothing at all", the one case that invites a drop.
+  const noLinks = { docs: [], boards: [] }
+  const list = (l: { data?: unknown; isError?: unknown; isLoading?: boolean }) => l as never
+
+  it("is failed, never nothing", () => {
+    const tab = filesTabState({ list: list({ isError: new Error("500") }), files: [], uploading: [] }, noLinks)
+    expect(tab.failed).toBe(true)
+    expect(tab.nothing).toBe(false)
+  })
+
+  it("is nothing for a project whose read came back empty", () => {
+    const tab = filesTabState({ list: list({ data: { data: { project_attachments: [] } } }), files: [], uploading: [] }, noLinks)
+    expect(tab.failed).toBe(false)
+    expect(tab.nothing).toBe(true)
+  })
+})

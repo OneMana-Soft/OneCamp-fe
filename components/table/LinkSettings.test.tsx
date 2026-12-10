@@ -241,6 +241,39 @@ describe("a rollup's settings", () => {
     expect((changed.mock.lastCall![0] as RollupDraft).where).toEqual([])
   })
 
+  // REPEATSEL-1 (9 Dec 2026): Add column draws these in its <form>, where a select's hidden native select
+  // answered a value whose row came with it with "" (components/ui/select): a field picked left Calculate
+  // empty, and a condition's field of another kind threw at its Condition.
+  describe("in Add column's form", () => {
+    const inForm = (changed: (d: RollupDraft) => void) =>
+      render(
+        <form>
+          <Rollup fields={[vendor]} onChange={changed} />
+        </form>,
+      )
+
+    it("keep the way a field picked adds up", () => {
+      const changed = vi.fn()
+      inForm(changed)
+      choose("Rows of", "Vendor")
+      choose("Field", "Rating")
+      expect(changed.mock.lastCall![0]).toEqual({ relation: "vendor", field: "rating", aggregate: "sum" })
+      expect(screen.getByRole("combobox", { name: "Calculate" }).textContent).toBe("Sum")
+    })
+
+    it("keep a condition's first test when its field is of another kind", () => {
+      const changed = vi.fn()
+      inForm(changed)
+      choose("Rows of", "Vendor")
+      fireEvent.click(screen.getByRole("button", { name: "Add a condition" }))
+      choose("Condition's field", "Active")
+      expect(screen.getByRole("combobox", { name: "Condition" }).textContent).toBe("is ticked")
+      choose("Condition's field", "Name")
+      expect((changed.mock.lastCall![0] as RollupDraft).where).toEqual([{ field: "vname", op: "contains", value: undefined }])
+      expect(screen.getByRole("combobox", { name: "Condition" }).textContent).toBe("contains")
+    })
+  })
+
   // airtable-02: Airtable's rollups sort the linked records they add up, either way, and can take only the first N.
   it("sort the linked rows by one of their fields, either way, and add up only the first N", () => {
     const changed = vi.fn()

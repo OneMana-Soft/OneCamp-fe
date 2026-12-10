@@ -48,6 +48,8 @@ import type { RootState } from "@/store/store"
 // board's too (L-1), which the list keeps as no sort at all.
 const sortFieldEnum = z.enum(["task_rank", "task_start_date", "task_due_date", "task_created_date", "task_sla"])
 const MANUAL = { id: "task_rank" as const, desc: false }
+/** The filters this sheet picks (its facets and the cycle); any other applied filter is left as it is. */
+const PICKED_HERE = new Set(["task_priority", "task_status", "task_assignee_name", "task_work_type", TASK_RELEASE, TASK_SLA, "task_cycle"])
 
 // Define the schema using Zod
 const filterSchema = z.object({
@@ -122,8 +124,9 @@ export function ProjectTaskFilterDrawer({ drawerOpenState, setOpenState, project
 
     const {
         handleSubmit,
-        formState: { errors },
+        formState: { errors, isDirty },
         watch,
+        getValues,
         setValue,
         reset,
     } = useForm<FilterFormValues>({
@@ -159,29 +162,36 @@ export function ProjectTaskFilterDrawer({ drawerOpenState, setOpenState, project
 
 
 
-    const onSubmit = (data: FilterFormValues) => {
-        // Transform filters into the desired array format
+    // The list's sort and filters from the sheet's picks, with a cycle: Apply's
+    // (the cycle applied), and a Cycle pick's, which took the applied filters
+    // and dropped the ones ticked and not yet applied (UX review A19). A filter
+    // the sheet doesn't offer (a view's from a computer) stays as applied.
+    const listFrom = (data: FilterFormValues, cycle: string | undefined) => {
+        const applied = taskFiltersAndSorts?.filters ?? []
         const filters = [
+            ...applied.filter((f) => !PICKED_HERE.has(f.id)),
             ...(data.priority?.length ? [{ id: "task_priority", value: data.priority }] : []),
             ...(data.status?.length ? [{ id: "task_status", value: data.status }] : []),
             ...(data.assignee?.length ? [{ id: "task_assignee_name", value: data.assignee }] : []),
             ...(data.type?.length ? [{ id: "task_work_type", value: data.type }] : []),
             ...(data.release?.length ? [{ id: TASK_RELEASE, value: data.release }] : []),
             ...(sla.shows && data.sla?.length ? [{ id: TASK_SLA, value: data.sla }] : []),
-            // The cycle is picked in its own tab; keep it.
-            ...(taskFiltersAndSorts?.filters ?? []).filter((f) => f.id === "task_cycle"),
+            ...(cycle ? [cycleFilter(cycle) as filterInterface] : []),
         ]
-
-
         // Manual is no sort: the list asks for the project's order (lib/tasks/manualSort).
         const sort = data.sort.id === MANUAL.id || (data.sort.id === TASK_SLA && !sla.shows) ? [] : [data.sort as sortInterface]
-        dispatch(updateProjectSortingAndFiltering({projectId, filters, sort}))
+        return { projectId, filters, sort }
+    }
+    const appliedCycle = (taskFiltersAndSorts?.filters ?? []).find((f) => f.id === "task_cycle")?.value?.[0] as string | undefined
 
+    const onSubmit = (data: FilterFormValues) => {
+        dispatch(updateProjectSortingAndFiltering(listFrom(data, appliedCycle)))
         setOpenState(false)
     }
 
-    const closeDrawer = () => {
-        setOpenState(false)
+    // The sheet's onOpenChange: only a close closes it (any call did, whatever it said).
+    const closeDrawer = (open: boolean) => {
+        if (!open) setOpenState(false)
     }
 
     const handleClear = () => {
@@ -200,10 +210,9 @@ export function ProjectTaskFilterDrawer({ drawerOpenState, setOpenState, project
 
     const renderTabContent = () => {
         if (activeTab === "cycle") {
-            const current = (taskFiltersAndSorts?.filters ?? []).find((f) => f.id === "task_cycle")?.value?.[0]
+            const current = appliedCycle
             const pick = (id: string | null) => {
-                const rest = (taskFiltersAndSorts?.filters ?? []).filter((f) => f.id !== "task_cycle")
-                dispatch(updateProjectSortingAndFiltering({ projectId, sort: taskFiltersAndSorts?.sort ?? [], filters: id ? [...rest, cycleFilter(id) as filterInterface] : rest }))
+                dispatch(updateProjectSortingAndFiltering(listFrom(getValues(), id ?? undefined)))
                 setOpenState(false)
             }
             return (
@@ -227,6 +236,7 @@ export function ProjectTaskFilterDrawer({ drawerOpenState, setOpenState, project
                     scope={taskViewScope(projectId)}
                     withColumns={false}
                     current={{ filters: taskFiltersAndSorts?.filters ?? [], sort: taskFiltersAndSorts?.sort ?? [] }}
+                    unapplied={isDirty}
                     apply={(v) => {
                         dispatch(updateProjectSortingAndFiltering({ projectId, filters: noSla(v.filters as filterInterface[]), sort: noSla(v.sort as sortInterface[]) }))
                         setOpenState(false)
@@ -243,7 +253,7 @@ export function ProjectTaskFilterDrawer({ drawerOpenState, setOpenState, project
                     value={currentSortValue}
                     onValueChange={(value) => {
                             const parsedSort = JSON.parse(value)
-                            setValue("sort", parsedSort as FilterFormValues["sort"])
+                            setValue("sort", parsedSort as FilterFormValues["sort"], { shouldDirty: true })
 
                     }}
                     className="space-y-4"
@@ -284,7 +294,7 @@ export function ProjectTaskFilterDrawer({ drawerOpenState, setOpenState, project
                                     const newValues = checked
                                         ? [...currentValues, option.uid || ""]
                                         : currentValues.filter((val) => val !== (option.uid || ""))
-                                    setValue(fieldName, newValues)
+                                    setValue(fieldName, newValues, { shouldDirty: true })
                                 }}
                                 value={option.uid}
                                 className="h-5 w-5 border-gray-600"
@@ -323,7 +333,7 @@ export function ProjectTaskFilterDrawer({ drawerOpenState, setOpenState, project
                                 const newValues = checked
                                     ? [...currentValues, option.id]
                                     : currentValues.filter((val) => val !== option.id)
-                                setValue(fieldName, newValues)
+                                setValue(fieldName, newValues, { shouldDirty: true })
                             }}
                             value={option.id}
                             className="h-5 w-5 border-gray-600"

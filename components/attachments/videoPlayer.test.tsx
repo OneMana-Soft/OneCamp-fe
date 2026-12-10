@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render } from "@testing-library/react"
+import { act, cleanup, fireEvent, render } from "@testing-library/react"
 
 import VideoPlayer from "./videoPlayer"
 
@@ -55,5 +55,56 @@ describe("VideoPlayer", () => {
     fireEvent.mouseLeave(player)
     const controls = container.querySelector(".transition-opacity")!
     expect(controls.className).toContain("opacity-100")
+  })
+})
+
+// UX review A28d: faded while it plays, the controls still took every press over the picture's foot: a tap meant for
+// Play went to a seek bar or a button nobody could see.
+describe("VideoPlayer's faded controls", () => {
+  it("take no press while faded, and take them again once shown", () => {
+    const { container } = render(<VideoPlayer url="https://files.example/clip.mp4" fileName="clip.mp4" />)
+    const player = container.firstElementChild!
+    const video = container.querySelector("video")!
+    const bar = () => container.querySelector("[data-video-controls]")!
+    expect(bar().className).toContain("pointer-events-auto")
+    fireEvent.play(video)
+    fireEvent.mouseLeave(player)
+    expect(bar().getAttribute("data-video-controls")).toBe("faded")
+    expect(bar().className).toContain("pointer-events-none")
+    expect(bar().className).not.toContain("pointer-events-auto")
+    fireEvent.mouseMove(player)
+    expect(bar().className).toContain("pointer-events-auto")
+  })
+
+  it("show themselves when the keyboard reaches one, and stay while it's there", () => {
+    const { container, getByRole } = render(<VideoPlayer url="https://files.example/clip.mp4" fileName="clip.mp4" />)
+    const player = container.firstElementChild!
+    fireEvent.play(container.querySelector("video")!)
+    fireEvent.mouseLeave(player)
+    const back = getByRole("button", { name: "Skip back 10 seconds" })
+    act(() => back.focus())
+    const bar = container.querySelector("[data-video-controls]")!
+    expect(bar.getAttribute("data-video-controls")).toBe("shown")
+    fireEvent.mouseLeave(player)
+    expect(bar.getAttribute("data-video-controls")).toBe("shown")
+  })
+
+  it("outlast the 3 s fade after the pointer moves while the keyboard is on one, and fade after it without", () => {
+    vi.useFakeTimers()
+    try {
+      const { container, getByRole } = render(<VideoPlayer url="https://files.example/clip.mp4" fileName="clip.mp4" />)
+      const player = container.firstElementChild!
+      const bar = container.querySelector("[data-video-controls]")!
+      fireEvent.play(container.querySelector("video")!)
+      fireEvent.mouseMove(player)
+      act(() => void vi.advanceTimersByTime(3100))
+      expect(bar.getAttribute("data-video-controls")).toBe("faded")
+      act(() => getByRole("button", { name: "Skip back 10 seconds" }).focus())
+      fireEvent.mouseMove(player)
+      act(() => void vi.advanceTimersByTime(3100))
+      expect(bar.getAttribute("data-video-controls")).toBe("shown")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

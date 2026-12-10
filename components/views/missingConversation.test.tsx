@@ -51,8 +51,8 @@ vi.mock("@/components/groupChat/grpChatIdMobile", () => ({ GrpChatIdMobile: Page
 const { default: store } = await import("@/store/store")
 const { createGrpChatLocally } = await import("@/store/slice/groupChatSlice")
 const { ChannelConversation: ChannelView } = await import("@/components/conversation/ChannelConversation")
-const { ChatView } = await import("./ChatView")
-const { GroupChatView } = await import("./GroupChatView")
+const { DmConversation } = await import("@/components/conversation/DmConversation")
+const { GroupConversation } = await import("@/components/conversation/GroupConversation")
 const { PhoneConversationTitle, PhoneHuddleButton, WhileConversationThere } = await import(
   "@/components/navigationBar/mobile/phoneConversationTitle"
 )
@@ -90,7 +90,7 @@ describe.each([false, true])("a missing conversation (phone: %s)", (onPhone) => 
   it("is a DM with nobody by that id", () => {
     phone = onPhone
     answers.set("/user/profile/ghost", { data: { msg: "Person not found" } })
-    draw(<ChatView chatId="ghost" />)
+    draw(<DmConversation chatId="ghost" />)
     expect(screen.getByRole("heading", { name: "This conversation doesn't exist or was deleted" })).toBeTruthy()
     expect(screen.getByText("We couldn't find that person. The link may be old or mistyped.")).toBeTruthy()
     expect(screen.getByRole("link", { name: "Back to messages" }).getAttribute("href")).toBe("/app/chat")
@@ -100,7 +100,7 @@ describe.each([false, true])("a missing conversation (phone: %s)", (onPhone) => 
   it("is a group you're not in", () => {
     phone = onPhone
     answers.set("/groupChat/getDmParticipants/theirs", { isError: status(403) })
-    draw(<GroupChatView grpId="theirs" />)
+    draw(<GroupConversation grpId="theirs" />)
     expect(screen.getByRole("heading", { name: "You can't see this conversation" })).toBeTruthy()
     expect(screen.queryByText("the conversation")).toBeNull()
   })
@@ -126,7 +126,7 @@ describe("a conversation that is there", () => {
   it("draws a group made here before its first message, which the server hasn't got yet", () => {
     store.dispatch(createGrpChatLocally({ grpId: "fresh", participants: [{ user_uuid: "maya" } as never] }))
     answers.set("/groupChat/getDmParticipants/fresh", { data: { data: null } })
-    draw(<GroupChatView grpId="fresh" />)
+    draw(<GroupConversation grpId="fresh" />)
     expect(screen.getByText("the conversation")).toBeTruthy()
   })
 })

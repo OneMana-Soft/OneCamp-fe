@@ -17,6 +17,7 @@ import { useCollaborationProvider } from "@/hooks/useCollaborationProvider";
 import { warmCollabToken } from "@/lib/collabToken";
 import { focusHandOff } from "@/lib/ui/focusHandOff";
 import { usePost } from "@/hooks/usePost";
+import { useRecordView } from "@/hooks/useRecordView";
 import { generateColorFromUUID } from "@/lib/utils/generateColorFromUUID";
 import { Loader2, Share2, Ellipsis, Trash, MessageCircle, History, Eye, WifiOff, LayoutGrid, Search, HelpCircle, Download, Upload, Library, Layers, Plus, LayoutTemplate, Filter, ListTodo, Code, ShieldCheck, Network, Star } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,9 @@ import { app_board_path } from "@/types/paths";
 import BoardCanvas from "@/components/board/boardCanvas";
 import { useBoardTheme } from "@/components/board/useBoardTheme";
 import { BoardTitleCluster, ChromeCluster, ClusterButton, ClusterDivider, boardSaveState, useDrawingFade } from "@/components/board/boardChrome";
+import { BoardCameraItems } from "@/components/board/boardCameraItems";
 import { useBoardGrid, useBoardSnap, useBoardStyle } from "@/components/board/boardStyle";
+import { setCursorsHidden, useCursorsHidden } from "@/lib/board/cursorsHidden";
 import type { BoardCommand } from "@/components/board/boardWorkbench";
 import type BoardFacilitationPart from "@/components/board/boardFacilitation";
 import { lazyPart } from "@/lib/lazy/lazyPart";
@@ -72,6 +75,8 @@ const TOOLS = [
 // "board:" namespace prefix shared with the collaboration service so a single
 // Hocuspocus server routes board vs doc documents to the right backend.
 const BOARD_DOC_PREFIX = "board:";
+
+const recentBoards = () => void appMutate(recentPlacesKey("board"));
 
 // The board's tools (templates, the sticky tool, the notes bar, frames), in a
 // chunk loaded after the canvas paints: the route's first load stays the
@@ -119,7 +124,6 @@ export default function BoardPage() {
   const boardInfo = boardInfoHelper?.data;
   const { makeRequest: updateBoard } = usePost();
   const { makeRequest: deleteBoardRequest } = usePost();
-  const { makeRequest: recordBoardView } = usePost();
 
   // Its owner deletes it; editors draw; a commenter comments (miro-32).
   const { owner: isOwner, edit: hasEditAccess, comment: canComment } = boardRoles(boardInfo, userProfile.data?.data?.user_uuid);
@@ -154,6 +158,8 @@ export default function BoardPage() {
   // Snapping to shapes and equal gaps is each person's, on until they turn it off (miro-02 3).
   const [snapOn, setSnap] = useBoardSnap(excalApi);
   const [showResolved, setShowResolved] = React.useState(false);
+  // Everyone else's cursor, on this screen only (miro-20 1); Alt+P too, on a computer (components/board/boardLive).
+  const cursorsHidden = useCursorsHidden();
   // The wrapper as state, not a ref: the page draws its loading state first,
   // so the wrapper comes after the first render, and what watches it (the
   // footer's place, the drawing fade) starts once it's there.
@@ -207,22 +213,7 @@ export default function BoardPage() {
     if (boardInfo?.board_title) setTitle(boardInfo.board_title);
   }, [boardInfo?.board_title]);
 
-  // Record a view once per board open, after access is confirmed. The backend
-  // dedupes/throttles, so this is safe even if the effect re-runs; the ref
-  // guards against double-firing within a single mount.
-  const viewRecordedRef = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (!boardId || !boardInfo) return;
-    if (viewRecordedRef.current === boardId) return;
-    viewRecordedRef.current = boardId;
-    recordBoardView({
-      apiEndpoint: BoardsPost.RecordBoardView,
-      payload: { board_uuid: boardId },
-      showErrorToast: false,
-    }).then(() => appMutate(recentPlacesKey("board"))).catch(() => {
-      // View tracking is best-effort; never surface an error.
-    });
-  }, [boardId, boardInfo, recordBoardView]);
+  useRecordView(BoardsPost.RecordBoardView, "board_uuid", boardId, !!boardInfo, recentBoards);
 
   const saveTitle = React.useCallback(
     (newTitle: string) => {
@@ -323,6 +314,14 @@ export default function BoardPage() {
         </DropdownMenuItem>
         {excalApi && (
           <>
+            {/* Fit board, Fit selection, Back (miro-01 2, 3): a computer has them in the zoom cluster, which Excalidraw
+                doesn't draw on a phone or a docked board. */}
+            {(isMobile || docked) && (
+              <>
+                <DropdownMenuSeparator />
+                <BoardCameraItems api={excalApi} host={wrap} />
+              </>
+            )}
             <DropdownMenuSeparator />
             {/* PDF of the frames, the notes as CSV, a board file or a picture (miro-36). */}
             <DropdownMenuItem onClick={handOff.to(() => run("export"))}>
@@ -358,6 +357,9 @@ export default function BoardPage() {
             ) : null}
             <DropdownMenuCheckboxItem checked={showResolved} onCheckedChange={setShowResolved}>
               Show resolved comments
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={cursorsHidden} onCheckedChange={setCursorsHidden} aria-keyshortcuts={isMobile ? undefined : "Alt+P"}>
+              Hide cursors
             </DropdownMenuCheckboxItem>
             {hasEditAccess && boardStyle ? (
               <DropdownMenuCheckboxItem checked={boardStyle === "sketch"} onCheckedChange={(on) => setBoardStyle(on ? "sketch" : "clean")}>
@@ -455,7 +457,7 @@ export default function BoardPage() {
 
         {/* Timer, dot voting and follow-the-presenter */}
         {provider && excalApi && me && (
-          <facilitation.Part provider={provider} api={excalApi} editable={hasEditAccess} user={me} hereKey={hereBus.key} board={boardId} frameNotes={WithFrameNotes} http={axiosInstance} topic={boardInfo.board_mqtt_topic} />
+          <facilitation.Part provider={provider} api={excalApi} editable={hasEditAccess} user={me} hereKey={hereBus.key} board={boardId} frameNotes={WithFrameNotes} http={axiosInstance} topic={boardInfo.board_mqtt_topic} exportDeck={{ open: () => run("deck"), icon: Download }} />
         )}
 
         {/* Pinned comments (everyone with access sees them; editors can add) */}
@@ -482,7 +484,7 @@ export default function BoardPage() {
           templates, comments and Share on the right. The name gives way
           first, so the two never meet on a narrow board. */}
       {!isMobile && (
-        // Marked as a bar at the board's top: a slide is fitted clear of it (presentFrame's BOARD_BARS).
+        // Marked as a bar at the board's top: a slide is fitted clear of it (canvasRoom's BOARD_BARS).
         <div className="pointer-events-none absolute inset-x-3 top-3 z-30 flex items-start justify-between gap-2" data-board-top="">
           <div className={cn("flex min-w-0 gap-2", docked ? "items-center" : "flex-col items-start")}>
             <BoardTitleCluster

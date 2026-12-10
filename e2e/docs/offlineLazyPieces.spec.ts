@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page, type Route } from "@playwright/t
 import { holdUntil } from "../sheetLayout"
 import { docInfo, reviewShot, SHOT_THEMES, stubBackend } from "../stubbedApp"
 import { CollabRelay, networkDies } from "./collabRelay"
+import { toast } from "../toasts"
 
 // V-64b (S1, data loss): the doc editor draws some of its pieces with code
 // fetched on first use: the "@" list, a block's view (a bookmark, a poll, an
@@ -169,7 +170,7 @@ const PIECES: {
     use: async (page, body, press) => {
       await press(page.getByRole("button", { name: "More templates…" }))
       // An overlay that can't open says so in a toast, which goes in 6 s: seen (and shot) first.
-      await expect(page.getByText("Couldn't open templates").first(), "the template picker: says it couldn't open").toBeVisible()
+      await expect(toast(page, "Couldn't open templates").first(), "the template picker: says it couldn't open").toBeVisible()
       await shots(page, "v64b-template-toast")
       await stillTheDoc(page, body, [], "the template picker")
       await typeALine(page, body, press)
@@ -283,11 +284,11 @@ const PIECES: {
     name: "the block menu",
     use: async (page, body, press) => {
       await typeALine(page, body, press)
-      const toast = page.getByText("Couldn't open block options").first()
+      const said = toast(page, "Couldn't open block options").first()
       // A computer opens it with ⌘/ (as the handle's ⋮⋮ does), a phone with a long-press on the block.
-      if (onPhone(page)) await holdUntil(page, body.locator("p").first(), toast)
+      if (onPhone(page)) await holdUntil(page, body.locator("p").first(), said)
       else await page.keyboard.press("Control+/")
-      await expect(toast, "the block menu: says it couldn't open").toBeVisible()
+      await expect(said, "the block menu: says it couldn't open").toBeVisible()
       // The keys go back to the doc on a computer.
       if (!onPhone(page)) await expect(body).toBeFocused()
       await shots(page, "v64b-block-menu-toast")
@@ -304,7 +305,7 @@ const PIECES: {
       const chip = body.locator("[data-date-chip]")
       await expect(chip, "a date's picker: the date is in the doc").toBeVisible()
       await press(chip)
-      await expect(page.getByText("Couldn't open the date picker").first(), "a date's picker: says it couldn't open").toBeVisible()
+      await expect(toast(page, "Couldn't open the date picker").first(), "a date's picker: says it couldn't open").toBeVisible()
       await shots(page, "v64b-date-toast")
       await stillTheDoc(page, body, [LINE], "a date's picker")
       await expect(chip).toBeVisible()

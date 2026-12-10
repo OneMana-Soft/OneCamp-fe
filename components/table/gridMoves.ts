@@ -9,9 +9,9 @@
  */
 
 import { isMacLike } from "@/lib/keys/chord"
-import { pressTab } from "@/lib/keys/tabOrder"
+import { pressTab, tabStopsIn } from "@/lib/keys/tabOrder"
 import { nextCell, swallowsAtEdge } from "@/lib/tables/gridKeys"
-import { cellOf, kindAt, type KeyInput } from "@/lib/tables/gridKeyKinds"
+import { cellOf, kindAt, opensAtRest, pressedAtRest, type KeyInput } from "@/lib/tables/gridKeyKinds"
 import { tableCellCommand } from "@/lib/tables/tableKeys"
 import { localDay } from "@/lib/utils/timeZone"
 
@@ -37,6 +37,8 @@ export interface GridKeyHost {
   openRecord(row: number, col: number): boolean
   /** Saves the day in a date cell (⌘;); false for a cell of another kind, or for a reader who may only view the table. */
   setDay(row: number, col: number, day: string): boolean
+  /** Whether the cell's own control is disabled, so takes no focus (cellFaces' controlDisabled: a reader's checkbox), its row drawn or not. */
+  disabled(row: number, col: number): boolean
 }
 
 // Firefox clicks a button on Space's keyup whatever its keydown said, so a Space taken keeps its keyup (gridKeyUp).
@@ -58,6 +60,13 @@ function caretAtEnd(el: Element | null): void {
   if (isBox(el) && el.selectionStart !== null) el.setSelectionRange(el.value.length, el.value.length)
 }
 
+/** Into a cell the keys opened: a text box's caret to its text's end, or a cell's first chip (V-1152). */
+function goIn(el: Element | null): void {
+  const first = el && !isBox(el) ? tabStopsIn(el)[0] : undefined
+  if (first) first.focus()
+  else caretAtEnd(el)
+}
+
 /**
  * Whether a cell reads as selected, not typed in, as a sheet's selected cell
  * (V-295): shut (it holds the focus itself), at rest, or its text box's whole
@@ -73,6 +82,17 @@ function selectedCell(el: Element): boolean {
 
 /** The grid's cell an element sits in. */
 const tdOf = (el: unknown) => (el instanceof Element ? el.closest<HTMLElement>("tbody td[data-field]") : null)
+
+/**
+ * A cell's own Tab stops past it in its td, outside it: the mark of an edit
+ * the server asked to have again (UnsavedMark), which the browser's Tab
+ * reached after its cell. The grid's Tab stops on them too (V-1648).
+ */
+function stopsPast(cell: Element | null | undefined): HTMLElement[] {
+  const td = tdOf(cell)
+  if (!cell || !td) return []
+  return tabStopsIn(td).filter((el) => !cell.contains(el) && !!(cell.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))
+}
 
 /**
  * The last press, a mouse's or a pen's (cellPress): whether it landed in the
@@ -123,7 +143,7 @@ export function cellClick(
   if (!(target instanceof HTMLElement) || !td || !root) return
   // Its press, a mouse's or a pen's: a click the keys or a script made has none.
   const p = e.detail === 1 ? press : null
-  if (!target.closest("[data-rest]")) {
+  if (!pressedAtRest(target)) {
     if (p && isBox(target)) takeText(target, selectionOf(target), p.typedIn)
     return
   }
@@ -313,20 +333,41 @@ export function playHeld(held: Held[], table: Element | null, g: GridKeyHost, co
 }
 
 /**
- * The keys between cells, from a cell's box or a shut cell (which holds the
- * focus itself): Shift+Space selects the row; Enter or F2 opens a selected
- * cell (selectedCell), the caret at its text's end, and a typed key opens a
- * shut cell; the arrows, and Enter in a cell being typed in, go to the next
- * cell (gridKeys' nextCell).
+ * The keys between cells, from a cell's box, a shut cell (which holds the
+ * focus itself) or a chip in a cell: Shift+Space selects the row; Enter or F2
+ * opens a selected cell (selectedCell), the caret at its text's end, or goes
+ * into a cell's chips; Enter opens a button's picker from a cell at rest
+ * (V-1368), and a typed key opens a shut cell; the arrows, Tab and
+ * Shift+Tab, and Enter in a cell being typed in, go to the next cell (gridKeys'
+ * nextCell), Tab from the grid's last cell out of it. A cell's own stops past
+ * it (stopsPast: the unsaved mark) are Tab's stops on the way (V-1648).
  */
 export function gridKeyDown(e: GridKey, g: GridKeyHost): void {
   const target = e.target
   if (!(target instanceof HTMLElement) || e.composing) return
   // A cell selected but shut holds the focus itself, its text box inside (TextCell).
   const shut = target.hasAttribute("data-cell-box")
-  const at = cellOf(target)?.dataset.cell
-  if (!at) return
+  const tab = e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey
+  // A cell's own stop past it (stopsPast: the unsaved mark) keeps its keys
+  // but Tab, which goes on from it as from its cell, and Shift+Tab, back to
+  // the stop before it or to its cell (V-1648).
+  const owner = cellOf(target) ? null : tdOf(target)?.querySelector<HTMLElement>("[data-cell]")
+  const cell = cellOf(target) ?? (tab ? owner : null)
+  const at = cell?.dataset.cell
+  if (!cell || !at) return
   const [row, col] = at.split(":").map(Number)
+  if (owner) {
+    const stops = stopsPast(owner)
+    if (!stops.includes(target)) return
+    const to = stops[stops.indexOf(target) + (e.shiftKey ? -1 : 1)]
+    if (to || e.shiftKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (to) to.focus()
+      else g.focusCell(row, col)
+      return
+    }
+  }
   // Shift+Space selects the focused cell's row.
   if (e.key === " " && e.shiftKey) {
     const id = g.rowId(row)
@@ -340,24 +381,53 @@ export function gridKeyDown(e: GridKey, g: GridKeyHost): void {
   // A shut cell, or a text or number cell's box selected: not typed in.
   const selected = shut || ((kind === "text" || kind === "number") && isBox(target) && selectedCell(target))
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey
-  // Tab (Shift+Tab) goes on from a shut cell's text box, as a sheet's does:
-  // the browser's own would go into it (CR-215 row 2513).
-  if (shut && plain && e.key === "Tab") {
+  // A cell's chips (a link cell's links, its Unlink, its "+") are its inside,
+  // never a Tab's stop (V-1152): the arrows walk them, on to the next cell at
+  // their ends (nextCell, below), and Escape comes back out to the cell, but
+  // not from an open picker's "+", whose Escape is its picker's.
+  const inside = cell !== target && cell.contains(target)
+  if (inside && plain && e.key === "Escape" && target.getAttribute("aria-expanded") !== "true") {
     e.preventDefault()
-    pressTab(cellOf(target) ?? target, e.shiftKey)
+    e.stopPropagation()
+    g.focusCell(row, col)
+    return
+  }
+  if (inside && plain && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    const chips = tabStopsIn(cell)
+    const next = chips.includes(target) ? chips[chips.indexOf(target) + (e.key === "ArrowRight" ? 1 : -1)] : undefined
+    if (next) {
+      e.preventDefault()
+      e.stopPropagation()
+      next.focus()
+      return
+    }
+  }
+  // Enter on a cell at rest that is itself a button (a select, a
+  // multi-select, a date: opensAtRest) is a click on it, made as a click on a
+  // cell at rest is made again (cellClick): the cell comes to life, its live
+  // button takes the focus and is clicked, so its picker, or a date's
+  // calendar, opens on that one Enter (V-1368). The browser's own click went
+  // to the button at rest, under the focus. Not a control the grid disables;
+  // a live button's Enter stays its own.
+  if (opensAtRest(e, target) && !g.disabled(row, col)) {
+    cellClick({ detail: 0, target, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() }, g.bringToLife)
     return
   }
   // Enter or F2 opens a selected cell to type in, the caret at its text's
-  // end, as a sheet's do (V-295; Shift+Enter goes up from it). A typed key
-  // opens a shut cell to replace what's there (the key goes on to the box,
-  // and to nothing else), as focusCell selects all of it.
-  const opens = selected && plain && (e.key === "F2" || (e.key === "Enter" && !e.shiftKey))
+  // end, as a sheet's do (V-295; Shift+Enter goes up from it), and goes into
+  // a cell holding chips, to the first (V-1152): one at rest comes to life
+  // first, its chips with it. A button holds none (above). A typed key opens
+  // a shut cell to replace what's there (the key goes on to the box, and to
+  // nothing else), as focusCell selects all of it.
+  const holds = () =>
+    cell === target && !isBox(target) && !(target instanceof HTMLButtonElement) && (target.hasAttribute("data-rest") || tabStopsIn(target).length > 0)
+  const opens = plain && (e.key === "F2" || (e.key === "Enter" && !e.shiftKey)) && (selected || holds())
   if (opens || (shut && plain && e.key.length === 1)) {
     e.stopPropagation()
     if (opens) e.preventDefault()
     g.bringToLife(tdOf(target))
     g.focusCell(row, col)
-    if (opens) caretAtEnd(document.activeElement)
+    if (opens) goIn(document.activeElement)
     return
   }
   let atStart = true
@@ -372,11 +442,41 @@ export function gridKeyDown(e: GridKey, g: GridKeyHost): void {
     atEnd = s === target.value.length && end === target.value.length
     if (target instanceof HTMLTextAreaElement) lines = { first: !target.value.slice(0, s).includes("\n"), last: !target.value.slice(end).includes("\n") }
   }
-  const to = nextCell(e, { row, col }, { rows: g.rows, cols: g.cols }, { kind, atStart, atEnd, lines })
+  // Tab from a cell stops on its own stops past it first (stopsPast), and
+  // Shift+Tab into a cell on its last, as the browser's Tab did (V-1648). Not
+  // from a box holding a new value (data-escape-own, as selectedCell reads
+  // it): its blur sends that value, and the save takes the mark away, so Tab
+  // goes on to the next cell, as it did before the mark was a stop (CR-695).
+  const past = tab && !e.shiftKey && !owner && !target.hasAttribute("data-escape-own") ? stopsPast(cell)[0] : undefined
+  if (past) {
+    e.preventDefault()
+    e.stopPropagation()
+    past.focus()
+    return
+  }
+  const size = { rows: g.rows, cols: g.cols }
+  let to = nextCell(e, { row, col }, size, { kind, atStart, atEnd, lines })
+  // Tab passes a cell whose control takes no focus, as the browser's does: a
+  // reader's checkbox, disabled. The grid says which, not the page, which has
+  // no box yet in a row not drawn (CR-498).
+  while (to && e.key === "Tab" && g.disabled(to.row, to.col)) to = nextCell(e, to, size, { kind })
   if (to) {
     e.preventDefault()
     e.stopPropagation()
-    g.focusCell(to.row, to.col)
+    const into = tab && e.shiftKey ? stopsPast(target.closest("table")?.querySelector(`[data-cell="${to.row}:${to.col}"]`)).at(-1) : undefined
+    if (into) into.focus()
+    else g.focusCell(to.row, to.col)
+  } else if (plain && e.key === "Tab") {
+    // From the grid's last cell (its first, going back), the focus goes out
+    // of the grid (no keyboard trap), as the browser's Tab goes from the
+    // cell's row as a whole: from its last element, so never into the cell's
+    // own chips, and back from its start, so never onto the row's Open row.
+    e.preventDefault()
+    e.stopPropagation()
+    const row = tdOf(target)?.closest("tr") ?? target
+    let last: Element = row
+    while (!e.shiftKey && last.lastElementChild) last = last.lastElementChild
+    pressTab(target, e.shiftKey, last)
   } else if (swallowsAtEdge(e, kind)) {
     e.preventDefault()
     e.stopPropagation()

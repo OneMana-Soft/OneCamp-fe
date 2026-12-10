@@ -30,6 +30,7 @@ import { FrameThumb, insideFrames, thumbParts, type ThumbPart } from "@/componen
 import { BoardSidePanel, SIDE_PANELS } from "@/components/board/boardSidePanel"
 import { FrameNotesButton } from "@/components/board/slideNotes"
 import type { FrameNotesReads, FrameNotesSource } from "@/components/board/frameNotesReads"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 interface FrameRow {
   frame: SceneElement
@@ -96,7 +97,7 @@ export default function FramesPanel({
 
   const jump = (frame: SceneElement) => {
     api.updateScene({ appState: { selectedElementIds: { [frame.id]: true } } as never })
-    api.scrollToContent([frame] as never, { fitToContent: true, animate: true })
+    jumpToContent(api, [frame], { fitToContent: true, animate: true })
     if (sheet) onClose()
   }
 

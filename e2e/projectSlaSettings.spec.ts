@@ -174,6 +174,72 @@ for (const scheme of SCHEMES) {
         await expectEveryCallAnswered(page)
       })
 
+      // BUTTONTYPE-1's note (9 Dec): the hours field was min 0.1 step 0.5, so 2 and 4 hours were the browser's step
+      // mismatches, and Enter in the form showed its "nearest valid values" instead of saving. It takes any time the
+      // server takes (a minute to a year), says one it refuses in the form, and Enter saves the rule, once.
+      test("an admin adds a rule of whole hours with Enter, and a time the server refuses is said in the form", async ({ page }, testInfo) => {
+        test.setTimeout(240_000)
+        const { writes } = await open(page, testInfo, "admin")
+        const touch = !!screen.hasTouch
+        const press = (l: ReturnType<Page["locator"]>) => (touch ? l.tap() : l.click())
+        const dialog = await openSettings(page, touch)
+        await press(dialog.getByRole("button", { name: /Add a rule/ }))
+        await dialog.getByLabel("Rule name").fill("Billing tickets")
+        const hours = dialog.getByLabel(/Target, hours/)
+        for (const v of ["4", "0.25", "2"]) {
+          await hours.fill(v)
+          expect(await hours.evaluate((el) => (el as HTMLInputElement).validity.valid), `${v} hours`).toBe(true)
+        }
+        await hours.press("Enter")
+        await expect.poll(() => writes.find((w) => w.method === "POST")?.body).toMatchObject({ name: "Billing tickets", target_minutes: 120 })
+        await expect(dialog.getByRole("group", { name: /Billing tickets/ })).toBeVisible({ timeout: 15_000 })
+        await reviewShot(page, "sla-settings-rule-entered", scheme)
+        expect(writes.filter((w) => w.method === "POST"), "one rule for one Enter").toHaveLength(1)
+
+        // A time the server refuses: said in the form once Save is tried (not while it is typed: the first "0" of
+        // "0.25", CODE-REVIEWER-900's O5), and nothing sent.
+        await press(dialog.getByRole("button", { name: /Add a rule/ }))
+        await dialog.getByLabel("Rule name").fill("Too quick")
+        const form = dialog.locator("form", { has: page.getByLabel(/Target, hours/) })
+        const range = dialog.getByText("A rule's time is between a minute and a year.")
+        await dialog.getByLabel(/Target, hours/).fill("0")
+        await expect(range).toHaveCount(0)
+        await expect(form.getByRole("button", { name: "Save rule" })).toBeDisabled()
+        await dialog.getByLabel(/Target, hours/).press("Enter")
+        await expect(range).toBeVisible()
+        await expect(dialog.getByLabel(/Target, hours/)).toHaveAttribute("aria-invalid", "true")
+        // DESIGN-REVIEWER-7's 1: the line is the hours field's own, 4 px under it and within its edges, at every
+        // width (from sm up the form is two columns, and the line ran under Rule name).
+        const underItsField = async (width: number) => {
+          const field = (await dialog.getByLabel(/Target, hours/).boundingBox())!
+          const line = (await range.boundingBox())!
+          expect(line.x, `${width}: starts under the field`).toBeGreaterThanOrEqual(field.x - 1)
+          expect(line.x + line.width, `${width}: ends under the field`).toBeLessThanOrEqual(field.x + field.width + 1)
+          const gap = line.y - (field.y + field.height)
+          expect(gap, `${width}: 4 px under it`).toBeGreaterThanOrEqual(3)
+          expect(gap, `${width}: 4 px under it`).toBeLessThanOrEqual(5)
+        }
+        await underItsField(page.viewportSize()!.width)
+        // DESIGN-REVIEWER-7's N1: the form's own Cancel and Save rule are a finger's height on a phone.
+        if (touch) {
+          for (const name of ["Cancel", "Save rule"]) {
+            expect((await form.getByRole("button", { name, exact: true }).boundingBox())!.height, `${name} on a phone`).toBeGreaterThanOrEqual(44)
+          }
+        }
+        await reviewShot(page, "sla-settings-rule-range", scheme)
+        if (!touch) {
+          // And at 768, where the two columns first show it.
+          const was = page.viewportSize()!
+          await page.setViewportSize({ width: 768, height: was.height })
+          await expect(range).toBeVisible()
+          await underItsField(768)
+          await reviewShot(page, "sla-settings-rule-range", scheme)
+          await page.setViewportSize(was)
+        }
+        expect(writes.filter((w) => w.method === "POST"), "nothing sent for a time the server refuses").toHaveLength(1)
+        await expectEveryCallAnswered(page)
+      })
+
       test("an admin picks a rule's work types, and the rule the server reads back names them (V-1063)", async ({ page }, testInfo) => {
         test.setTimeout(240_000)
         const { writes } = await open(page, testInfo, "admin", { types: true })

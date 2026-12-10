@@ -15,6 +15,8 @@ const iso = (h: number) => new Date(now.getFullYear(), now.getMonth(), now.getDa
 const standup = { event_uuid: "e1", event_title: "Standup", event_start_time: iso(9), event_end_time: iso(10), event_created_by: { user_uuid: "me", user_name: "Sam" } }
 
 vi.mock("@/hooks/useClientConfig", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/hooks/useClientConfig")>()), useFeature: () => false }))
+// The month read ahead when idle (hooks/useCalendarRange.ts, through axiosInstance): never answered here.
+vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { get: () => new Promise(() => {}) } }))
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) => {
     if (url.includes("/event/getEvents")) return { data: { data: [standup] }, isLoading: false, mutate: vi.fn() }

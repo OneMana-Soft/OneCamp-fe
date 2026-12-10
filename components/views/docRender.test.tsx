@@ -1,6 +1,6 @@
 import * as React from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import { Provider } from "react-redux"
 import { configureStore } from "@reduxjs/toolkit"
 
@@ -81,7 +81,12 @@ vi.mock("@/hooks/useDocSession", () => ({
     },
 }))
 
+// The Inbox badge reads the server's count again once the doc's view is recorded (M6W).
+vi.mock("@/lib/swrMutate", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/swrMutate")>()), appMutate: vi.fn() }))
 import { DocView } from "./DocView"
+import { appMutate } from "@/lib/swrMutate"
+import { INBOX_UNREAD } from "@/lib/activity/inboxRecount"
+import { ProjectsPost } from "@/services/endpoints/projects"
 
 afterEach(cleanup)
 
@@ -187,5 +192,41 @@ describe("presence from the provider", () => {
         expect(samePeople(a, [{ id: "1", name: "Sam", color: "#000" }])).toBe(true)
         expect(samePeople(a, [{ id: "2", name: "Kim", color: "#000" }])).toBe(false)
         expect(samePeople(a, [])).toBe(false)
+    })
+})
+
+// M6: opening a doc clears its Inbox items on the server. The badge moved
+// only on a live Activity event or its 4-minute timer; now it reads the
+// server's count once the view is recorded, and leaves it be when it isn't.
+describe("the Inbox badge, as a doc opens", () => {
+    const viewRecords = () => (postRequest.mock.calls as unknown as Array<[{ apiEndpoint?: string }]>).filter(([o]) => o.apiEndpoint === ProjectsPost.RecordDocView).length
+    const badgeReads = () => vi.mocked(appMutate).mock.calls.filter(([key]) => key === INBOX_UNREAD).length
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+
+    it("reads the server's count again once the view is recorded, and once only", async () => {
+        postRequest.mockClear()
+        vi.mocked(appMutate).mockClear()
+        renderDoc()
+        await waitFor(() => expect(badgeReads()).toBe(1))
+        await settle()
+        expect(viewRecords()).toBe(1)
+        expect(badgeReads()).toBe(1)
+    })
+
+    it("leaves the badge as it is when the view isn't recorded", async () => {
+        postRequest.mockClear()
+        vi.mocked(appMutate).mockClear()
+        postRequest.mockImplementation((async (o: { apiEndpoint?: string }) => {
+            if (o.apiEndpoint === ProjectsPost.RecordDocView) throw new Error("offline")
+            return {}
+        }) as never)
+        try {
+            renderDoc()
+            await waitFor(() => expect(viewRecords()).toBe(1))
+            await settle()
+            expect(badgeReads()).toBe(0)
+        } finally {
+            postRequest.mockImplementation(async () => ({}))
+        }
     })
 })

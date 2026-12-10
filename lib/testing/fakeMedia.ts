@@ -12,13 +12,14 @@ export function fakeTrack(kind: "audio" | "video"): MediaStreamTrack {
     enabled: true,
     muted: false,
     stop: vi.fn(),
+    getConstraints: () => ({}),
     getSettings: () => ({ deviceId: `${kind}-device` }),
     addEventListener: () => {},
     removeEventListener: () => {},
   } as unknown as MediaStreamTrack
 }
 
-class FakeMediaStream {
+export class FakeMediaStream {
   private readonly tracks: MediaStreamTrack[]
   constructor(tracks: MediaStreamTrack[] = []) {
     this.tracks = [...tracks]

@@ -84,7 +84,7 @@ export const BottomMenu = ({ reactions, handleEmojiClick, selectedEmojiIds, self
             ))}
             {canReact && <AddReactionTrigger
                 onReactionSelect={(id) => handleEmojiClick(id)}
-                showCustomReactions={false}
+                showCustomReactions
                 className="size-[26px] rounded-[13px] bg-transparent text-ink-3 ring-1 ring-inset ring-line hover:bg-hover hover:text-ink [&_svg]:size-3.5 pointer-coarse:size-8"
             />}
         </div>

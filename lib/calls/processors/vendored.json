@@ -1,5 +1,5 @@
 {
-  "about": "The files the call effects load at run time, copied out of node_modules into public/ by scripts/vendor-assets.mjs before every build, so this server serves them itself (lib/calls/processors/assets.ts). Each folder names its package's version; calls-assets.test.ts holds them to the installed packages. Each file carries its sha256, which the copy checks: a package that changed under the same version fails the build.",
+  "about": "The files the call effects load at run time, copied out of node_modules (or, for a package with a source, out of that folder in this repo, built by tools/opus-bwe/build.sh) into public/ by scripts/vendor-assets.mjs before every build, so this server serves them itself (lib/calls/processors/assets.ts). Each folder names its package's version; calls-assets.test.ts holds them to the installed packages. Each file carries its sha256, which the copy checks: a package that changed under the same version fails the build.",
   "packages": [
     {
       "pkg": "@mediapipe/tasks-vision",
@@ -54,6 +54,35 @@
           "LICENSE",
           "LICENSE",
           "d91a727fcf7115e66c14fd7430b920baaa2c49f9908d0df473e7d971affcf21a"
+        ]
+      ]
+    },
+    {
+      "pkg": "opus-bwe",
+      "version": "1.6.1",
+      "licence": "BSD-3-Clause",
+      "source": "vendor/opus-bwe@1.6.1",
+      "dir": "calls/vendor/opus-bwe@1.6.1",
+      "files": [
+        [
+          "studio-worklet-170036e7.js",
+          "studio-worklet-170036e7.js",
+          "170036e712b1033d682ec8f60e0ed125472f3840ff5636bdc093d782bdccb492"
+        ],
+        [
+          "bwe-simd-a5884796.wasm",
+          "bwe-simd-a5884796.wasm",
+          "a5884796789b36308e671c7e6b4e2fb561e356e6df45a226127757c53d625d1e"
+        ],
+        [
+          "bwe-53358b4c.wasm",
+          "bwe-53358b4c.wasm",
+          "53358b4cf64c946f4aaec21c4ce955dadc92edd1632a1660d3a65355a435a3b2"
+        ],
+        [
+          "COPYING",
+          "COPYING",
+          "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"
         ]
       ]
     }

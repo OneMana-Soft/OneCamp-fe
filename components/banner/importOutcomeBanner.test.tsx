@@ -124,7 +124,20 @@ describe("the banner that says how an import ended", () => {
     render(<ImportOutcomeBanner isAdmin />)
     expect(screen.getByRole("status").textContent).toMatch(/Your Slack import of Acme stopped: Slack token expired\. And 1 more\./)
     expect(screen.queryByRole("button", { name: /Invite/ })).toBeNull()
-    expect(screen.getByRole("link", { name: "Open imports" }).getAttribute("href")).toBe("/app/admin?tab=import")
+    // Its way to the imports is the notice's action, not words a narrow sheet cuts.
+    const open = screen.getByRole("link", { name: "Open imports" })
+    expect(open.getAttribute("href")).toBe("/app/admin?tab=import")
+    expect(open.closest(".notice-act")).not.toBeNull()
+    expect(screen.getByRole("status").querySelector(".notice-text a")).toBeNull()
+  })
+
+  it("points a finished import with nobody to invite to the imports, from its action", () => {
+    outcomes = [outcome({ people_to_invite: 0 })]
+    render(<ImportOutcomeBanner isAdmin />)
+    const see = screen.getByRole("link", { name: "See imports" })
+    expect(see.getAttribute("href")).toBe("/app/admin?tab=import")
+    expect(see.closest(".notice-act")).not.toBeNull()
+    expect(screen.queryByRole("button", { name: /Invite/ })).toBeNull()
   })
 
   it("is dismissed at once, on the server too", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { readFileSync, readdirSync } from "node:fs"
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { relative, resolve } from "node:path"
 
 /**
@@ -47,5 +47,61 @@ describe("the layers (app/globals.css, THE LAYERS)", () => {
 
   it("define every layer asked for by name: one they lack falls to z-index: auto", () => {
     expect(asked.filter((a) => !defined.has(a.name)).map((a) => `${a.file}: ${a.name}`)).toEqual([])
+  })
+})
+
+/**
+ * A layer is asked for by name, never by number: a style's zIndex of 50 on a
+ * bar portalled to the body (the link bar) put it under every dialog, drawer
+ * and phone sheet, which THE LAYERS lift to 200 and more, so its form opened
+ * under the scrim (UX review 7 Dec, § A 2). Only a tippyOptions object is left
+ * its number: tippy draws inside the editor, in the editor's own stacking.
+ * A component's zIndex prop is a style by another door (dnd-kit's DragOverlay
+ * writes its zIndex={60} into the copy's style, portalled to the body), so the
+ * rule reads zIndex={…} and zIndex="…" as it reads zIndex: in a style.
+ */
+function numericZ(file: string): string[] {
+  // Comments blanked, their lines kept, so a line number is the file's own.
+  const text = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (c) => c.replace(/[^\n]/g, " "))
+  // Each tippyOptions object, from its first brace to the one that closes it.
+  const tippy: [number, number][] = []
+  for (const t of text.matchAll(/tippyOptions\s*=\s*\{/g)) {
+    let depth = 0
+    for (let i = t.index + t[0].length - 1; i < text.length; i++) {
+      depth += text[i] === "{" ? 1 : text[i] === "}" ? -1 : 0
+      if (depth === 0) {
+        tippy.push([t.index, i])
+        break
+      }
+    }
+  }
+  // zIndex: in a style or an object, zIndex={…} or zIndex="…" on a component.
+  return [...text.matchAll(/zIndex\s*(?::|=\s*\{?)\s*["']?(\d+)/g)]
+    .filter((m) => Number(m[1]) !== 0 && !tippy.some(([a, b]) => m.index > a && m.index < b))
+    .map((m) => `${relative(root, file)}:${text.slice(0, m.index).split("\n").length} ${m[0]}`)
+}
+
+describe("a layer in a style or a zIndex prop", () => {
+  it("is a layer's name (var(--z-…)), never a number", () => {
+    expect(files.filter((f) => !f.endsWith(".css")).flatMap(numericZ)).toEqual([])
+  })
+
+  it("finds a number in a style or a prop, and leaves a tippyOptions object's alone", () => {
+    const at = (src: string) => {
+      const dir = resolve(root, "node_modules/.cache/zLayers")
+      mkdirSync(dir, { recursive: true })
+      const f = resolve(dir, "probe.tsx")
+      writeFileSync(f, src)
+      return numericZ(f).length
+    }
+    expect(at(`<div style={{ ...place, zIndex: 50 }} />`)).toBe(1)
+    expect(at(`<motion.div style={{ zIndex: "350" }} />`)).toBe(1)
+    expect(at(`<Bubble tippyOptions={{ duration: 0, popperOptions: { modifiers: [] }, zIndex: 60 }} />`)).toBe(0)
+    expect(at(`<Bubble tippyOptions={{ zIndex: 60 }} /><div style={{ zIndex: 9 }} />`)).toBe(1)
+    expect(at(`<div style={{ zIndex: "var(--z-popover)" }} /><span style={{ zIndex: 0 }} />`)).toBe(0)
+    expect(at(`<DragOverlay className={DRAG_OVERLAY} dropAnimation={null} zIndex={60}>`)).toBe(1)
+    expect(at(`<Overlay zIndex="60" /><Overlay zIndex={ 70 } />`)).toBe(2)
+    expect(at(`<DragOverlay style={{ zIndex: "var(--z-sticky)" }} /><Overlay zIndex={0} />`)).toBe(0)
+    expect(at(`if (el.style.zIndex === "") return`)).toBe(0)
   })
 })

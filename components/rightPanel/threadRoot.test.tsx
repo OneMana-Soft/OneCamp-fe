@@ -18,9 +18,12 @@ vi.mock("@/hooks/useFetch", () => ({
 vi.mock("@/hooks/usePost", () => ({ usePost: () => ({ isSubmitting: false, makeRequest: () => new Promise(() => {}) }) }))
 vi.mock("@/hooks/useUploadFile", () => ({ useUploadFile: () => ({}) }))
 vi.mock("@/components/textInput/textInput", () => ({ default: () => <div data-testid="composer" /> }))
-vi.mock("@/components/rightPanel/messageContent", () => ({
-    MessageContent: ({ content }: { content?: string }) => <div data-testid="root-message">{content}</div>,
-}))
+vi.mock("@/components/rightPanel/messageContent", async () => {
+    const { useContext } = await import("react")
+    const { UnreadSlot } = await import("@/components/conversation/unreadSlot")
+    // data-unread: the panel handed its messages a computer's Mark unread (slack-11 H1).
+    return { MessageContent: ({ content }: { content?: string }) => <div data-testid="root-message" data-unread={useContext(UnreadSlot) ? "" : undefined}>{content}</div> }
+})
 vi.mock("@/components/rightPanel/commentsList", () => ({ CommentsList: () => null }))
 vi.mock("@/components/rightPanel/rightPanelHeader", () => ({ RightPanelHeader: () => <header>Thread</header> }))
 
@@ -68,5 +71,11 @@ describe.each([
         render(<Provider store={store}>{view}</Provider>)
         expect(screen.getByTestId("root-message")).toHaveTextContent("Last week's plan")
         expect(screen.getByTestId("composer")).toBeInTheDocument()
+    })
+    it("hands its messages a computer's Mark unread (Alt-click and More), which task and doc comments never get", () => {
+        answers[OLD] = { data: { data: root } }
+        store.dispatch(openRightPanel(panel))
+        render(<Provider store={store}>{view}</Provider>)
+        expect(screen.getByTestId("root-message")).toHaveAttribute("data-unread")
     })
 })

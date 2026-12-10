@@ -34,3 +34,11 @@ export function lineAt(starts: readonly number[], seconds: number): number {
   })
   return at
 }
+
+/**
+ * The panel's list with a page's lines in it, a page being `size` lines: a page's first answer joins
+ * the end, and a page read again (its lines translated since, ?lang=) takes its own place.
+ */
+export function listPage<T>(list: readonly T[], page: number, size: number, lines: readonly T[]): T[] {
+  return [...list.slice(0, page * size), ...lines]
+}

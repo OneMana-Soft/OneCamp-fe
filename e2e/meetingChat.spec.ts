@@ -37,6 +37,16 @@ test("Chat on a call's own page opens the channel beside the call, and closes it
   const beside = page.getByRole("region", { name: /^Channel, view \d of \d$/ })
   await expect(beside).toBeVisible()
   await expect(chat).toHaveAttribute("aria-pressed", "true")
+  // The conversation narrows the stage under the 56rem the dock draws every
+  // control from (UX review A26d): at 1280 Chat stays in the dock, pressed
+  // (above), and Leave, the dock's last control, stays inside the window.
+  const leave = await page.getByRole("button", { name: "Leave call", exact: true }).boundingBox()
+  const view = page.viewportSize()!
+  expect(leave).not.toBeNull()
+  expect(leave!.x).toBeGreaterThanOrEqual(0)
+  expect(leave!.y).toBeGreaterThanOrEqual(0)
+  expect(leave!.x + leave!.width).toBeLessThanOrEqual(view.width)
+  expect(leave!.y + leave!.height).toBeLessThanOrEqual(view.height)
   // The same call, not a new one: the green room didn't come back, and the
   // stage on screen is the element that was there before Chat.
   await expect(page.getByRole("button", { name: "Join now" })).toHaveCount(0)

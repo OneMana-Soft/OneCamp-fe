@@ -84,3 +84,20 @@ export function transcriptLayout(status: unknown, read: TranscriptRead): "panel"
   if (!read.answered) return "wait"
   return read.failed ? "panel" : "none"
 }
+
+/**
+ * Whether the person may delete a recording, and with it bring it back by
+ * its Undo and correct its transcript's lines, as the server allows
+ * (controllers/Recording inChat, UXA6 item 4): in a direct conversation only
+ * the person who started it (recording_started_by's user_uuid) or a workspace
+ * admin; one read with no starter, an admin only. In a group or a channel the
+ * place's own Delete right stands. Pure.
+ */
+export function mayChangeRecording(
+  rec: { recording_started_by?: { user_uuid?: string } | null } | undefined,
+  { direct, selfId, admin }: { direct: boolean; selfId: string; admin: boolean },
+): boolean {
+  if (!direct || admin) return true
+  const by = rec?.recording_started_by?.user_uuid
+  return !!by && by === selfId
+}

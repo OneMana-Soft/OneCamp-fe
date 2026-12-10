@@ -8,8 +8,12 @@ import type { Grouping } from "@/lib/tasks/grouping"
 
 export interface ListDisplay {
   grouping: Grouping
+  /** A second grouping, splitting each group (linear-30). */
+  subGrouping?: Grouping
   props: RowProp[]
   showCompleted: ShowCompleted
+  /** The saved view last opened in this list (linear-30): the list opens on it again, and keeps its hidden groups per view. Reset forgets it. */
+  view?: string
 }
 
 const KEY = (scope: string) => `oc_list_display:${scope}`
@@ -19,7 +23,7 @@ function read(scope: string, defaults: ListDisplay): ListDisplay {
     const raw = window.localStorage.getItem(KEY(scope))
     if (!raw) return defaults
     const v = JSON.parse(raw) as Partial<ListDisplay>
-    return { grouping: v.grouping ?? defaults.grouping, props: Array.isArray(v.props) ? v.props : defaults.props, showCompleted: v.showCompleted ?? defaults.showCompleted }
+    return { grouping: v.grouping ?? defaults.grouping, subGrouping: v.subGrouping, view: v.view, props: Array.isArray(v.props) ? v.props : defaults.props, showCompleted: v.showCompleted ?? defaults.showCompleted }
   } catch {
     return defaults
   }

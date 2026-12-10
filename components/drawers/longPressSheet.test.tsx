@@ -1,15 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import type { PreviewApi } from "@/components/message/linkPreviewsBody"
+import { pinTestClock } from "@/lib/testing/testClock"
+
+pinTestClock()
 
 // Design v3 chat, C61: the phone's long-press sheet lifts the pressed message
 // above itself as a copy, offers six reactions and three tiles, and keeps Edit
 // and Delete to the message's owner.
+// Who may add a customer request (hooks/useIsMember) reads the signed-in profile: nobody here, so no request row.
+vi.mock("@/hooks/useIsMember", () => ({ useIsMember: () => false, useMemberId: () => null }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock("@/hooks/useCopyToClipboard", () => ({ useCopyToClipboard: () => ({ copy: vi.fn() }) }))
 vi.mock("@/hooks/useLater", () => ({ useSavedEntry: () => undefined, useLaterActions: () => ({ save: vi.fn(async () => {}), remove: vi.fn(async () => {}) }) }))
 vi.mock("@/components/message/chatFace", () => ({ ChatFace: () => <span data-face="" /> }))
 
 const { MessageActionSheet, SHEET_EMOJIS } = await import("./messageActionSheet")
+const { default: LinkPreviewsBody } = await import("@/components/message/linkPreviewsBody")
 
 function sheet(extra: Record<string, unknown> = {}) {
   return render(
@@ -110,6 +117,65 @@ describe("the long-press sheet", () => {
     sheet({ isOwner: true })
     expect(screen.getByRole("button", { name: "Edit message" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Delete message" }).className).toContain("text-danger-ink")
+  })
+
+  // chat P4: a message's link cards come off from its sheet on a phone, for
+  // its sender or an admin (the server checks again); the cards hear the
+  // sheet's event with the message's id. The sheet counts the cards drawn
+  // for the message, not its links: a link with no card offers nothing.
+  describe("Remove preview", () => {
+    const withHtml = (html: string) => ({ name: "Maya Chen", html, createdAt: "2026-10-10T10:31:00Z" })
+    const a = (url: string) => `<a href="${url}">${url}</a>`
+    const card = async (url: string) => ({ data: { data: { url, fetched: true, title: `Launch of ${new URL(url).hostname}`, description: "" } } })
+
+    /** The message's row as the page draws it: its cards, read through this server. */
+    async function row(id: string, html: string, get: (url: string) => Promise<unknown> = card) {
+      const api = { get: vi.fn((_path: string, config: { params: Record<string, string> }) => get(config.params.url)), post: vi.fn(async () => ({})) }
+      render(<LinkPreviewsBody text={html} kind="post" id={id} api={api as unknown as PreviewApi} />)
+      await waitFor(() => expect(document.querySelector("[data-card-skeleton]")).toBeNull())
+    }
+
+    it("offers it for the message's cards to its sender or an admin, and tells the cards", async () => {
+      const { REMOVE_PREVIEWS_EVENT } = await import("@/lib/links/externalLinks")
+      const two = `<p>${a("https://news.example/a")} ${a("https://blog.example/b")} ${a(`${window.location.origin}/app/task/1`)}</p>`
+      await row("p1", two)
+      expect(document.querySelectorAll('[data-previews-of="p1"] [data-link-preview]')).toHaveLength(2)
+      sheet({ preview: withHtml(two), linkPreviewsOf: "p1" })
+      expect(screen.queryByRole("button", { name: /Remove preview/ })).toBeNull()
+      cleanup()
+      const ours = `<p>${a(`${window.location.origin}/app/task/1`)}</p>`
+      await row("p1", ours)
+      sheet({ preview: withHtml(ours), linkPreviewsOf: "p1", isOwner: true })
+      expect(screen.queryByRole("button", { name: /Remove preview/ })).toBeNull()
+      cleanup()
+      const one = `<p>${a("https://news.example/a")}</p>`
+      await row("p2", one)
+      sheet({ preview: withHtml(one), linkPreviewsOf: "p1", isAdmin: true })
+      expect(screen.queryByRole("button", { name: /Remove preview/ })).toBeNull()
+      cleanup()
+      await row("p2", one)
+      sheet({ preview: withHtml(one), linkPreviewsOf: "p2", isAdmin: true })
+      expect(screen.getByRole("button", { name: "Remove preview" })).toBeTruthy()
+      cleanup()
+      const heard = vi.fn()
+      window.addEventListener(REMOVE_PREVIEWS_EVENT, (e) => heard((e as CustomEvent<string>).detail))
+      await row("p1", two)
+      sheet({ preview: withHtml(two), linkPreviewsOf: "p1", isOwner: true, messageText: "a b ours" })
+      fireEvent.click(screen.getByRole("button", { name: "Remove previews" }))
+      await waitFor(() => expect(heard).toHaveBeenCalledWith("p1"))
+    })
+
+    it("offers none while an admin has previews switched off, or for a card that failed to load", async () => {
+      const off = `<p>${a("https://off.example/a")}</p>`
+      await row("p3", off, async (url) => ({ data: { data: { url, fetched: false, reason: "off" } } }))
+      sheet({ preview: withHtml(off), linkPreviewsOf: "p3", isOwner: true })
+      expect(screen.queryByRole("button", { name: /Remove preview/ })).toBeNull()
+      cleanup()
+      const down = `<p>${a("https://down.example/a")}</p>`
+      await row("p4", down, () => Promise.reject(Object.assign(new Error("Request failed with status code 429"), { response: { status: 429 } })))
+      sheet({ preview: withHtml(down), linkPreviewsOf: "p4", isOwner: true })
+      expect(screen.queryByRole("button", { name: /Remove preview/ })).toBeNull()
+    })
   })
 
   it("dims the page with the shared sheet's one scrim, no blur, and buzzes once", async () => {

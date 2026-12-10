@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContextOptions, type Page, type Route } from "@playwright/test"
 import { demoBuild } from "./demoBuild"
+import { computerOnly } from "./devices"
 import { expectHomeSettled, reviewShot, SHOT_THEMES, stubBackend } from "./stubbedApp"
 
 // The card that suggests adding OneCamp to the home screen
@@ -218,6 +219,7 @@ test("a card whose words can't come shows nothing, not a logo alone, at 390 with
 // A computer is never asked, offer or not, and no page's code carries the card:
 // it is fetched only when there is something to suggest.
 test("a computer is never asked, and no page fetches the card's code for it", async ({ browser }, testInfo) => {
+  computerOnly()
   test.setTimeout(120_000)
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   const page = await context.newPage()

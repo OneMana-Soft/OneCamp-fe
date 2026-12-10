@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 const push = vi.fn()
+const prefetch = vi.fn()
 const dispatched: { type: string; payload?: unknown }[] = []
 const setTheme = vi.fn()
 const pause = vi.fn(async () => true)
@@ -17,7 +18,7 @@ vi.mock("react-redux", () => ({
   useSelector: (pick: (s: unknown) => unknown) => pick({ users: { usersStatus: {} } }),
 }))
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: false, isDesktop: true }) }))
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, prefetch }) }))
 // useFetch: an admin's workspace menu reads the plan (PlanRow, planRow.test); here it hasn't come.
 vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: undefined }), useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "me", user_name: "Sam Rivera", user_full_name: "Sam Rivera", user_email_id: "visitor@demo.onemana.dev" } } }) }))
 vi.mock("@/hooks/useLogout", () => ({ useLogout: () => ({ logout: vi.fn() }) }))
@@ -54,6 +55,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 afterEach(() => {
   cleanup()
   push.mockClear()
+  prefetch.mockClear()
   dispatched.length = 0
   focusUntil = null
   pausedUntil = null
@@ -159,6 +161,115 @@ describe("the sidebar's foot", () => {
     open("Profile and settings")
     fireEvent.click(screen.getByRole("menuitem", { name: "More colours" }))
     expect(push).toHaveBeenCalledWith("/app/settings/profile#profile-appearance")
+  })
+
+  // fluid-14: Settings' route payload came at the press (6.7 KB, 15-20 ms on a computer): the right panel's one
+  // preload had gone stale by then. The menu's places (Settings, More colours, Notification schedule) are fetched
+  // in full as it opens: the viewer's own settings routes only, once per open, never per render or per pointer.
+  it("fetches its places' routes as it opens, once per open", () => {
+    const { rerender } = render(<TooltipProvider><SidebarFoot /></TooltipProvider>)
+    expect(prefetch).not.toHaveBeenCalled()
+    open("Profile and settings")
+    const routes = () => prefetch.mock.calls.map(([href]) => href).sort()
+    expect(routes()).toEqual(["/app/settings/notifications", "/app/settings/profile"])
+    for (const [, how] of prefetch.mock.calls) expect(how).toEqual({ kind: "full" })
+    const settings = screen.getByRole("menuitem", { name: /^Settings/ })
+    for (let i = 0; i < 20; i++) {
+      fireEvent.pointerMove(settings)
+      fireEvent.pointerEnter(settings)
+    }
+    rerender(<TooltipProvider><SidebarFoot /></TooltipProvider>)
+    expect(prefetch).toHaveBeenCalledTimes(2)
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    expect(screen.queryByRole("menu")).toBeNull()
+    open("Profile and settings")
+    expect(prefetch).toHaveBeenCalledTimes(4)
+    expect(routes()).toEqual(["/app/settings/notifications", "/app/settings/notifications", "/app/settings/profile", "/app/settings/profile"])
+  })
+
+  it("opens Settings from the keyboard as from a press, and closes", () => {
+    render(<TooltipProvider><SidebarFoot /></TooltipProvider>)
+    open("Profile and settings")
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: /^Settings/ }), { key: "Enter" })
+    expect(push).toHaveBeenCalledWith("/app/settings/profile", { scroll: false })
+    expect(screen.queryByRole("menu")).toBeNull()
+    open("Profile and settings")
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Settings/ }))
+    expect(push).toHaveBeenCalledTimes(2)
+    expect(push.mock.calls[1], "the press opens it as the key did").toEqual(push.mock.calls[0])
+    expect(screen.queryByRole("menu")).toBeNull()
+  })
+
+  // fluid-14: a row that opens a page takes focus out of the menu as it is picked. The page's commit removing a
+  // focused menu (or the trigger focus went back to, which the settings shell drops) recalculated style inside it.
+  it("takes focus out of the menu as a row opens a page, by key or by press, and not back to the trigger", async () => {
+    render(<TooltipProvider><SidebarFoot /></TooltipProvider>)
+    const trigger = screen.getByRole("button", { name: "Profile and settings" })
+    for (const pick of ["key", "press"] as const) {
+      open("Profile and settings")
+      const row = screen.getByRole("menuitem", { name: /^Settings/ })
+      row.focus()
+      let at: Element | null = null
+      push.mockImplementationOnce(() => void (at = document.activeElement))
+      if (pick === "key") fireEvent.keyDown(row, { key: "Enter" })
+      else fireEvent.click(row)
+      expect(at, pick).toBe(document.body)
+      await act(async () => void (await new Promise((r) => setTimeout(r, 20))))
+      expect(document.activeElement, pick).not.toBe(trigger)
+    }
+  })
+
+  // fluid-14: a row's page opens with no scroll of the router's (Next's scroll on navigate read layout inside the
+  // page's commit, and put the page's first card at the scroller's top, below the page's top padding). From a page
+  // at its top the new page starts there anyway; from a page scrolled down, the page scroller goes to 0 in the first
+  // frame that has the new address, before it paints, once. A #card from a page scrolled down keeps the router's
+  // scroll to it. Whether the page sits at its top is read as the menu opens, never in the row's press.
+  it("opens a row's page with no scroll of the router's, and at the scroller's top from a page scrolled down", () => {
+    // The shell's page scroller is the one marked (app/app/LayoutContent): the document itself never scrolls.
+    expect(readFileSync(join(__dirname, "../../../app/app/LayoutContent.tsx"), "utf8")).toMatch(/data-page-scroller=""[\s\S]{0,120}overflow-y-auto/)
+    const scroller = document.body.appendChild(document.createElement("div"))
+    scroller.setAttribute("data-page-scroller", "")
+    let top = 0
+    let reads = 0
+    const writes: number[] = []
+    Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => (reads++, top), set: (v: number) => writes.push(v) })
+    const frames: FrameRequestCallback[] = []
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb))
+    const frame = () => frames.splice(0).forEach((cb) => cb(performance.now()))
+    const start = location.pathname
+    try {
+      render(<TooltipProvider><SidebarFoot /></TooltipProvider>)
+      const rows = [
+        [0, /^Settings/, "/app/settings/profile"],
+        [0, "More colours", "/app/settings/profile#profile-appearance"],
+        [240, /^Settings/, "/app/settings/profile"],
+        [240, "More colours", "/app/settings/profile#profile-appearance"],
+      ] as const
+      for (const [at, row, href] of rows) {
+        top = at
+        push.mockClear()
+        writes.length = 0
+        open("Profile and settings")
+        const readsAtOpen = reads
+        fireEvent.click(screen.getByRole("menuitem", { name: row }))
+        expect(reads, "a layout read in the row's press").toBe(readsAtOpen)
+        const card = href.includes("#")
+        if (at === 240 && card) expect(push).toHaveBeenCalledWith(href)
+        else expect(push).toHaveBeenCalledWith(href, { scroll: false })
+        // Frames before the new page's commit move nothing; the first with its address moves the scroller, once.
+        frame()
+        frame()
+        expect(writes, "the scroller moved before the new page came").toEqual([])
+        history.pushState(null, "", href)
+        frame()
+        frame()
+        expect(writes, `${String(row)} from ${at}px`).toEqual(at === 240 && !card ? [0] : [])
+        history.pushState(null, "", start)
+      }
+    } finally {
+      raf.mockRestore()
+      scroller.remove()
+    }
   })
 
   // Hub critic: Sign out destroys nothing, so it is ink, not danger; and the

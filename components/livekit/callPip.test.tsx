@@ -117,6 +117,27 @@ describe("meet-14: the call in a window of its own, from the dock", () => {
     expect(leave).toHaveBeenCalledTimes(1)
   })
 
+  // UX review A26b: the call's tab is out of sight, so the window is where a recording is seen.
+  it("says the call is being recorded, as the stage does, and only while it is", async () => {
+    const pip = fakeDocumentPip()
+    const { rerender } = render(<VideoControls onDisconnect={() => {}} isRecording recordingSince={Date.now() - 65_000} />)
+    await openFromDock()
+    const body = pip.opened[0].document.body
+    const pill = body.querySelector("[data-recording-pill]")
+    expect(pill?.textContent).toMatch(/^Recording\d+:\d\d$/)
+    rerender(<VideoControls onDisconnect={() => {}} isRecording={false} />)
+    expect(body.querySelector("[data-recording-pill]")).toBeNull()
+  })
+
+  // UX review A26c: the window's switches say what a press does, so they say no pressed state.
+  it("names its switches by what a press does, with no pressed state", async () => {
+    const pip = fakeDocumentPip()
+    render(<VideoControls onDisconnect={() => {}} />)
+    await openFromDock()
+    const controls = within(pip.opened[0].document.body).getByRole("toolbar", { name: "Call controls" })
+    for (const name of ["Unmute", "Turn camera on"]) expect(within(controls).getByRole("button", { name })).not.toHaveAttribute("aria-pressed")
+  })
+
   it("shows whoever spoke last, never you", async () => {
     const pip = fakeDocumentPip()
     others = [{ identity: "priya-1", lastSpokeAt: new Date(Date.now() - 60_000) }, { identity: "ben-1", lastSpokeAt: new Date() }]
@@ -132,7 +153,8 @@ describe("meet-14: the call in a window of its own, from the dock", () => {
     await openFromDock()
     const close = screen.queryByRole("button", { name: "Close picture-in-picture" })
     expect(close, "the dock's control closes it while it's open").not.toBeNull()
-    expect(close).toHaveAttribute("aria-pressed", "true")
+    // Its name says what a press does, so no pressed state (UX review A26c).
+    expect(close).not.toHaveAttribute("aria-pressed")
     act(() => void fireEvent.click(close!))
     expect(pip.opened[0].close).toHaveBeenCalledTimes(1)
     await openFromDock()

@@ -34,6 +34,12 @@ describe("chunk recovery", () => {
       el.dispatchEvent(new Event("error"))
     }
     const script = (src: string) => Object.assign(document.createElement("script"), { src })
+    // One of the page's own tags, as its HTML came with it: made by the parser, never by document.createElement.
+    const parsed = (html: string) => {
+      document.head.insertAdjacentHTML("beforeend", html)
+      const el = document.head.lastElementChild as HTMLElement
+      el.dispatchEvent(new Event("error"))
+    }
     const unhandled = (reason: unknown) => {
       const e = new Event("unhandledrejection")
       Object.defineProperty(e, "reason", { value: reason })
@@ -56,6 +62,8 @@ describe("chunk recovery", () => {
     afterEach(() => {
       for (const [type, fn, opts] of listeners.splice(0)) window.removeEventListener(type, fn, opts)
       delete window.__ocChunk
+      // The early script marks what document.createElement makes: each test's page starts with the browser's own.
+      delete (document as { createElement?: unknown }).createElement
       reload.mockReset()
       probe.mockReset()
       sessionStorage.clear()
@@ -105,7 +113,7 @@ describe("chunk recovery", () => {
       new Function(CHUNK_RECOVERY_SCRIPT)()
       // The network still dead: the page stays (a reload would land on the browser's offline page).
       probe.mockRejectedValue(new TypeError("Failed to fetch"))
-      fail(script("/_next/static/chunks/boot-a.js"))
+      parsed('<script src="/_next/static/chunks/boot-a.js" async=""></script>')
       await vi.waitFor(() => expect(probe).toHaveBeenCalled())
       await new Promise((r) => setTimeout(r, 10))
       expect(reload).not.toHaveBeenCalled()
@@ -113,7 +121,7 @@ describe("chunk recovery", () => {
       let typing = true
       const release = holdReload(() => typing)
       answer(200)
-      fail(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/_next/static/chunks/boot.css" }))
+      parsed('<link rel="stylesheet" href="/_next/static/chunks/boot.css" data-precedence="next">')
       await new Promise((r) => setTimeout(r, 30))
       expect(reload).not.toHaveBeenCalled()
       typing = false
@@ -125,6 +133,42 @@ describe("chunk recovery", () => {
       fail(script("/_next/static/chunks/late.js"))
       await new Promise((r) => setTimeout(r, 30))
       expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    // E2ERACE-1 (HOUSE-1, 9 Dec): every file that failed before load counted as a boot file, so a network drop
+    // during a slow first load failed an idle warm-up chunk too, and the page reloaded once back online. A boot
+    // file is one of the page's own tags; a file a script asked for (the bundler's loader appends a <script> or
+    // a stylesheet <link> it made) is a lazy piece's, before load as after it: only a gone build reloads for it.
+    it("never reloads for a warm-up chunk that failed before load and is there after all; a boot file still does", async () => {
+      vi.spyOn(document, "readyState", "get").mockReturnValue("loading")
+      const add = window.addEventListener.bind(window)
+      vi.spyOn(window, "addEventListener").mockImplementation((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+        listeners.push([type, fn, opts])
+        add(type, fn, opts)
+      })
+      new Function(CHUNK_RECOVERY_SCRIPT)()
+      answer(200)
+      // As Turbopack's loader asks for a chunk: a script and a stylesheet it made.
+      fail(script("/_next/static/chunks/warm-up.js"))
+      fail(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/_next/static/chunks/warm-up.css" }))
+      // Asked about, both (this page ran the early script twice: each run probes once per file).
+      await vi.waitFor(() =>
+        expect(probe.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining([expect.stringMatching(/\/chunks\/warm-up\.js$/), expect.stringMatching(/\/chunks\/warm-up\.css$/)])),
+      )
+      await new Promise((r) => setTimeout(r, 30))
+      expect(reload).not.toHaveBeenCalled()
+      // A gone build still reloads for one.
+      answer(404)
+      fail(script("/_next/static/chunks/warm-gone.js"))
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+      // The page's own tag, failed and there after all: the network's, and the page can't run without it.
+      sessionStorage.clear()
+      answer(200)
+      parsed('<script src="/_next/static/chunks/boot-b.js" async=""></script>')
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2))
+      // What the page's own elements are made of is untouched: a made element is the browser's own kind.
+      expect(document.createElement("script")).toBeInstanceOf(HTMLScriptElement)
+      expect(document.createElement("div", undefined).tagName).toBe("DIV")
     })
 
     it(`gives up after ${CHUNK_PROBE_MS} ms without an answer, and stays`, async () => {

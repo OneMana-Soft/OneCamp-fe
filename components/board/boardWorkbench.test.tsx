@@ -401,10 +401,17 @@ describe("the workbench", () => {
     const [box] = convertForTest([{ type: "rectangle", id: "r1", x: 0, y: 0, width: 80, height: 40 }])
     const s = boardScene([{ ...box, groupIds: ["group-7"] }])
     const scroll = vi.spyOn(s.api, "scrollToContent")
-    render(<BoardWorkbench api={s.api} provider={provider()} boardId="b1" editable synced quiet={false} command={null} style="clean" />)
-    await waitFor(() => expect(scroll).toHaveBeenCalledWith("group-7", { fitToContent: true, animate: true }))
-    expect(window.location.search).toBe("")
-    expect(toast).not.toHaveBeenCalled()
+    // A jump glides unless the person asks for less motion (lib/board/cameraJump); jsdom has no matchMedia, which
+    // lib/reducedMotion reads as "less", so this screen says it has no such wish.
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }))
+    try {
+      render(<BoardWorkbench api={s.api} provider={provider()} boardId="b1" editable synced quiet={false} command={null} style="clean" />)
+      await waitFor(() => expect(scroll).toHaveBeenCalledWith("group-7", { fitToContent: true, animate: true }))
+      expect(window.location.search).toBe("")
+      expect(toast).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("says so when a link's object is no longer on the board, and leaves the view where it was", async () => {

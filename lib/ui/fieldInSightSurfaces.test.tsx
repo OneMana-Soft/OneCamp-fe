@@ -15,6 +15,8 @@ import type { TableField, TableRow } from "@/services/tableService"
 // Drawer, in the shell, do none of it (the phone pair, 11 Nov).
 
 const sight = vi.hoisted(() => ({ on: [] as HTMLElement[], stop: vi.fn() }))
+// Who may add a customer request (hooks/useIsMember) reads the signed-in profile: nobody here, so no request row.
+vi.mock("@/hooks/useIsMember", () => ({ useIsMember: () => false, useMemberId: () => null }))
 vi.mock("@/lib/ui/fieldInSight", async (actual) => ({
   ...(await actual<typeof import("@/lib/ui/fieldInSight")>()),
   fieldInSightRef: (el: HTMLElement | null) => (el ? (sight.on.push(el), sight.stop) : undefined),

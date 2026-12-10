@@ -1,7 +1,7 @@
 "use client"
 
 import type { AddOnAction } from "@/lib/addOns/core"
-import { useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -15,7 +15,8 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
-import { AlarmClock, Copy, Forward, Link, ListTodo, MoreHorizontal, Pencil, Reply, Trash2 } from "@/lib/icons"
+import { DeleteConfirm } from "@/components/message/deleteConfirm"
+import { AlarmClock, Copy, Forward, Link, ListTodo, MoreHorizontal, Pencil, Quote, Reply, Trash2 } from "@/lib/icons"
 import { cn } from "@/lib/utils/helpers/cn"
 import { ACTION_TIP_END } from "@/components/MessageDesktopHover/actionTip"
 import { useLaterActions, useSavedEntry } from "@/hooks/useLater"
@@ -23,7 +24,33 @@ import { reminderChoices } from "@/lib/utils/later"
 import type { LaterTarget } from "@/components/later/SaveForLater"
 import { useToast } from "@/hooks/use-toast"
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
-import { DeleteConfirm } from "@/components/message/deleteConfirm"
+import { canDo, type MessageActionId, type MessageCan } from "@/lib/conversation/messageActions"
+import { loadedMenu, loadMenu } from "@/components/MessageDesktopHover/moreMenuLoad"
+import type { MessageMoreIcons, MessageMoreParts } from "@/components/MessageDesktopHover/messageMoreMenu"
+
+/**
+ * The open menu's icons stay here, in the page's first load, and go to the body as a prop: a lazy
+ * body that drew icons the page lacks would re-key them and re-merge the task panel's pool
+ * (TABLE-282's icon rule). The delete ask's frame (DeleteConfirm) goes the same way: other pages
+ * load it statically, so a body that imported it would give it a copy of its own.
+ */
+const MENU_ICONS: MessageMoreIcons = { quote: Reply, forward: Forward, "copy-link": Link, task: ListTodo, request: Quote, "copy-text": Copy, edit: Pencil, remind: AlarmClock, delete: Trash2 }
+/**
+ * The open menu's drawing pieces go the same way: the trigger loads components/ui/dropdown-menu and
+ * components/ui/button with the page anyway, and a body that imported them made its lazy group reach
+ * @radix-ui/react-popper and floatMark, which re-cut the layout's chunks (MAIN 00:4x 3 Dec).
+ */
+const MENU_PARTS: MessageMoreParts = {
+    DropdownMenuContent,
+    DropdownMenuGroup,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuShortcut,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
+    Button,
+}
 
 interface MessageDesktopDropdownProps {
     setIsDropdownOpen: (open: boolean) => void
@@ -31,6 +58,8 @@ interface MessageDesktopDropdownProps {
     followSlot?: ReactNode
     /** Opens the task form drafted from this message. */
     onMakeTask?: () => void
+    /** Add as a request (linear-25): handed only to a member, where the message can be quoted. */
+    onAddRequest?: () => void
     /** Arms the composer to reply to this message, quoting it. */
     onReply?: () => void
     onForward?: () => void
@@ -46,7 +75,7 @@ interface MessageDesktopDropdownProps {
     memorySlot?: ReactNode
     /** Pin or unpin, drawn where the message is in a conversation (components/conversation/pins). */
     pinSlot?: ReactNode
-    /** Mark unread from here, where the message is in a conversation (components/conversation MarkUnreadMenuItem). */
+    /** Mark unread from here, where the message is in a conversation (conversation/desktopUnread). */
     unreadSlot?: ReactNode
     editMessage: () => void
     isAdmin?: boolean
@@ -56,42 +85,50 @@ interface MessageDesktopDropdownProps {
     triggerClassName?: string
 }
 
-const ITEM_ICON = "text-ink-3"
+/** The menu's rows, which the More trigger lists for the keys (data-actions). */
+const MENU: MessageActionId[] = ["quote", "forward", "copy-link", "task", "request", "remind", "pin", "unread", "copy-text", "follow", "edit", "delete"]
 
-/** "Remind me ›": saves the message to Later with a reminder, one click a time. */
-function RemindMeItems({ target }: { target: LaterTarget }) {
+/**
+ * Fetches it ahead of the press: as a pointer comes near, as the trigger takes focus, as it is pressed, once the page is idle.
+ * The idle fetch is the trigger's hidden build: the rows build the toolbar once, hidden, at the page's idle moment
+ * (components/message/primeActions), so the trigger imports no idle helper of its own (lib/whenIdle is the layout's;
+ * every message page that imported it here re-cut the layout's chunks, MAIN 00:4x 3 Dec).
+ */
+const warm = () => void loadMenu().catch(() => {})
+
+let primed = false
+/**
+ * Fetches the open menu at the page's first quiet moment after a message list has drawn (MAIN 02:5x 3 Dec):
+ * a list whose rows build no toolbar ahead (a task's comments, a doc's thread: components/rightPanel/messageContent)
+ * asks as its rows first mount, so the first press finds the menu here, even on a slow line. Once per page, with
+ * the browser's own idle callback, as the rows' hidden build does (components/message/primeActions): lib/whenIdle
+ * is the layout's, and a page that imported it re-cut the layout's chunks. Browsers without one (and tests) fetch
+ * it on hover, focus or press, as before.
+ */
+export function primeMoreMenu() {
+    if (primed || typeof window.requestIdleCallback !== "function") return
+    primed = true
+    window.requestIdleCallback(warm, { timeout: 2000 })
+}
+
+/** The Remind me row's Later calls, handed to the open menu so its chunk imports no service; runs only while that row is drawn. */
+function useRemind(target: LaterTarget) {
     const saved = useSavedEntry(target.itemType, target.itemId)
     const { save, remind } = useLaterActions()
-    const now = new Date()
-    const pick = (at: Date) =>
+    return (at: Date) =>
         void (saved
             ? remind(saved.id, at)
             : save({ item_type: target.itemType, item_id: target.itemId, link: target.link, title: target.title, context: target.context, remind_at: at.toISOString() })
         ).catch(() => {})
-    return (
-        <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-                <AlarmClock className={ITEM_ICON} aria-hidden="true" /> Remind me…
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="pop-surface w-60 p-1">
-                {reminderChoices(now).map((c) => (
-                    <DropdownMenuItem key={c.key} onSelect={() => pick(c.at)}>
-                        {c.label}
-                        <DropdownMenuShortcut className="tabular-nums">{c.hint}</DropdownMenuShortcut>
-                    </DropdownMenuItem>
-                ))}
-            </DropdownMenuSubContent>
-        </DropdownMenuSub>
-    )
 }
 
 /**
- * A message's More menu (design v3 chat, C20), in four groups: answering it
- * (reply with a quote, forward, copy link), keeping it (make a task, remind
- * me, save to memory, translate, copy text), following it, and changing it
- * (edit, delete). Delete asks in place, inside the menu ("Delete for
- * everyone?"), not in a dialog over the page. Destructive items are danger
- * ink, never a red fill.
+ * A message's More menu (design v3 chat, C20): the trigger, the menu's rule
+ * (lib/conversation/messageActions) and what its rows act with. The open menu
+ * (messageMoreMenu: its four groups, Remind me, the in-place delete ask) is a
+ * chunk of its own, fetched before the press; a press that comes first opens
+ * the menu as the chunk lands, whole, never an empty menu. When it can't come,
+ * the press says so in a lazy overlay's words and the next press asks again.
  */
 export default function MessageDesktopDropdown({
     isOwner,
@@ -99,6 +136,7 @@ export default function MessageDesktopDropdown({
     setIsDropdownOpen,
     followSlot,
     onMakeTask,
+    onAddRequest,
     onReply,
     onForward,
     addOns,
@@ -112,9 +150,22 @@ export default function MessageDesktopDropdown({
     deleteMessage,
     triggerClassName,
 }: MessageDesktopDropdownProps) {
+    const [open, setOpen] = useState(false)
     const [confirming, setConfirming] = useState(false)
+    const Open = loadedMenu()
     const { toast } = useToast()
-    const canDelete = isAdmin || isOwner
+    const trigger = useRef<HTMLButtonElement>(null)
+    // Built hidden: the rows' idle build of the toolbar (primeActions). That build fetches the open menu.
+    useEffect(() => {
+        if (trigger.current?.closest("[hidden]")) warm()
+    }, [])
+    // The registered rows' rule (lib/conversation/messageActions): what this menu was handed, and who you are to it.
+    const can: MessageCan = {
+        isOwner,
+        isAdmin,
+        has: { quote: onReply, forward: onForward, "copy-link": link, task: onMakeTask, request: onAddRequest, remind: laterTarget, pin: pinSlot, unread: unreadSlot, "copy-text": messageText, follow: followSlot },
+    }
+    const on = (id: MessageActionId) => canDo(id, can)
 
     const copy = (text: string, done: string) => {
         void navigator.clipboard?.writeText(text).then(
@@ -123,107 +174,67 @@ export default function MessageDesktopDropdown({
         )
     }
 
-    const answering = Boolean(onReply || onForward || link)
-    const keeping = Boolean(onMakeTask || laterTarget || memorySlot || pinSlot || unreadSlot || addOns?.length || messageText)
+    const show = (next: boolean) => {
+        if (!next) setConfirming(false)
+        setOpen(next)
+        setIsDropdownOpen(next)
+    }
+    const ask = (next: boolean) => {
+        if (!next || loadedMenu()) return show(next)
+        // A press before the chunk is here opens the menu as it lands, whole.
+        void loadMenu().then(
+            () => show(true),
+            () => toast({ title: "Couldn't open More actions", description: "Check your connection, then try again.", variant: "destructive" }),
+        )
+    }
 
     return (
-        <DropdownMenu
-            onOpenChange={(open) => {
-                if (!open) setConfirming(false)
-                setIsDropdownOpen(open)
-            }}
-        >
+        <DropdownMenu open={open} onOpenChange={ask}>
             {/* Labelled by a CSS tip (actionTip.ts): the toolbar this sits in is
                 built on every hover, and a Radix tooltip here cost more than the
                 menu's trigger itself. */}
             <DropdownMenuTrigger asChild>
-                <Button aria-label="More actions" data-tip="More actions" variant="ghost" size="icon" className={cn("h-8 w-8", triggerClassName, ACTION_TIP_END)}>
+                <Button
+                    ref={trigger}
+                    aria-label="More actions"
+                    data-tip="More actions"
+                    data-actions={MENU.filter(on).join(" ")}
+                    variant="ghost"
+                    size="icon"
+                    className={cn("h-8 w-8", triggerClassName, ACTION_TIP_END)}
+                    onPointerEnter={warm}
+                    onPointerDown={warm}
+                    onFocus={warm}
+                >
                     <MoreHorizontal className="size-4" aria-hidden="true" />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="pop-surface w-60 p-1" align="end">
-                {answering && (
-                    <DropdownMenuGroup>
-                        {onReply && (
-                            <DropdownMenuItem onSelect={onReply}>
-                                <Reply className={ITEM_ICON} aria-hidden="true" /> Reply with quote
-                            </DropdownMenuItem>
-                        )}
-                        {onForward && (
-                            <DropdownMenuItem onSelect={onForward}>
-                                <Forward className={ITEM_ICON} aria-hidden="true" /> Forward
-                            </DropdownMenuItem>
-                        )}
-                        {link && (
-                            <DropdownMenuItem onSelect={() => copy(new URL(link, window.location.origin).toString(), "Link copied")}>
-                                <Link className={ITEM_ICON} aria-hidden="true" /> Copy link
-                            </DropdownMenuItem>
-                        )}
-                    </DropdownMenuGroup>
-                )}
-                {answering && keeping && <DropdownMenuSeparator />}
-                {keeping && (
-                    <DropdownMenuGroup>
-                        {onMakeTask && (
-                            <DropdownMenuItem onSelect={onMakeTask}>
-                                <ListTodo className={ITEM_ICON} aria-hidden="true" /> Make a task
-                            </DropdownMenuItem>
-                        )}
-                        {laterTarget && <RemindMeItems target={laterTarget} />}
-                        {pinSlot}
-                        {unreadSlot}
-                        {memorySlot}
-                        {addOns?.map(({ key, label, icon: Icon, busy, run }) => (
-                            <DropdownMenuItem key={key} onSelect={run} disabled={busy}>
-                                <Icon className={ITEM_ICON} aria-hidden="true" /> {label}
-                            </DropdownMenuItem>
-                        ))}
-                        {messageText && (
-                            <DropdownMenuItem onSelect={() => copy(htmlToPreviewText(messageText), "Text copied")}>
-                                <Copy className={ITEM_ICON} aria-hidden="true" /> Copy text
-                            </DropdownMenuItem>
-                        )}
-                    </DropdownMenuGroup>
-                )}
-                {followSlot && (
-                    <>
-                        <DropdownMenuSeparator />
-                        {followSlot}
-                    </>
-                )}
-                {(isOwner || canDelete) && (answering || keeping || followSlot) && <DropdownMenuSeparator />}
-                {isOwner && (
-                    <DropdownMenuItem onSelect={editMessage}>
-                        <Pencil className={ITEM_ICON} aria-hidden="true" /> Edit message
-                    </DropdownMenuItem>
-                )}
-                {canDelete &&
-                    (confirming ? (
-                        <DeleteConfirm className="px-2 pb-1.5 pt-1">
-                            <DropdownMenuItem asChild onSelect={(e) => { e.preventDefault(); setConfirming(false) }}>
-                                <Button size="xs" variant="ghost">
-                                    Cancel
-                                </Button>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem asChild onSelect={deleteMessage}>
-                                <Button size="xs" variant="destructive">
-                                    Delete
-                                </Button>
-                            </DropdownMenuItem>
-                        </DeleteConfirm>
-                    ) : (
-                        <DropdownMenuItem
-                            className="text-danger-ink focus:text-danger-ink [&_svg]:text-danger-ink"
-                            onSelect={(e) => {
-                                // Ask here, in the menu, and keep it open.
-                                e.preventDefault()
-                                setConfirming(true)
-                            }}
-                        >
-                            <Trash2 aria-hidden="true" /> Delete message
-                        </DropdownMenuItem>
-                    ))}
-            </DropdownMenuContent>
+            {Open && (
+                <Open
+                    on={on}
+                    icons={MENU_ICONS}
+                    parts={MENU_PARTS}
+                    deleteConfirm={DeleteConfirm}
+                    onReply={onReply}
+                    onForward={onForward}
+                    onCopyLink={link ? () => copy(new URL(link, window.location.origin).toString(), "Link copied") : undefined}
+                    onMakeTask={onMakeTask}
+                    onAddRequest={onAddRequest}
+                    laterTarget={laterTarget}
+                    useRemind={useRemind}
+                    choices={reminderChoices}
+                    pinSlot={pinSlot}
+                    unreadSlot={unreadSlot}
+                    memorySlot={memorySlot}
+                    addOns={addOns}
+                    onCopyText={messageText ? () => copy(htmlToPreviewText(messageText), "Text copied") : undefined}
+                    followSlot={followSlot}
+                    editMessage={editMessage}
+                    deleteMessage={deleteMessage}
+                    confirming={confirming}
+                    setConfirming={setConfirming}
+                />
+            )}
         </DropdownMenu>
     )
 }

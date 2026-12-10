@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page, type Request, type TestInfo } from "@playwright/test"
 import { reviewShot, SAM, sendOnceReplies, stubBackend, tidy, untilStill, type Answers } from "./stubbedApp"
+import { LONG_PRESS_WITHIN_MS, holdUntil } from "./sheetLayout"
 
 // V-699: on a phone nobody could follow or unfollow a thread. The thread
 // page's bar had only Back and "Thread", and a message's long-press sheet had
@@ -107,14 +108,10 @@ async function shoot(page: Page, name: string) {
 /** A finger held on the thread's message until its sheet opens. */
 async function longPress(page: Page): Promise<Locator> {
   const row = page.locator("[data-message-row]").filter({ hasText: "Launch moved to 10:30." }).first()
-  await page.waitForTimeout(1500) // the list's own settling scroll would cancel a press (useLongPress)
-  const b = (await row.boundingBox())!
-  await page.mouse.move(b.x + b.width / 2, b.y + Math.min(20, b.height / 2))
-  await page.mouse.down()
-  await page.waitForTimeout(900)
-  await page.mouse.up()
   const sheet = page.getByRole("dialog").filter({ hasText: "Message actions" }).first()
-  await expect(sheet).toBeVisible({ timeout: 10_000 })
+  // Held until the sheet is up, then lifted (sheetLayout's holdUntil, which also waits out the list's settling
+  // scroll): a fixed 900 ms hold is a tap on a busy page, where useLongPress's late timer lets the lift go first.
+  await holdUntil(page, row.getByText("Launch moved to 10:30.").first(), sheet, { within: LONG_PRESS_WITHIN_MS })
   // Settled: a row seen in it is where a finger finds it, not where the opening sheet passed it.
   await untilStill(page)
   return sheet

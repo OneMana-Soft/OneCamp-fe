@@ -15,7 +15,9 @@ import {useToast} from "@/hooks/use-toast";
 import {apiErrorMessage} from "@/lib/utils/apiError";
 import {accessOf} from "@/lib/work/access";
 import type {Role} from "@/lib/work/types";
-import {setMemberRole} from "@/services/workAccessService";
+import axiosInstance from "@/lib/axiosInstance";
+import {setMemberRole} from "@/lib/work/workRoles";
+import type {WorkRole} from "@/lib/work/workRolesRead";
 
 
 interface memberContentProp {
@@ -37,7 +39,9 @@ export const ProjectMemberContent: React.FC<memberContentProp> = ({projectId}) =
     const [changing, setChanging] = useState("")
 
     // A role shows at once and goes back, with the server's words, if refused.
-    const changeRole = async (id: string, role: Role) => {
+    // One of the workspace's own (custom) shows by its name; the row keeps its
+    // floor (role), as the server's does.
+    const changeRole = async (id: string, role: Role, custom?: WorkRole) => {
         if (!projectInfo.data) return
         const before = projectInfo.data
         setChanging(id)
@@ -46,11 +50,12 @@ export const ProjectMemberContent: React.FC<memberContentProp> = ({projectId}) =
             data: {
                 ...before.data,
                 project_members: before.data.project_members?.map((m) =>
-                    m.user_uuid === id ? {...m, user_project_role: role, user_is_admin: role === "admin"} : m),
+                    m.user_uuid === id ? {...m, user_project_role: role, user_project_custom_role: custom ? {id: custom.id, name: custom.name} : null,
+                        user_is_admin: role === "admin"} : m),
             },
         }, false)
         try {
-            await setMemberRole(projectId, id, role)
+            await setMemberRole(axiosInstance, projectId, id, custom ? `custom:${custom.id}` : role)
         } catch (err) {
             void projectInfo.mutate(before, false)
             toast({title: apiErrorMessage(err, "Couldn't change their role."), variant: "destructive"})
@@ -230,7 +235,7 @@ export const ProjectMemberContent: React.FC<memberContentProp> = ({projectId}) =
                         handleRemoveMember={handleRemoveMember} blockExitForUUID={projectInfo.data?.data.project_created_by?.user_uuid}
                         renderRole={(user, isCreator) => (
                             <ProjectRolePicker member={user} canChange={access.manage_people} isCreator={isCreator}
-                                busy={changing === user.user_uuid} onChoose={(role) => void changeRole(user.user_uuid, role)}/>
+                                busy={changing === user.user_uuid} onChoose={(role, custom) => void changeRole(user.user_uuid, role, custom)}/>
                         )}/>
 
         </div>

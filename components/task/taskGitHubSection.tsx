@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import type { TaskInfoInterface } from "@/types/task"
 import PRStatusBadge from "@/components/task/PRStatusBadge"
 import { useToast } from "@/hooks/use-toast"
+import { useConfirm } from "@/hooks/useConfirm"
 import { saysWriteFailure } from "@/lib/http/writeSaid";
 
 /** "onemana/app#42" from a GitHub address, or "#42" when it names no repository. Pure. */
@@ -117,6 +118,17 @@ export function TaskGitHubSection({
   onLinkGitHub,
 }: TaskGitHubSectionProps) {
   const { toast } = useToast()
+  const confirm = useConfirm()
+  // One tap unlinked the task for everyone (UX review A20): it asks, saying
+  // what stays on GitHub. The server checks the editor (NeedEditTask).
+  const askUnlink = () =>
+    confirm({
+      title: "Unlink this task from GitHub?",
+      description: "Its issue, pull request and branch stay on GitHub. The task stops syncing with them, and nobody sees them on it here.",
+      confirmText: "Unlink from GitHub",
+      destructive: true,
+      onConfirm: onUnlink,
+    })
 
   const hasAnyLink = task.task_github_issue_url || task.task_github_pr_url || task.task_github_branch
   const canCreatePR = isAdmin && githubConnected && task.task_github_branch && !task.task_github_pr_url
@@ -168,7 +180,7 @@ export function TaskGitHubSection({
                 <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" title="Pull any GitHub comments that haven't been synced into OneCamp yet" onClick={onBackfill}>
                   <Download className="size-3" /> Backfill
                 </Button>
-                <Button variant="ghost" size="sm" className="h-7 text-xs text-danger-ink hover:text-danger-ink" onClick={onUnlink}>
+                <Button variant="ghost" size="sm" className="h-7 text-xs text-danger-ink hover:text-danger-ink" onClick={askUnlink}>
                   Unlink
                 </Button>
               </div>

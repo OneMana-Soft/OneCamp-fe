@@ -13,6 +13,8 @@ pinTestClock()
 // build gives no add-ons (lib/addOns/messages.ts and attachments.ts have no
 // line for the AI's), as here.
 
+// Who may add a customer request (hooks/useIsMember) reads the signed-in profile: nobody here, so no request row.
+vi.mock("@/hooks/useIsMember", () => ({ useIsMember: () => false, useMemberId: () => null }))
 vi.mock("@/lib/addOns/messages", () => vi.importActual("@/lib/addOns/core"))
 vi.mock("@/lib/addOns/attachments", () => vi.importActual("@/lib/addOns/core"))
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: false, isDesktop: true }) }))

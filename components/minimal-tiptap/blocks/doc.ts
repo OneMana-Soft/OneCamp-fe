@@ -196,6 +196,6 @@ registerBlock({
   schema: [],
   shortcuts: [
     { keys: "Mod-p", alt: ["Mod-k"], label: "Search", group: "Doc", order: 26 },
-    { keys: "Mod-Shift-l", label: "Light or dark", group: "Doc", order: 28 },
+    { keys: "Alt-Shift-d", label: "Light or dark", group: "Doc", order: 28 },
   ],
 })

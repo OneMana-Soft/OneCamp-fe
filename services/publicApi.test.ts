@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { publicTrouble, retryAfterSeconds, retryDelayMs, sendFailedText } from "./publicApi"
+import { retryAfterSeconds } from "@/lib/http/retryAfter"
+import { publicTrouble, retryDelayMs, sendFailedText } from "./publicApi"
 
 describe("a failed public call", () => {
   it("is a dead link only when the server said so", () => {

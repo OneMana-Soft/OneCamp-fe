@@ -174,3 +174,37 @@ describe("a disabled control's reason", () => {
     expect(screen.queryByRole("tooltip")).toBeNull()
   })
 })
+
+// UX review 7 Dec, A33: Radix opens the tip for a mouse and the keys, never a finger, so on a phone a dimmed
+// control said nothing. A tap shows the reason, and it goes by itself; a mouse's click still shows none.
+describe("a disabled control's reason under a finger", () => {
+  /** A press as the browser sends it: pointerdown of this kind, then the click. */
+  const press = (el: Element, pointerType: string) => {
+    const down = new Event("pointerdown", { bubbles: true })
+    Object.defineProperty(down, "pointerType", { value: pointerType })
+    act(() => void el.dispatchEvent(down))
+    fireEvent.click(el)
+  }
+
+  it("shows the reason on a tap, then takes it away by itself", async () => {
+    const onClick = vi.fn()
+    render(<Button disabled disabledReason="Pick a project first" aria-label="Attach a file" onClick={onClick} />)
+    const button = screen.getByRole("button", { name: "Attach a file" })
+    // The tip's code is wired to the button once it has come.
+    await waitFor(() => expect(button.getAttribute("data-tip-control")).toBeTruthy())
+    await wait(300)
+    press(button, "touch")
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("Pick a project first"), SOON)
+    expect(onClick).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull(), { timeout: 4000 })
+  })
+
+  it("shows nothing for a mouse's click", async () => {
+    render(<Button disabled disabledReason="Pick a project first" aria-label="Attach a file" />)
+    const button = screen.getByRole("button", { name: "Attach a file" })
+    await wait(300)
+    press(button, "mouse")
+    await wait(600)
+    expect(screen.queryByRole("tooltip")).toBeNull()
+  })
+})

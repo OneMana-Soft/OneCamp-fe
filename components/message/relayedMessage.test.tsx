@@ -23,13 +23,12 @@ vi.mock("@/hooks/useUserInfoState", () => ({ useUserInfoState: () => ({}) }))
 vi.mock("@/components/textInput/textInput", () => ({
   default: ({ content }: { content?: string }) => <div data-testid="body">{content}</div>,
 }))
+// A thread reply's row primes the More menu at its first quiet moment: here, nothing to load.
 vi.mock("@/components/MessageDesktopHover/messageDesktopHoverOptionsForMainChatAndChannel", () => ({
   MessageDesktopHoverOptionsForMainChatAndChannel: () => null,
+  primeMoreMenu: () => {},
 }))
 vi.mock("@/lib/utils/useInternalLinkRouter", () => ({ useInternalLinkRouter: () => undefined }))
-vi.mock("@/components/MessageDesktopHover/messageDesktopHoverOptionsForMainChatAndChannel", () => ({
-  MessageDesktopHoverOptionsForMainChatAndChannel: () => null,
-}))
 // A phone row opens its thread by navigating: a press on a guest's card must not.
 const push = vi.hoisted(() => vi.fn())
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/app/channel/c1" }))

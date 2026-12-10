@@ -23,9 +23,6 @@
     "app/app/templates/page.tsx": {
       "Boards": 1
     },
-    "components/MessageDesktopHover/MessageDesktopDropdown.tsx": {
-      "Reply with quote": 1
-    },
     "components/admin/ExportCard.tsx": {
       "Boards": 1
     },

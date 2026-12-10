@@ -1,7 +1,9 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { describe, expect, it } from "vitest"
+
+import { chainOf, ROUTE_SEGMENTS, routeEntries, walk } from "../scripts/fluidity/reach.mjs"
 
 /**
  * Scroll and spacing invariants for the admin page.
@@ -254,6 +256,33 @@ describe("admin sections load ahead of the click", () => {
         const keys = [...sectionsSource.matchAll(/href: admin\("([^"]+)"\)/g)].map((m) => m[1]).filter((v) => v !== "users")
         const missing = keys.filter((v) => !new RegExp(`(^|\\s)"?${v}"?: \\(\\) =>`, "m").test(preload))
         expect(missing).toEqual([])
+    })
+
+    // A card has two import()s, the page's dynamic() and the preload's, and Turbopack cuts each against what its
+    // importer already holds: the page, its route; the preload, the shell's layouts (it is the settings nav's). A card
+    // that reaches a file the page holds and the shell doesn't is cut twice, the whole card in each file, and the
+    // preload fetches the one the page never asks for (wZ40v's build: WebhooksCard twice, 2 x 40 KB, by the tabs, the
+    // admin hues and the admin endpoints). Moving either import() changes the shell (every route), so the card holds
+    // to this instead, and so does a chunk of its own whose loader it carries (each side's loader would list another
+    // file). The cards named here; the rest are cut by the same rule.
+    const CUT_ONCE = ["components/admin/WebhooksCard.tsx", "components/admin/WebhookDeliveries.tsx"]
+    it("cuts the webhooks card once: it reaches nothing the admin page holds and the settings nav doesn't", () => {
+        type Walked = { files: Map<string, string | null>; packages: Array<[string, string]> }
+        const shellEntries = ["app", "app/app"].flatMap((d) => ROUTE_SEGMENTS.flatMap((n: string) => [".tsx", ".ts"].map((x) => `${d}/${n}${x}`))).filter((f: string) => existsSync(f))
+        const page = walk(routeEntries("app/app/admin/page.tsx")) as Walked
+        const shell = walk(shellEntries) as Walked
+        const specs = (w: Walked) => new Set(w.packages.map(([spec]) => spec))
+        const pagePackages = specs(page)
+        const shellPackages = specs(shell)
+        const pageOnly = (f: string) => page.files.has(f) && !shell.files.has(f)
+        for (const card of CUT_ONCE) {
+            const c = walk([card]) as Walked
+            const files = [...c.files.keys()].filter(pageOnly).map((f) => chainOf(c.files, f))
+            const packages = c.packages.filter(([spec]) => pagePackages.has(spec) && !shellPackages.has(spec)).map(([spec, from]) => `${spec} <- ${from}`)
+            expect([...files, ...packages], card).toEqual([])
+        }
+        // It would see one: the delivery sheet, a chunk of the card's own, draws the page's tabs.
+        expect([...(walk(["components/admin/WebhookDeliverySheet.tsx"]) as Walked).files.keys()].filter(pageOnly)).toEqual(["components/ui/tabs.tsx"])
     })
 })
 

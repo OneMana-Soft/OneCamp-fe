@@ -73,9 +73,8 @@ export function ProjectAttachments({ projectId, projectName, canLink = false }: 
     }
 
     const links = useEntityLinks("project", projectId)
-    const { linked, loading, nothing } = filesTabState(p, links)
+    const { linked, loading, failed, nothing } = filesTabState(p, links)
     const mayLink = canLink && !links.forbidden
-    const failed = !!p.list.isError && !p.list.data
     const shown = React.useMemo(() => shownFiles(p.files, type, sort, query), [p.files, type, sort, query])
     const filtering = type !== "all" || !!query.trim()
     const empty = !loading && !failed && nothing
@@ -257,7 +256,7 @@ export function ProjectAttachments({ projectId, projectName, canLink = false }: 
                                     <ProjectBoardsLink projectId={projectId} boards={links.boards.length} className="ml-auto" />
                                 </div>
                                 <div className="flex max-w-xl flex-col gap-1.5">
-                                    <LinkedItemsList docs={links.docs} boards={links.boards} canEdit={mayLink} onRemove={links.removeLink} />
+                                    <LinkedItemsList docs={links.docs} boards={links.boards} canEdit={mayLink} onRemove={links.removeLink} onRelink={links.addLink} />
                                 </div>
                             </section>
                         )}

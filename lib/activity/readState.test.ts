@@ -64,6 +64,38 @@ describe("the rows the badge counted", () => {
     expect(isUnread({ ...reaction, unread: false }, keyOf(reaction), new Set(), undefined, c())).toBe(true)
   })
 
+  // fluid-02: the Inbox opened from the app drew itself twice, the second
+  // time only to read what's kept, which a page drawn here reads at once.
+  it("start from what's kept when drawn in the browser, in the first render: no second render to read it in", () => {
+    const first = renderHook(() => useReadState())
+    act(() => first.result.current.mark([keyOf(at("p-2"))], true))
+    act(() => first.result.current.keep([at("p-3", { unread: true })]))
+    let renders = 0
+    const second = renderHook(() => {
+      renders++
+      return useReadState()
+    })
+    expect(second.result.current.read.has(keyOf(at("p-2")))).toBe(true)
+    expect(second.result.current.counted.has(keyOf(at("p-3")))).toBe(true)
+    expect(renders).toBe(1)
+  })
+
+  it("keep the server's empty start while hydrating, and read what's kept after it", () => {
+    const first = renderHook(() => useReadState())
+    act(() => first.result.current.mark([keyOf(at("p-4"))], true))
+    const seen: boolean[] = []
+    const hydrated = renderHook(
+      () => {
+        const marks = useReadState()
+        seen.push(marks.read.has(keyOf(at("p-4"))))
+        return marks
+      },
+      { hydrate: true },
+    )
+    expect(seen[0]).toBe(false)
+    expect(hydrated.result.current.read.has(keyOf(at("p-4")))).toBe(true)
+  })
+
   it("are the same in every tab and after a reload, bounded, and kept for this visit when storage fails", () => {
     const first = renderHook(() => useReadState())
     act(() => first.result.current.keep([at("p-1", { unread: true })]))

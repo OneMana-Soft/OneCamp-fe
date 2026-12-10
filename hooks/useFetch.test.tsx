@@ -45,7 +45,7 @@ afterEach(() => {
 describe("a read the network leaves unanswered while the app is offline", () => {
   it("is still on its way, not a failure, and raises no toast", async () => {
     offline()
-    const get = vi.spyOn(axiosInstance, "get").mockRejectedValue(unplugged())
+    const get = vi.spyOn(axiosInstance, "request").mockRejectedValue(unplugged())
     const { result } = read()
     await waitFor(() => expect(get).toHaveBeenCalled())
     await aBeat()
@@ -58,7 +58,7 @@ describe("a read the network leaves unanswered while the app is offline", () => 
     offline()
     let answer: (value: unknown) => void = () => {}
     const get = vi
-      .spyOn(axiosInstance, "get")
+      .spyOn(axiosInstance, "request")
       .mockRejectedValueOnce(unplugged())
       .mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
     const { result } = read()
@@ -79,7 +79,7 @@ describe("a read the network leaves unanswered while the app is offline", () => 
 describe("a read the network leaves unanswered while the app is online", () => {
   for (const [what, error] of [["a miss", unplugged], ["a timeout", timedOut]] as const) {
     it(`fails as ever (${what})`, async () => {
-      vi.spyOn(axiosInstance, "get").mockRejectedValue(error())
+      vi.spyOn(axiosInstance, "request").mockRejectedValue(error())
       const { result } = read()
       await waitFor(() => expect(result.current.isError).toBeTruthy())
       expect(result.current.isLoading).toBe(false)
@@ -90,7 +90,7 @@ describe("a read the network leaves unanswered while the app is online", () => {
 describe("a read the server answers with a failure", () => {
   for (const status of [403, 404, 500]) {
     it(`fails as ever (${status})`, async () => {
-      vi.spyOn(axiosInstance, "get").mockRejectedValue(answeredWith(status))
+      vi.spyOn(axiosInstance, "request").mockRejectedValue(answeredWith(status))
       const { result } = read()
       await waitFor(() => expect(result.current.isError).toBeTruthy())
       expect(result.current.isLoading).toBe(false)
@@ -103,7 +103,7 @@ describe("a read the server answers with a failure", () => {
 // for a re-read that brought nothing new (a phone's whole task page each time). It comes with the answer instead.
 describe("when a read's answer was asked for", () => {
   it("comes with the answer, and a re-read that brings the same answer draws nothing", async () => {
-    vi.spyOn(axiosInstance, "get").mockImplementation(() => Promise.resolve({ data: { msg: "ok" } }))
+    vi.spyOn(axiosInstance, "request").mockImplementation(() => Promise.resolve({ data: { msg: "ok" } }))
     let draws = 0
     const asked = Date.now()
     const { result } = renderHook(
@@ -126,7 +126,7 @@ describe("when a read's answer was asked for", () => {
     expect(draws - settled, "draws for a re-read with the same answer").toBe(0)
     expect(result.current).toBe(answer)
     // A new answer comes with the time it was asked for.
-    vi.mocked(axiosInstance.get).mockImplementation(() => Promise.resolve({ data: { msg: "changed" } }))
+    vi.mocked(axiosInstance.request).mockImplementation(() => Promise.resolve({ data: { msg: "changed" } }))
     vi.spyOn(Date, "now").mockReturnValue(asked + 120_000)
     await act(async () => {
       await result.current.mutate()

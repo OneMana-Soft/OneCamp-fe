@@ -16,12 +16,13 @@ import type { UserProfileInterface } from "@/types/user"
  * it's shown (lib/realtime, counted per surface) and gives its composer the
  * conversation to write to (ComposerHost).
  *
- * Step 1 (A1): it holds today's per-kind view (ChannelView, ChatView,
- * GroupChatView) as its child; CHAT-A1B moves them in, and the per-kind views
- * go. New conversation behaviour belongs here, not in a per-kind view
- * (app/chatStacks.test.ts refuses new imports of their internals). A DM's
- * conversation is null until who reads it is known: its view shows as it
- * always did meanwhile.
+ * Its child is the kind's adapter over the one conversation body
+ * (components/conversation: ChannelConversation, DmConversation,
+ * GroupConversation); the per-kind views are gone (lib/conversation/
+ * oneEngine.test.ts). New conversation behaviour belongs here or in the body,
+ * not in a kind's adapter (app/chatStacks.test.ts refuses new imports of the
+ * stacks' internals). A DM's conversation is null until who reads it is
+ * known: its body shows as it always did meanwhile.
  */
 export function ConversationView({ conversation, children }: { conversation: ConversationRef | null; children: ReactNode }) {
     useConversationStream(conversation)

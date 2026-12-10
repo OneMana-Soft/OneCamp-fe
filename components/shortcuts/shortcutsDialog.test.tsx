@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => pathname }))
 
 import { ShortcutsDialog, combosOf, openShortcuts, pieces, pressedMatches, pressedOf } from "./ShortcutsDialog"
 import { CALENDAR_KEYS } from "@/lib/calendar/keys"
+import { loadKeys } from "@/hooks/useAppKeys"
 
 // Design v3 (shell §K, mock M7): a 720px dialog with a filter that takes the
 // focus, two columns of groups titled as the palette titles its groups, v3 kbd
@@ -20,16 +21,20 @@ afterEach(() => {
   pathname = null
 })
 
-const openList = () => {
+// The list's rows come from the key table, loaded as it opens (hooks/useAppKeys loadKeys); the shell loads it when idle.
+// The Work Commands' words (lib/work/workWords) load beside it as it opens, so the list is read once its groups are there.
+beforeAll(async () => void (await Promise.all([loadKeys(), import("@/lib/work/workWords")])))
+const openList = async () => {
   render(<ShortcutsDialog />)
-  act(() => openShortcuts())
+  await act(async () => openShortcuts())
+  await screen.findAllByRole("heading", { level: 3 })
 }
 
 describe("the keyboard shortcuts list", () => {
-  it("titles its groups as the palette titles its groups, in v3's order", () => {
-    openList()
+  it("titles its groups as the palette titles its groups, in v3's order", async () => {
+    await openList()
     const headings = screen.getAllByRole("heading", { level: 3 })
-    expect(headings.map((h) => h.textContent)).toEqual(["Everywhere", "Go to", "Calendar", "Lists and boards", "Split view", "Composer"])
+    expect(headings.map((h) => h.textContent)).toEqual(["Everywhere", "Go to", "Calendar", "Conversation", "Lists and boards", "Split view", "Composer"])
     const command = readFileSync(resolve(__dirname, "../ui/command.tsx"), "utf8")
     expect(command).toMatch(/\[&_\[cmdk-group-heading\]\]:font-medium/)
     for (const h of headings) {
@@ -39,8 +44,8 @@ describe("the keyboard shortcuts list", () => {
     }
   })
 
-  it("is 720px at r16 on e4, in two columns", () => {
-    openList()
+  it("is 720px at r16 on e4, in two columns", async () => {
+    await openList()
     const dialog = document.querySelector("[data-shortcuts-dialog]")!
     expect(dialog.className).toMatch(/max-w-\[720px\]/)
     // Design v3 (admin §8 H2): the dialog primitive writes its 16px as rounded-[16px].
@@ -49,8 +54,8 @@ describe("the keyboard shortcuts list", () => {
     expect(document.querySelector("[data-shortcut-columns]")!.className).toMatch(/md:grid-cols-2/)
   })
 
-  it("scrolls its list alone, under a header and filter that stay, faded at its ends with room after the last row", () => {
-    openList()
+  it("scrolls its list alone, under a header and filter that stay, faded at its ends with room after the last row", async () => {
+    await openList()
     const dialog = document.querySelector("[data-shortcuts-dialog]")!
     const list = document.querySelector("[data-shortcut-columns]")!
     expect(dialog.className).toMatch(/\boverflow-hidden\b/)
@@ -61,13 +66,13 @@ describe("the keyboard shortcuts list", () => {
     expect(list.className).toMatch(/\bpb-8\b/)
   })
 
-  it("opens with the focus in the filter, not on the close button", () => {
-    openList()
+  it("opens with the focus in the filter, not on the close button", async () => {
+    await openList()
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Filter shortcuts" }))
   })
 
-  it("narrows by what a shortcut does, and by its key", () => {
-    openList()
+  it("narrows by what a shortcut does, and by its key", async () => {
+    await openList()
     const filter = screen.getByRole("textbox", { name: "Filter shortcuts" })
     fireEvent.change(filter, { target: { value: "inbox" } })
     expect(screen.getByText("Inbox")).toBeTruthy()
@@ -78,17 +83,18 @@ describe("the keyboard shortcuts list", () => {
     expect(screen.getByText(/No shortcut matches/)).toBeTruthy()
   })
 
-  it("names My tasks in sentence case, and shows G then I for Inbox with G A as another way", () => {
-    openList()
+  it("names My tasks in sentence case, and shows G then I for Inbox with G A as another way", async () => {
+    await openList()
     expect(screen.getByText("My tasks")).toBeTruthy()
     const inbox = screen.getByText("Inbox").closest("li")!
-    expect(inbox.textContent).toBe("InboxGthenIorGthenA")
-    expect(inbox.querySelectorAll("kbd")).toHaveLength(4)
+    // The table's Ctrl+Shift+M (Slack's) first.
+    expect(inbox.textContent).toBe("InboxCtrlShiftMorGthenIorGthenA")
+    expect(inbox.querySelectorAll("kbd")).toHaveLength(7)
     expect(screen.getByText("Mail").closest("li")!.textContent).toMatch(/GthenE/)
   })
 
-  it("lights the row of a pressed combination, without doing it", () => {
-    openList()
+  it("lights the row of a pressed combination, without doing it", async () => {
+    await openList()
     const palette = vi.fn()
     document.addEventListener("keydown", palette)
     fireEvent.keyDown(window, { key: "k", ctrlKey: true })
@@ -103,14 +109,14 @@ describe("the keyboard shortcuts list", () => {
 // VD-34, FE-F-3: the calendar's keys were only in its tooltips. "?" on the
 // calendar opens the list on a Calendar group made from the table it binds.
 describe("the calendar's group", () => {
-  it("comes first on the calendar, and after Go to elsewhere", () => {
+  it("comes first on the calendar, and after Go to elsewhere", async () => {
     pathname = "/app/calendar"
-    openList()
+    await openList()
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent).slice(0, 3)).toEqual(["Calendar", "Everywhere", "Go to"])
   })
 
-  it("lists every key the calendar binds, with its other keys", () => {
-    openList()
+  it("lists every key the calendar binds, with its other keys", async () => {
+    await openList()
     const rows = Array.from(document.querySelectorAll('[data-shortcut-group="Calendar"] li'))
     expect(rows.map((r) => r.querySelector("span")?.textContent)).toEqual(CALENDAR_KEYS.map((r) => r.label))
     expect(screen.getByText("Next day, week or month").closest("li")!.textContent).toBe("Next day, week or monthJorN")
@@ -127,12 +133,12 @@ describe("a page's own group", () => {
   it("comes first while the page shows it, and goes with the page", async () => {
     const { showPageKeys } = await import("@/lib/shortcuts/pageGroups")
     const hide = showPageKeys({ title: "This call", rows: [{ keys: "M or Ctrl/⌘ + D", does: "Turn your microphone on or off" }] })
-    openList()
+    await openList()
     expect(screen.getAllByRole("heading", { level: 3 })[0].textContent).toBe("This call")
     expect(screen.getByText("Turn your microphone on or off")).toBeTruthy()
     cleanup()
     hide()
-    openList()
+    await openList()
     expect(screen.queryByRole("heading", { level: 3, name: "This call" })).toBeNull()
   })
 
@@ -140,7 +146,7 @@ describe("a page's own group", () => {
   // pressed before it lands opened a list that never took them.
   it("joins a list already open, first, when the page's keys come after it opened, and leaves it with them", async () => {
     const { showPageKeys } = await import("@/lib/shortcuts/pageGroups")
-    openList()
+    await openList()
     expect(screen.queryByRole("heading", { level: 3, name: "Tables" })).toBeNull()
     let hide = () => {}
     act(() => {
@@ -193,8 +199,8 @@ describe("opening the list", () => {
     doc.remove()
   })
 
-  it("lists the ways it opens, and lights them when pressed", () => {
-    openList()
+  it("lists the ways it opens, and lights them when pressed", async () => {
+    await openList()
     const row = screen.getByText("This list").closest("li")!
     expect(row.textContent).toBe("This list?orCtrl/orF1")
     fireEvent.keyDown(window, { key: "/", ctrlKey: true })

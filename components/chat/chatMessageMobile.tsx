@@ -7,7 +7,6 @@ import { useDispatch } from "react-redux";
 import { openUI, closeUI } from "@/store/slice/uiSlice";
 import { StandardReaction, SyncCustomReaction } from "@/types/reaction";
 import { app_chat_path } from "@/types/paths";
-import { usePathname } from "next/navigation";
 import { useAppRouter } from "@/lib/navigation/appRouter";
 import { GetEndpointUrl } from "@/services/endPoints";
 import { useCallback, useMemo } from "react";
@@ -26,6 +25,8 @@ import { makeTaskAction } from "@/lib/task/makeTaskAction";
 import { useEditInPlace } from "@/hooks/useEditInPlace";
 
 interface ChatMessageProps {
+    /** The person the DM is with, from its list: never the address. */
+    otherUserUUID: string
     chatInfo: ChatInfo
     isAdmin?: boolean
     addReaction: (emojiId: string, reactionId: string) => void
@@ -41,7 +42,7 @@ interface ChatMessageProps {
 }
 
 
-export const ChatMessageMobile = ({chatInfo, isAdmin, addReaction, removeReaction, removeChat, updateChat, priority, continued = false, arrived = false}: ChatMessageProps) => {
+export const ChatMessageMobile = ({otherUserUUID, chatInfo, isAdmin, addReaction, removeReaction, removeChat, updateChat, priority, continued = false, arrived = false}: ChatMessageProps) => {
 
     const dispatch = useDispatch();
 
@@ -49,7 +50,6 @@ export const ChatMessageMobile = ({chatInfo, isAdmin, addReaction, removeReactio
 
     const copyToClipboard = useCopyToClipboard()
 
-    const otherUserUUID = usePathname().split('/')[3]
 
     // An edit in place, opened again with what was typed when its save fails (F-06).
     const edit = useEditInPlace(updateChat);
@@ -88,7 +88,7 @@ export const ChatMessageMobile = ({chatInfo, isAdmin, addReaction, removeReactio
                 onReactionSelect(reaction: StandardReaction | SyncCustomReaction): void {
                     handleEmojiClick(reaction.id)
                 },
-                showCustomReactions: false
+                showCustomReactions: true
             }
         }))
 

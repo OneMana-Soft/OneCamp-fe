@@ -16,6 +16,11 @@ vi.mock("@/hooks/usePhone", () => ({ usePhone: () => media.phone }))
 const { TaskBoard } = await import("@/components/kanbanComponents/TaskBoard")
 import type { StatusCategory, StatusOption } from "@/lib/taskStatus"
 import type { TaskInfoInterface } from "@/types/task"
+import { loadMenuOnDemand } from "@/components/ui/menuOnDemandLazy"
+
+// The menus' code is in before the first press: a press made earlier is kept
+// and opens the menu when the code lands (components/ui/menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 const status = (value: StatusCategory, label: string): StatusOption => ({ value, label, category: value, custom: false, color: "" })
 const ALL = [status("backlog", "Backlog"), status("todo", "To do"), status("inProgress", "In progress"), status("done", "Done"), status("canceled", "Cancelled")]

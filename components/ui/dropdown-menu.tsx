@@ -49,7 +49,7 @@ export function pressHandlers<E extends Element>(
 
 const DropdownMenuTrigger = ({ asChild, children, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) => (
   <DropdownMenuPrimitive.Trigger asChild {...props}>
-    <Press>{asChild ? children : <button>{children}</button>}</Press>
+    <Press>{asChild ? children : <button type="button">{children}</button>}</Press>
   </DropdownMenuPrimitive.Trigger>
 )
 

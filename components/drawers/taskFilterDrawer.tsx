@@ -79,7 +79,7 @@ export function TaskFilterDrawer({ drawerOpenState, setOpenState }: DocOptionsDr
 
     const {
         handleSubmit,
-        formState: { errors },
+        formState: { errors, isDirty },
         watch,
         setValue,
         reset,
@@ -118,8 +118,9 @@ export function TaskFilterDrawer({ drawerOpenState, setOpenState }: DocOptionsDr
         setOpenState(false)
     }
 
-    const closeDrawer = () => {
-        setOpenState(false)
+    // The sheet's onOpenChange: only a close closes it (any call did, whatever it said).
+    const closeDrawer = (open: boolean) => {
+        if (!open) setOpenState(false)
     }
 
     const handleClear = () => {
@@ -140,6 +141,7 @@ export function TaskFilterDrawer({ drawerOpenState, setOpenState }: DocOptionsDr
                     scope={taskViewScope()}
                     withColumns={false}
                     current={{ filters: taskFiltersAndSorts?.filters ?? [], sort: taskFiltersAndSorts?.sort ?? [] }}
+                    unapplied={isDirty}
                     apply={(v) => {
                         dispatch(updateMyTaskSortingAndFiltering({ filters: v.filters as filterInterface[], sort: v.sort as sortInterface[] }))
                         setOpenState(false)
@@ -156,7 +158,7 @@ export function TaskFilterDrawer({ drawerOpenState, setOpenState }: DocOptionsDr
                     value={currentSortValue}
                     onValueChange={(value) => {
                             const parsedSort = JSON.parse(value)
-                            setValue("sort", parsedSort as FilterFormValues["sort"])
+                            setValue("sort", parsedSort as FilterFormValues["sort"], { shouldDirty: true })
 
                     }}
                     className="space-y-4"
@@ -197,7 +199,7 @@ export function TaskFilterDrawer({ drawerOpenState, setOpenState }: DocOptionsDr
                                     const newValues = checked
                                         ? [...currentValues, option.uid || ""]
                                         : currentValues.filter((val) => val !== (option.uid || ""))
-                                    setValue(fieldName, newValues)
+                                    setValue(fieldName, newValues, { shouldDirty: true })
                                 }}
                                 value={option.uid}
                                 className="h-5 w-5 border-gray-600"
@@ -231,7 +233,7 @@ export function TaskFilterDrawer({ drawerOpenState, setOpenState }: DocOptionsDr
                                 const newValues = checked
                                     ? [...currentValues, option.id]
                                     : currentValues.filter((val) => val !== option.id)
-                                setValue(fieldName, newValues)
+                                setValue(fieldName, newValues, { shouldDirty: true })
                             }}
                             value={option.id}
                             className="h-5 w-5 border-gray-600"

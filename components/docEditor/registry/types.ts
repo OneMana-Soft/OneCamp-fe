@@ -26,6 +26,7 @@ import type { Message, Target } from '@/lib/conversation/types'
 import type { CalendarEvent } from '@/lib/calendar/types'
 import type { CalendarView } from '@/components/calendar/calendarApp'
 import type { WorkAccess, WorkTask } from '@/lib/work/types'
+import type { Get } from '@/lib/emoji/customEmoji'
 
 /** The editors a block can ship in. The guest viewer's schema always equals the doc editor's (I4). */
 export type EditorKind = 'doc' | 'guest' | 'chat' | 'task'
@@ -149,6 +150,12 @@ export interface BlockContext {
     profileKey?: string
   }
   provider?: HocuspocusProvider
+  /**
+   * The API's get, for what an editor reads from a chunk that never imports
+   * the app's core: the `:` suggestions' custom emoji (chat B25b,
+   * lib/emoji/customEmoji). Without it they offer emoji-mart's alone.
+   */
+  customFrom?: Get
 }
 
 /** One block: everything every surface needs to know about it, in one place. */
@@ -322,6 +329,8 @@ export interface PanelSpec {
 /** A dialog opened from the doc, loaded when first opened. */
 export interface DialogSpec {
   id: string
+  /** What it is, in the person's words ("version history"), for "Couldn't open …" when its code can't come. */
+  what: string
   edition: Edition
   load(): Promise<{ default: ComponentType<{ docId: string; onClose(): void }> }>
 }

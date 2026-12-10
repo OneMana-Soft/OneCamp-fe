@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs"
 
-import { expect, test, type Locator, type Page, type Request, type Route, type TestInfo } from "@playwright/test"
+import { expect, test, type APIResponse, type Locator, type Page, type Request, type Route, type TestInfo } from "@playwright/test"
 
 import { SAM, docInfo, expectEveryCallAnswered, expectHomeSettled, stubBackend } from "./stubbedApp"
 
@@ -71,19 +71,35 @@ async function shot(page: Page, name: string, theme: string) {
   await page.screenshot({ path: `${dir}/${name}-${page.viewportSize()?.width}-${theme}.png` })
 }
 
-/** Every script the page asks for from now on waits until let go, one at a time or all. */
+/**
+ * Every script the page asks for from now on waits until let go, one at a time or all. One that carries WhenField's
+ * own code waits for all(): one() lets go only the others. Under load the custom time drew its hold later than the
+ * 200 ms between one()s, so the next one() let WhenField's script go too, and the field came before the hold was
+ * ever seen (whenInWordsHosts:158 failed 3 of 5 at 4 workers, E2ERACE-2, 9 Dec).
+ */
 async function holdScripts(page: Page) {
-  const held: Route[] = []
+  const held: { route: Route; response: APIResponse; field: boolean }[] = []
   const pattern = "**/_next/static/chunks/**"
-  await page.route(pattern, (route) => void held.push(route))
+  // A script still on its way from the server when all() lets the rest go is let go as it comes.
+  let gone = false
+  await page.route(pattern, async (route) => {
+    const response = await route.fetch()
+    const field = /"data-slot":\s*"when-field"/.test(await response.text())
+    if (gone) return route.fulfill({ response })
+    held.push({ route, response, field })
+  })
   return {
     held,
     async one() {
-      await held.shift()?.continue()
+      const at = held.findIndex((h) => !h.field)
+      if (at < 0) return
+      const [h] = held.splice(at, 1)
+      await h.route.fulfill({ response: h.response })
     },
     async all() {
+      gone = true
       await page.unroute(pattern)
-      for (const r of held.splice(0)) await r.continue()
+      for (const h of held.splice(0)) await h.route.fulfill({ response: h.response })
     },
   }
 }

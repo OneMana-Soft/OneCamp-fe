@@ -112,13 +112,28 @@ for (const size of sizes) {
       await press(page, size, dialog.getByRole("button", { name: from }))
       await press(page, size, page.getByRole("menuitem", { name: to }))
     }
+    // A choice that takes edit away asks first (UX review A20): Cancel sends
+    // nothing and keeps the choice; Change who edits sends it. Giving edit
+    // back is one tap.
+    const ask = page.getByRole("alertdialog", { name: "Change who edits this table?" })
     await choose("Everyone who can open it", /^Only managers/)
+    await expect(ask).toBeVisible()
+    await expect(ask).toContainText("only its owner and admins edit its rows")
+    await press(page, size, ask.getByRole("button", { name: "Cancel" }))
+    await expect(ask).toHaveCount(0)
+    expect(server.editingAsks).toEqual([])
+    await expect(dialog.getByRole("button", { name: "Everyone who can open it" })).toBeVisible()
+    await choose("Everyone who can open it", /^Only managers/)
+    await press(page, size, ask.getByRole("button", { name: "Change who edits" }))
     await expect.poll(() => server.editingAsks, { timeout: 15_000 }).toEqual([{ general: "comment" }])
     await expect(dialog.getByRole("button", { name: "Only managers" })).toBeVisible()
     await choose("Only managers", /^Everyone who can open it/)
     await expect.poll(() => server.editingAsks.length, { timeout: 15_000 }).toBe(2)
     expect(server.editingAsks[1]).toEqual({ general: "edit" })
+    await expect(ask).toHaveCount(0)
     await choose("Everyone who can open it", /^Only people I choose/)
+    await expect(ask).toContainText("until you choose the people who edit")
+    await press(page, size, ask.getByRole("button", { name: "Change who edits" }))
     await expect.poll(() => server.editingAsks.length, { timeout: 15_000 }).toBe(3)
     expect(server.editingAsks[2]).toEqual({ general: "comment" })
     // Chosen people are added from the shared invite box, under the card.

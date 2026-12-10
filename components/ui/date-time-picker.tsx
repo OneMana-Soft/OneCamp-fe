@@ -7,6 +7,8 @@ import { Calendar as CalendarIcon } from "@/lib/icons"
 import { cn } from "@/lib/utils/helpers/cn"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useSheetMode } from "@/components/ui/overlayMode"
+import { SHEET_MONTH } from "@/components/ui/sheetMonth"
 import { parseEventText, parsedRange } from "@/lib/calendar/parseEventText"
 import { clockTime } from "@/lib/utils/date/clock"
 import { zoneName } from "@/lib/utils/zones"
@@ -124,7 +126,9 @@ export function TimeList({
     e.preventDefault()
   }
   return (
-    <div ref={box} role="listbox" aria-label="Time" data-time-list="" onKeyDown={onKeyDown} className={cn("p-1", !flow && "h-40 overflow-y-auto overscroll-contain", className)}>
+    // Under a finger (a phone's sheet), its rows line up with the typed field, 12px in, and its window shows
+    // five 44px rows; the computer's 160px showed three and a half (DESIGN-REVIEWER-1, 9 Dec).
+    <div ref={box} role="listbox" aria-label="Time" data-time-list="" onKeyDown={onKeyDown} className={cn("p-1", !flow && "h-40 overflow-y-auto overscroll-contain pointer-coarse:px-3 pointer-coarse:h-56", className)}>
       {options.map((m, i) => {
         const selected = value !== null && Math.abs(value - m) < 8
         const d = new Date(2000, 0, 1, Math.floor(m / 60), m % 60)
@@ -147,7 +151,8 @@ export function TimeList({
             {...ix("row", selected ? { tone: "neutral" } : undefined)}
             className={cn(
               "flex w-full items-center justify-between gap-2 tabular-nums text-ink",
-              flow ? "h-11 rounded-[10px] px-3 text-ui" : "h-7 rounded-md px-2 text-ui-sm",
+              // A finger's row is 44px wherever it is (UX review 7 Dec, A33: 28px rows in the event form's sheet).
+              flow ? "h-11 rounded-[10px] px-3 text-ui" : "h-7 rounded-md px-2 text-ui-sm pointer-coarse:h-11",
               selected && "font-medium",
             )}
           >
@@ -173,6 +178,8 @@ export function TimeList({
  */
 export function DateTimePicker({ value, onChange, disabled, id, since, zone, named, ...aria }: DateTimePickerProps) {
   const [isOpen, setIsOpen] = React.useState(false)
+  // On a phone the popover is a sheet: its month is the sheet's, 44px a day and 44px arrows (SHEET_MONTH), as a date field's.
+  const sheet = useSheetMode()
   const [text, setText] = React.useState("")
   // Its day and time on the zone's clock (now's, with none picked), and as a Date on the device's for the month and the words.
   const wall = wallOf(value ?? new Date(), zone)
@@ -222,7 +229,7 @@ export function DateTimePicker({ value, onChange, disabled, id, since, zone, nam
           disabled={disabled}
           data-date-time-trigger=""
           className={cn(
-            "flex h-8 w-full items-center gap-2 rounded-lg bg-raised px-2.5 text-left text-ui tabular-nums text-ink shadow-e1 outline-none transition-shadow",
+            "flex h-8 w-full items-center gap-2 rounded-lg bg-raised px-2.5 text-left text-ui tabular-nums text-ink shadow-e1 outline-none transition-shadow pointer-coarse:h-11",
             "focus-visible:focus-halo aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-destructive/60",
             !value && "text-ink-3",
             disabled && "cursor-not-allowed opacity-50",
@@ -250,7 +257,8 @@ export function DateTimePicker({ value, onChange, disabled, id, since, zone, nam
             }}
             placeholder="Type a time, like tomorrow 3pm"
             aria-label="Type a date and time"
-            className="h-8 w-full rounded-lg bg-raised px-2.5 text-ui-sm text-ink shadow-e1 outline-none placeholder:text-ink-3 focus-visible:focus-halo"
+            // 16px on a phone, or iOS zooms the page when it's focused; a finger's 44px under a coarse pointer.
+            className="h-8 w-full rounded-lg bg-raised px-2.5 text-ui-sm text-ink shadow-e1 outline-none placeholder:text-ink-3 focus-visible:focus-halo max-sm:text-base pointer-coarse:h-11"
           />
           {typed ? (
             <p className="mt-1 text-meta text-ink-3">
@@ -258,7 +266,7 @@ export function DateTimePicker({ value, onChange, disabled, id, since, zone, nam
             </p>
           ) : null}
         </div>
-        <Calendar mode="single" selected={value ? shown : undefined} onSelect={handleDateSelect} weekStartsOn={1} initialFocus className="p-3 pb-2" />
+        <Calendar mode="single" selected={value ? shown : undefined} onSelect={handleDateSelect} weekStartsOn={1} initialFocus className="p-3 pb-2" classNames={sheet ? SHEET_MONTH : undefined} />
         <div className="border-t border-line">
           {long ? (
             <p className="px-3 pt-2 text-meta text-ink-3" data-picker-clock="">

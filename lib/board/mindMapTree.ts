@@ -5,7 +5,7 @@
 
 import { selectedIn } from "./scene"
 
-type Tagged = { id: string; containerId?: string | null; customData?: Record<string, unknown> | null }
+type Tagged = { id: string; isDeleted?: boolean; containerId?: string | null; customData?: Record<string, unknown> | null }
 export interface MindTag {
   map: string
   parent?: string | null
@@ -24,6 +24,21 @@ export const isFoldedNode = (el: { customData?: Record<string, unknown> | null }
   const t = mindTag(el)
   return !!t?.folded && !t.child
 }
+
+/**
+ * A node's mark (V-1207, ./mindMapFollow): the id of the deleted folded node whose branch it is in. Excalidraw's own
+ * delete takes only what is drawn, so the branch a fold hides stays alive under a deleted node; marked, it stays out of
+ * the drawing even once the service's tombstone prune has taken that node (foldedAway).
+ */
+export const HIDDEN = "mindHidden"
+
+export const hiddenBy = (el: { customData?: Record<string, unknown> | null }): string | undefined => {
+  const by = el.customData?.[HIDDEN]
+  return typeof by === "string" ? by : undefined
+}
+
+/** Whether an element can take a branch out of the drawing: a folded node, or a node marked under a deleted one. */
+export const hidesBranch = (el: { customData?: Record<string, unknown> | null }): boolean => isFoldedNode(el) || hiddenBy(el) !== undefined
 
 /** The board's own state, as far as the map keys and bar read it. */
 export interface MindState {
@@ -45,26 +60,47 @@ export function mindNodeOf<T extends Tagged & { isDeleted?: boolean }>(elements:
   return tag && !tag.child ? node.id : null
 }
 
-/** What folded nodes hide: their descendants, those nodes' words and connectors. Never a folded node itself. Pure. */
+/**
+ * What folded nodes hide: their descendants, those nodes' words and connectors. Never a folded node itself. The one
+ * rule every reader of the scene goes through (./layers splitHidden). A mark (HIDDEN) counts only while the node it
+ * names is absent or deleted, judged by that node alone: a mark left on a node whose named node is live again (a
+ * teammate's tab marking from an older state) never hides anything, and one on a node moved out of the branch reaches
+ * nothing. Pure.
+ */
 export function foldedAway(elements: readonly Tagged[]): Set<string> {
+  const tops = new Set<string>()
+  const named = new Set<string>()
+  for (const el of elements) {
+    if (isFoldedNode(el)) tops.add(el.id)
+    const by = hiddenBy(el)
+    if (by !== undefined) named.add(by)
+  }
+  if (named.size) {
+    const live = new Set(elements.filter((el) => !el.isDeleted).map((el) => el.id))
+    for (const id of named) if (!live.has(id)) tops.add(id)
+  }
+  return tops.size === 0 ? new Set() : withAttached(elements, below(elements, (id) => tops.has(id)))
+}
+
+/**
+ * The map nodes whose parent chain reaches a node `top` takes, deleted or not (a top itself only under another). The
+ * one walk for what a fold hides (foldedAway) and what a deleted folded node's mark goes on (./mindMapFollow). Pure.
+ */
+export function below(elements: readonly Tagged[], top: (id: string) => boolean): Set<string> {
   const up = new Map<string, string | null | undefined>()
-  const folded = new Set<string>()
   for (const el of elements) {
     const t = mindTag(el)
-    if (!t || t.child) continue
-    up.set(el.id, t.parent)
-    if (t.folded) folded.add(el.id)
+    if (t && !t.child) up.set(el.id, t.parent)
   }
   const out = new Set<string>()
-  if (folded.size === 0) return out
   // Up to the root; a parent cycle someone wrote ends after the map's size.
   for (const id of up.keys())
     for (let p = up.get(id), n = up.size; p && n > 0; p = up.get(p), n--)
-      if (folded.has(p)) {
+      if (top(p)) {
         out.add(id)
         break
       }
-  return withAttached(elements, out)
+  return out
 }
 
 /**

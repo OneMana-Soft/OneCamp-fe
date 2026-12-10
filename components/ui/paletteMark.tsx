@@ -4,7 +4,7 @@ import { statusKindOf, type StatusLike } from "@/components/task/taskStatusCell"
 import { priorityLevel } from "@/lib/tasks/priority"
 import { DesktopNavigationChatAvatar } from "@/components/navigationBar/desktop/desktopNavigationChatAvatar"
 import { BotTag } from "@/components/ui/botTag"
-import { CalendarDays, GitBranch, Hash, Link2, Milestone, Repeat, Tag, Users } from "@/lib/icons"
+import { ArrowRight, CalendarDays, CircleStop, Clock, Columns2, Columns3, Bookmark, GitBranch, Hash, Link2, Milestone, Repeat, Tag, Trash2, UserRoundCheck, Users } from "@/lib/icons"
 import { hueFor } from "@/lib/campHue"
 import { HUE_CLASS } from "@/components/ui/graphics/hues"
 import { cn } from "@/lib/utils/helpers/cn"
@@ -26,8 +26,30 @@ export type PaletteMark =
   | { tag: string }
   | { glyph: PaletteGlyph }
 
-/** An action's glyph: the status, priority and people facets' own (the work toolbar's), a link, a branch, a key, a tag, a due date (the task row's calendar), a cycle, a milestone. */
-export type PaletteGlyph = "status" | "priority" | "people" | "link" | "branch" | "key" | "tag" | "due" | "cycle" | "milestone"
+/**
+ * An action's glyph: the status, priority and people facets' own (the work toolbar's), a link, a branch, a key, a tag,
+ * a due date (the task row's calendar), a cycle, a milestone; and the Work Commands' (lib/work/workWords): taking a
+ * task, its blockers and what it blocks, a reminder, delete, the peek, the layout and a saved view.
+ */
+export type PaletteGlyph =
+  | "status"
+  | "priority"
+  | "people"
+  | "link"
+  | "branch"
+  | "key"
+  | "tag"
+  | "due"
+  | "cycle"
+  | "milestone"
+  | "take"
+  | "blocked"
+  | "blocking"
+  | "remind"
+  | "delete"
+  | "peek"
+  | "layout"
+  | "view"
 
 /**
  * The app's marks as the palette draws them (lib/ui/paletteEntries
@@ -71,6 +93,23 @@ export function PaletteMarkIcon({ mark }: { mark: PaletteMark }) {
       return <Repeat className="h-4 w-4" />
     case "milestone":
       return <Milestone className="h-4 w-4" />
+    case "take":
+      return <UserRoundCheck className="h-4 w-4" />
+    // Blockers' and the layout's glyphs are ones the palette (or the shell) draws already, so they add no copy of an icon.
+    case "blocked":
+      return <CircleStop className="h-4 w-4" />
+    case "blocking":
+      return <ArrowRight className="h-4 w-4" />
+    case "remind":
+      return <Clock className="h-4 w-4" />
+    case "delete":
+      return <Trash2 className="h-4 w-4" />
+    case "peek":
+      return <Columns2 className="h-4 w-4" />
+    case "layout":
+      return <Columns3 className="h-4 w-4" />
+    case "view":
+      return <Bookmark className="h-4 w-4" />
   }
 }
 

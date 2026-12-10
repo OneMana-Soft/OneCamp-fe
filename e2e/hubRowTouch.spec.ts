@@ -25,14 +25,22 @@ function toolNames(row: Locator): Promise<string[]> {
 }
 
 /**
- * The row's tools are there but unseen, unreachable by Tab and absent from the
- * accessibility tree; its Actions opens one drawer listing them in their own
- * words, each row a finger tall. Returns their names.
+ * Its Actions opens one drawer listing the row's tools in their own words,
+ * each row a finger tall; the tools, drawn from the row's first focus or press
+ * on Actions (fluid-02), are there but unseen, unreachable by Tab and absent
+ * from the accessibility tree. Returns their names.
  */
 async function openDrawer(page: Page, row: Locator): Promise<string[]> {
+  const more = row.getByRole("button", { name: "Actions" })
+  const tools = row.locator(".hub-row-tools")
+  // A press's pointerdown draws the tools with the menu still shut. The menu is
+  // modal: open, it hides the rest of the page from the accessibility tree and
+  // keeps the focus, so the checks below could not fail under it.
+  await more.dispatchEvent("pointerdown")
+  await expect(tools.locator("a[href], button").first()).toBeAttached()
+  await expect(page.getByRole("menu")).toHaveCount(0)
   const names = await toolNames(row)
   expect(names.length, "the row has tools").toBeGreaterThan(0)
-  const tools = row.locator(".hub-row-tools")
   await expect(tools).toBeHidden()
   await expect(tools.getByRole("button")).toHaveCount(0)
   await expect(tools.getByRole("link")).toHaveCount(0)
@@ -48,7 +56,7 @@ async function openDrawer(page: Page, row: Locator): Promise<string[]> {
   )
   expect(focusable, "no hidden tool takes the focus").toBe(0)
 
-  await row.getByRole("button", { name: "Actions" }).tap()
+  await more.tap()
   const menu = page.getByRole("menu")
   await expect(menu).toBeVisible()
   const items = menu.getByRole("menuitem")
@@ -64,6 +72,8 @@ async function press(page: Page, name: string) {
 
 test("the Inbox: Actions opens one drawer of the row's tools in their words, and Open opens the doc", async ({ page }, testInfo) => {
   const row = await inboxWithANotice(page, testInfo)
+  // The list draws no tool: the row draws them when it is first wanted (fluid-02).
+  await expect(row.locator(".hub-row-tools").locator("a[href], button")).toHaveCount(0)
   const names = await openDrawer(page, row)
   expect(names).toContain("Open")
   await press(page, "Open")
@@ -72,7 +82,6 @@ test("the Inbox: Actions opens one drawer of the row's tools in their words, and
 
 test("the Inbox by keyboard on a touch screen: Tab reaches Actions, never a hidden tool, and Enter opens the same drawer", async ({ page }, testInfo) => {
   const row = await inboxWithANotice(page, testInfo)
-  const names = await toolNames(row)
   const tools = row.locator(".hub-row-tools")
   const more = row.getByRole("button", { name: "Actions" })
   for (let i = 0; i < 80 && !(await more.evaluate((m) => m === document.activeElement)); i++) {
@@ -81,6 +90,9 @@ test("the Inbox by keyboard on a touch screen: Tab reaches Actions, never a hidd
   }
   await expect(more).toBeFocused()
   await expect(tools).toBeHidden()
+  // The focus in the row drew its tools (fluid-02), so Enter's drawer lists them all.
+  const names = await toolNames(row)
+  expect(names.length, "the row has tools").toBeGreaterThan(0)
   await page.keyboard.press("Enter")
   const items = page.getByRole("menu").getByRole("menuitem")
   await expect(items).toHaveText(names)

@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test"
 import { SAM, expectEveryCallAnswered, stubBackend, withStatus } from "./stubbedApp"
-import { finger } from "./finger"
+import { computerOnly } from "./devices"
+import { LONG_PRESS_WITHIN_MS, holdUntil } from "./sheetLayout"
 import { animationsSettled } from "./settled"
 
 // V-711: on a phone (390, touch) the message box had no Send later at all,
@@ -77,15 +78,16 @@ async function stillForShot(page: Page) {
   await animationsSettled(page.locator("body"), { subtree: true, timeout: 15_000 })
 }
 
-/** Holds a finger on Send for `ms`, in its middle. */
-async function holdSend(page: Page, ms: number) {
-  const send = page.getByRole("button", { name: "Send", exact: true })
-  const r = (await send.boundingBox())!
-  const f = await finger(page)
-  await f.down(r.x + r.width / 2, r.y + r.height / 2)
-  await page.waitForTimeout(ms)
-  await f.up()
-}
+/**
+ * A finger held on Send until the Send later sheet is up, then lifted, as a person's is. A fixed hold was a tap
+ * on a busy page: useLongPress's timer, running late, lets the finger's queued lift go first, and that lift ended
+ * the press and sent (B341's gate, under load). The press must still fire within LONG_PRESS_WITHIN_MS of the
+ * finger going down, so a slower long press fails here as it did under the fixed hold. Since V-1824 a lift
+ * `threshold` or more after the landing is a hold of itself, so a late timer no longer sends: the busy-phone row
+ * at the end holds a fixed 900 ms through a long task for that, and this one still holds until the sheet is up.
+ */
+const holdSend = (page: Page) =>
+  holdUntil(page, page.getByRole("button", { name: "Send", exact: true }), sheet(page), { within: LONG_PRESS_WITHIN_MS })
 
 /** The scheduled list: one message, then deleted. */
 async function findAndDelete(page: Page, list: Scheduled[], tag: string, dark: string) {
@@ -152,7 +154,7 @@ for (const scheme of ["light", "dark"] as const) {
     // With words, the field focused (the keyboard up): a hold on Send opens the sheet, and its release sends nothing.
     await box(page).tap()
     await page.keyboard.type(WORDS)
-    await holdSend(page, 900)
+    await holdSend(page)
     await expect(sheet(page)).toBeVisible({ timeout: 30_000 })
     await animationsSettled(sheet(page), { subtree: true, timeout: 15_000 })
     await expect(box(page)).toContainText(WORDS)
@@ -178,7 +180,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     // Refused, then no network: each says so, and the words stay in the box.
     next.answer = "refused"
-    await holdSend(page, 900)
+    await holdSend(page)
     await sheet(page).getByRole("menuitem", { name: /^In 1 hour/ }).tap()
     await expect(toasts(page, REFUSED)).toHaveCount(1, { timeout: 30_000 })
     await expect(box(page)).toContainText(WORDS)
@@ -212,7 +214,7 @@ for (const scheme of ["light", "dark"] as const) {
     await scheduleAgain(page, list, `390-rescheduled${dark}`, async () => {
       await box(page).tap()
       await page.keyboard.type(WORDS)
-      await holdSend(page, 900)
+      await holdSend(page)
       await sheet(page).getByRole("menuitem", { name: /^Tomorrow morning/ }).tap()
     })
 
@@ -228,6 +230,7 @@ for (const scheme of ["light", "dark"] as const) {
   })
 
   test(`a computer's Send later is as it was: the chevron's menu schedules one, and it is deleted (${scheme})`, async ({ browser }, testInfo) => {
+    computerOnly()
     test.setTimeout(300_000)
     const context = await browser.newContext({ baseURL: String(testInfo.project.use.baseURL), viewport: { width: 1280, height: 800 }, colorScheme: scheme })
     const page = await context.newPage()
@@ -292,13 +295,50 @@ test("on a slow phone (CPU 6x) a hold on Send opens Send later, and its release 
   await box(page).tap({ timeout: 60_000 })
   await page.keyboard.type(WORDS)
   await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 6 })
-  await holdSend(page, 900)
+  await holdSend(page)
   await expect(sheet(page)).toBeVisible({ timeout: 30_000 })
   for (let t = 200; t <= 4000; t += 200) {
     await page.waitForTimeout(200)
     expect(await sheet(page).count(), `the sheet ${t} ms after it opened`).toBe(1)
   }
   await expect(box(page), "the release sent nothing").toContainText(WORDS)
+  expect(list, "the release scheduled nothing").toHaveLength(0)
+  await context.close()
+})
+
+// V-1824: on a busy phone a held press was read as a tap. A finger held 900 ms on Send while the page was busy
+// through the hold's 500 ms mark (one long task, as a render is): useLongPress's late timer put its check off a
+// frame, the finger's lift, queued meanwhile, ended the press first, and its click sent the message. The hold is
+// judged by the two touches' own times now. The fixed hold is the old holdSend's, Chromium's touches through CDP.
+test("on a busy phone (CPU 6x, a long task through the hold) a 900 ms hold on Send opens Send later, and sends nothing", async ({ browser }, testInfo) => {
+  test.setTimeout(300_000)
+  const context = await browser.newContext({ baseURL: String(testInfo.project.use.baseURL), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "light" })
+  const page = await context.newPage()
+  const { answers, list } = conversation()
+  await stubBackend(page, testInfo, answers)
+  await page.goto(`/app/chat/${MAYA.user_uuid}`, { waitUntil: "domcontentloaded", timeout: 180_000 })
+  await expect(page.getByText("Nearly, after lunch.").first()).toBeVisible({ timeout: 120_000 })
+  await box(page).tap({ timeout: 60_000 })
+  await page.keyboard.type(WORDS)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 })
+  const r = (await page.getByRole("button", { name: "Send", exact: true }).boundingBox())!
+  const point = [{ x: r.x + r.width / 2, y: r.y + r.height / 2, id: 1, radiusX: 4, radiusY: 4, force: 1 }]
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point })
+  // The page is busy from just after the finger lands until after it lifts.
+  const busy = page.evaluate(() => {
+    const until = performance.now() + 1_400
+    while (performance.now() < until) {
+      // a long task
+    }
+  })
+  await page.waitForTimeout(900)
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+  await busy
+  await expect(sheet(page), "the hold read as a tap").toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(1_000)
+  await expect(sheet(page), "the release shut the sheet").toHaveCount(1)
+  await expect(box(page), "the release sent the words").toContainText(WORDS)
   expect(list, "the release scheduled nothing").toHaveLength(0)
   await context.close()
 })

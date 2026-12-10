@@ -282,6 +282,9 @@ for (const [width, phone] of [[1280, false], [390, true]] as const) {
           saved.push(request.postDataJSON())
           return { msg: "ok", data: BOOKING }
         },
+        // The team pages Sam hosts (bookingHosting.tsx): none. Its path starts with the pages' own, whose answer would
+        // otherwise draw this page again as one Sam hosts, above it ("Intro call's page · Hosting").
+        "/event/bookingPages/hosting": { msg: "ok", data: [] },
       })
       await page.getByText("Intro call", { exact: true }).first().click({ timeout: 60_000 })
       await expect(page.getByText("We took off 20 Oct: it has gone by.")).toBeVisible({ timeout: 60_000 })

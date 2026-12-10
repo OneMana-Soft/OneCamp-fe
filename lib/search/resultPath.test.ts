@@ -42,6 +42,13 @@ describe("resultPath", () => {
     ).toBe(`/app/chat/group/${GROUP}/m4`)
   })
 
+  it("opens a table, and a row in its record over its table (notion-db-13)", () => {
+    expect(resultPath(hit({ type: "table", table: { table_uuid: "t-1" } }), ME)).toBe("/app/tables/t-1")
+    expect(resultPath(hit({ type: "row", row: { row_uuid: "r-9", row_table_id: "t-1" } }), ME)).toBe("/app/tables/t-1?row=r-9")
+    expect(resultPath(hit({ type: "row", row: { row_uuid: "r-9" } }), ME)).toBeNull()
+    expect(resultPath(hit({ type: "table" }), ME)).toBeNull()
+  })
+
   it("opens everything else where it lives", () => {
     expect(resultPath(hit({ type: "post", post: { post_id: "p1", post_ch_id: "c1" } }), ME)).toBe("/app/channel/c1/p1")
     expect(resultPath(hit({ type: "channel", channel: { ch_id: "c1" } }), ME)).toBe("/app/channel/c1")

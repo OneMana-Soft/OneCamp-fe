@@ -2,7 +2,7 @@
 
 import { displayNameOf } from "@/lib/personName"
 import { Fragment } from "react"
-import { Search, MessageSquare, FileText, Paperclip, CheckSquare, MessageCircle, Users, FolderKanban, Hash, LayoutDashboard, CalendarDays, Captions } from "@/lib/icons"
+import { Search, MessageSquare, FileText, Paperclip, CheckSquare, MessageCircle, Users, FolderKanban, Hash, LayoutDashboard, CalendarDays, Captions, Table2 } from "@/lib/icons"
 import { SearchResult } from "@/services/searchService"
 import { ChatUserAvatar } from "@/components/chat/chatUserAvatar"
 import { IdentityMark } from "@/components/ui/graphics/IdentityMark"
@@ -51,6 +51,8 @@ const TITLE_FIELD: Record<SearchResult["type"], string> = {
     team: "team_name",
     event: "event_title",
     transcript: "transcript_text",
+    table: "table_name",
+    row: "row_title",
 }
 
 /** A hit's title as plain text: stored bodies are escaped HTML ("everyone&#39;s"). */
@@ -69,6 +71,9 @@ export const getTitle = (result: SearchResult): string => {
         case "team": return removeHtmlTags(result.team?.team_name)
         case "event": return removeHtmlTags(result.event?.event_title) || "Untitled event"
         case "transcript": return removeHtmlTags(result.transcript?.transcript_text)
+        case "table": return result.table?.table_name?.trim() || "Untitled table"
+        // A row is named by its table's naming field, the primary field (the server names it on each page).
+        case "row": return result.row?.row_title?.trim() || "Untitled"
         default: return ""
     }
 }
@@ -96,12 +101,15 @@ const contextText = (result: SearchResult): string => {
         case "team": return "Team"
         case "event": return join(eventWhen(result.event), result.event?.event_location) || "Event"
         case "transcript": return result.transcript?.transcript_by_user_full_name ? `In a call, from ${result.transcript.transcript_by_user_full_name}` : "In a call"
+        case "table": return result.table?.table_description?.trim() || "Table"
+        // A row's context is the table it's a row of.
+        case "row": return result.row?.row_table_name?.trim() ? `Row in ${result.row.row_table_name.trim()}` : "Row"
         default: return ""
     }
 }
 
 // The id fields a hit of each kind carries, in the order they're trusted.
-const ID_FIELDS = ["uuid", "id", "chat_id", "post_id", "comment_id", "comment_uuid", "attachment_id", "doc_uuid", "board_uuid", "task_id", "user_id", "project_id", "ch_id", "team_id", "event_uuid"]
+const ID_FIELDS = ["uuid", "id", "chat_id", "post_id", "comment_id", "comment_uuid", "attachment_id", "doc_uuid", "board_uuid", "task_id", "user_id", "project_id", "ch_id", "team_id", "event_uuid", "table_uuid", "row_uuid"]
 
 /**
  * Keys for a list of search hits that stay with each hit, not with its
@@ -142,6 +150,8 @@ export function hitHueId(result: SearchResult): string | undefined {
         case "user": return result.user?.user_id
         case "event": return result.event?.event_calendar_id
         case "transcript": return result.transcript?.transcript_by_user_id
+        case "table": return result.table?.table_uuid
+        case "row": return result.row?.row_table_id
         default: return undefined
     }
 }
@@ -160,6 +170,9 @@ const HIT_GLYPH: Record<SearchResult["type"], typeof Search> = {
     user: Search,
     event: CalendarDays,
     transcript: Captions,
+    table: Table2,
+    // A row is a record, drawn as a page is (FileText): no glyph of its own on search's first load.
+    row: FileText,
 }
 
 /**
@@ -168,6 +181,9 @@ const HIT_GLYPH: Record<SearchResult["type"], typeof Search> = {
  * rather than a bare glyph, so the mark holds its contrast on a hovered or
  * selected row.
  */
+/** A hit's kind's glyph (Search for a kind without one of its own). */
+export const hitGlyph = (result: SearchResult) => HIT_GLYPH[result.type] ?? Search
+
 export const getIcon = (result: SearchResult) => {
     if (result.type === "user") {
         return (
@@ -177,7 +193,7 @@ export const getIcon = (result: SearchResult) => {
             />
         )
     }
-    const Glyph = HIT_GLYPH[result.type] ?? Search
+    const Glyph = hitGlyph(result)
     return <IdentityMark variant="tile" size={24} id={hitHueId(result)} icon={<Glyph />} />
 }
 

@@ -15,7 +15,8 @@ import { inZone, type TableField } from "@/services/tableService"
 import { TEXT_KINDS, type RowSpec } from "@/lib/tables/query"
 import { fieldKind } from "@/lib/fieldTypes/registry"
 import { shownRowsOf, specOf, type ViewRows } from "@/lib/tables/viewRows"
-import { apiErrorMessage, apiErrorStatus } from "@/lib/utils/apiError"
+import { apiErrorMessage } from "@/lib/utils/apiError"
+import { refusalWords } from "@/lib/tables/tableEdit"
 import { formatLocale } from "@/lib/tables/numberFormat"
 
 export type TransformStep = "find" | "replace" | "trim" | "dedupe" | "split"
@@ -108,9 +109,9 @@ export function stepKindsText(): string {
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`
 }
 
-/** Why a step was refused, in words: someone who can only view the table is told so; a step the server can't run (a bad pattern, too many rows), in its own words. */
+/** Why a step was refused, in words: a cell an edit rule locks, in the rule's own words, and someone who can only view the table told so (refusalWords); a step the server can't run (a bad pattern, too many rows), in its own words. */
 export function stepRefusal(e: unknown): string {
-  return apiErrorStatus(e) === 403 ? "You can view this table, not change it" : apiErrorMessage(e, "Couldn't reach the server. Try again in a moment.")
+  return refusalWords(e) ?? apiErrorMessage(e, "Couldn't reach the server. Try again in a moment.")
 }
 
 /** A count as the table writes numbers: 2,500. */

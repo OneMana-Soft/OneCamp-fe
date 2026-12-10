@@ -46,6 +46,19 @@ export interface DesktopNotice {
   data?: PushNotificationData & { title?: string; body?: string }
 }
 
+/**
+ * The desktop app's one ask for notices, as it starts (components/fcm/FCMHandler
+ * loads this module for it, in the desktop app only): its notification plugin
+ * answers for the system, with no browser prompt. Web push is asked only from a
+ * press (lib/push/askPush).
+ */
+export function askDesktopNotices(): void {
+  if (!isDesktopApp() || typeof Notification === "undefined") return
+  void Promise.resolve()
+    .then(() => Notification.requestPermission())
+    .catch(() => {})
+}
+
 /** A notice older than this is a replay, not news. */
 export const NOTICE_MAX_AGE_MS = 2 * 60_000
 /** How long after a notice the window's coming back opens it. */

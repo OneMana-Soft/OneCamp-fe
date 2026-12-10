@@ -56,7 +56,8 @@ vi.mock("next/navigation", () => ({
 // The list reads the same first page through its own useFetch, as the app's does, and draws each row's dot.
 vi.mock("@/components/activity/activityFeedList", async () => {
   const { useFetch } = await import("@/hooks/useFetch")
-  const { activityKey, inboxFeedKey, INBOX_PAGE_SIZE } = await import("@/lib/activity/feedPages")
+  const { activityKey } = await import("@/lib/activity/feedPages")
+  const { inboxFeedKey, INBOX_PAGE_SIZE } = await import("@/lib/activity/inboxFeedKey")
   const { isUnread } = await import("@/lib/activity/readState")
   type Props = { read: ReadonlySet<string>; markedUnread: ReadonlySet<string>; counted: ReadonlyMap<string, string> }
   return {
@@ -84,7 +85,9 @@ function row(i: { id: string; at: number }): UnifiedActivityItem {
   } as UnifiedActivityItem
 }
 
-const { activityKey, inboxFeedKey, INBOX_PAGE_SIZE } = await import("@/lib/activity/feedPages")
+const { activityKey } = await import("@/lib/activity/feedPages")
+
+const { inboxFeedKey, INBOX_PAGE_SIZE } = await import("@/lib/activity/inboxFeedKey")
 const { appMutate } = await import("@/lib/swrMutate")
 const { SWRMutateBridge } = await import("@/components/providers/SWRMutateBridge")
 const { default: userSlice, setTotalUnreadActivityCount } = await import("@/store/slice/userSlice")

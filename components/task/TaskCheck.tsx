@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react"
+import { Suspense, useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent } from "react"
 
 import { StatusGlyph } from "@/components/ui/graphics/glyphs"
 import { statusKindOf, useStatusLabel, type StatusLike } from "@/components/task/taskStatusCell"
@@ -9,6 +9,7 @@ import { prefersReducedMotion } from "@/lib/reducedMotion"
 import { feedback } from "@/lib/ui/feedback"
 import { cn } from "@/lib/utils/helpers/cn"
 import { DisabledTipPiece as Tip } from "@/components/ui/disabledTipPiece"
+import { useLongPress } from "@/hooks/useLongPress"
 
 // The completion preview shows only on hover, so a screen without hover (a
 // phone) never draws it: three elements fewer in each of a list's rows
@@ -60,7 +61,21 @@ export function TaskCheck({
   hit?: number
   className?: string
 }) {
-  const ref = useRef<HTMLButtonElement>(null)
+  // A long press (400 ms) on a touch screen, for the status picker: the
+  // shared hook, so the release's click is swallowed wherever it lands (the
+  // picker's sheet rises under the finger on a phone in landscape, and the
+  // click pressed its "Cancelled", V-1826). Touch only: none of its mouse
+  // handlers, so a mouse hold stays a click and Alt-click asks for the picker.
+  // It takes the screen's side too: the phone list draws the check at x 4..48.
+  const press = useLongPress<HTMLButtonElement>(
+    () => {
+      // A long press firing (mobile F3: impact).
+      feedback("impact")
+      if (ref.current) onPicker?.(ref.current)
+    },
+    { threshold: 400, takeEdges: true },
+  )
+  const ref = press.ref
   // "fill" while this click's completion plays; "swap" while a reopen does.
   const [anim, setAnim] = useState<"fill" | "swap" | null>(null)
   const statusName = useStatusLabel(status)
@@ -71,7 +86,6 @@ export function TaskCheck({
     return () => window.clearTimeout(t)
   }, [anim])
 
-  const press = useLongPress(() => ref.current && onPicker?.(ref.current))
   // The sparks are lib/celebrate's, fetched once the page is idle.
   useEffect(() => warmBurstsWhenIdle(), [])
 
@@ -79,7 +93,6 @@ export function TaskCheck({
     (e: MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation()
       e.preventDefault()
-      if (press.fired()) return
       const el = e.currentTarget
       if (e.altKey && onPicker) {
         onPicker(el)
@@ -91,7 +104,7 @@ export function TaskCheck({
       if (next) celebrateTask(el)
       onToggle(next, el)
     },
-    [disabled, done, onPicker, onToggle, press],
+    [disabled, done, onPicker, onToggle],
   )
 
   const label = done ? `Mark ${taskName} as not done` : `Mark ${taskName} complete`
@@ -110,9 +123,6 @@ export function TaskCheck({
       aria-disabled={disabled || undefined}
       data-tip={tip}
       onClick={click}
-      onPointerDown={press.down}
-      onPointerUp={press.up}
-      onPointerLeave={press.up}
       className={cn(
         "work-tip group/check relative inline-flex shrink-0 items-center justify-center rounded-sm outline-none",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
@@ -194,33 +204,6 @@ function DoneGlyph({ size, animate }: { size: number; animate: boolean }) {
       />
     </svg>
   )
-}
-
-/** A long press (400 ms) on a touch screen, for the status picker; it swallows the click that follows. */
-function useLongPress(onLong: () => void) {
-  const timer = useRef<number | null>(null)
-  const fired = useRef(false)
-  return {
-    down: (e: { pointerType: string }) => {
-      fired.current = false
-      if (e.pointerType !== "touch") return
-      timer.current = window.setTimeout(() => {
-        fired.current = true
-        // A long press firing (mobile F3: impact).
-        feedback("impact")
-        onLong()
-      }, 400)
-    },
-    up: () => {
-      if (timer.current) window.clearTimeout(timer.current)
-      timer.current = null
-    },
-    fired: () => {
-      const f = fired.current
-      fired.current = false
-      return f
-    },
-  }
 }
 
 /**

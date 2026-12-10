@@ -36,10 +36,12 @@ import { Filter, Plus, Rocket, Search, SlidersHorizontal, Timer, Users } from "@
 import { useSlaView } from "@/hooks/useSlaView"
 import { cycleFilter } from "@/lib/tasks/cycles"
 import type { Grouping } from "@/lib/tasks/grouping"
+import type { SavedTaskView } from "@/lib/tasks/views"
 import { DUE_WEEK } from "@/lib/tasks/listAddress"
 import { displayNameOf } from "@/lib/personName"
 import { isBuiltInStatus } from "@/lib/taskStatus"
 import { cn } from "@/lib/utils/helpers/cn"
+import { loadWorkWords, onCommandKeys } from "@/lib/work/workCode"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { ProjectsGet } from "@/services/endpoints/projects"
 import { openUI } from "@/store/slice/uiSlice"
@@ -48,6 +50,8 @@ import type { UserProfileInterface } from "@/types/user"
 import type { RowProp } from "@/components/task/GroupedTaskList"
 import { WorkSegmented } from "@/components/task/WorkTabs"
 import { lazyView } from "@/lib/lazy/lazyView"
+import type { Confirm } from "@/components/task/viewActions"
+import { lazyChunk } from "@/lib/loadChunk"
 import { LazySearchInput, warmSearchInput } from "@/components/ui/lazy-search-input"
 import { TASK_PRIORITIES } from "@/types/taskScale"
 
@@ -63,6 +67,11 @@ const PRIORITY_VALUES = TASK_PRIORITIES
 export interface ListDisplay {
   grouping: Grouping
   onGrouping: (g: Grouping) => void
+  /** A second grouping, splitting each group (linear-30). */
+  subGrouping?: Grouping
+  onSubGrouping?: (g: Grouping | undefined) => void
+  /** Applies a saved view to the whole list (hooks/useListViews): its filters, sort and arrangement. */
+  onView?: (v: SavedTaskView) => void
   props: RowProp[]
   allProps: RowProp[]
   onProps: (p: RowProp[]) => void
@@ -191,6 +200,15 @@ export function WorkToolbar<TData>(toolbar: WorkToolbarProps<TData>) {
     [dispatch, projectId],
   )
   const bar = React.useRef<HTMLDivElement>(null)
+  // The toolbar's Work Command (lib/work/workKeys): Alt + V saves a view (Ctrl/⌘ + B is the page's: hooks/useLayoutKey),
+  // read in the list's keys' chunk (lib/work/listCommands saveViewKey), which holds a press that comes first.
+  const latest = React.useRef(toolbar)
+  latest.current = toolbar
+  const [saving, setSaving] = React.useState(0)
+  React.useEffect(
+    () => onCommandKeys(window, (code, e) => code.saveViewKey(e, bar.current, () => latest.current.display === undefined && (setSaving((n) => n + 1), true))),
+    [],
+  )
   React.useEffect(() => {
     // "G then C" goes to Channels (lib/goKeys): a key just after G is not ours.
     let lastG = 0
@@ -349,7 +367,7 @@ export function WorkToolbar<TData>(toolbar: WorkToolbarProps<TData>) {
             <Search className="size-3.5" />
           </Button>
         )}
-        {toolbar.display !== undefined ? toolbar.display : <DisplayMenu {...toolbar} />}
+        {toolbar.display !== undefined ? toolbar.display : <DisplayMenu {...toolbar} saving={saving} />}
         {canCreate && (
           <Button size="sm" className="ml-1 text-ui-sm" onClick={newTask} aria-label="New task">
             <Plus className="size-3.5" />
@@ -383,17 +401,43 @@ export { WorkSegmented }
 // Display's body (views, layout, grouping, ordering, completed, properties)
 // is a chunk of its own, with the app's select: a list's first screen draws
 // only the button (app/firstLoad.test.ts).
-const Display = lazyView(() => import("@/components/task/displayMenu"))
+// The menu's body with the Work Commands' words it shows (Ctrl/⌘ + B, Alt + V), handed in from their one chunk.
+const Display = lazyView(() => Promise.all([import("@/components/task/displayMenu"), loadWorkWords()]).then(([menu, words]) => ({ DisplayMenuBody: menu.DisplayMenuBody, words })))
+// A saved view's star (components/task/viewActions in Display): components/task/viewStar (with
+// lib/places/starring) is fetched from here, outside Display, so Display's chunk is the same for
+// every list that opens it.
+const starring = lazyChunk(() => import("@/components/task/viewStar"))
 const ReleaseParts = lazyView(() => import("@/components/task/releaseFacet"))
 const SlaParts = lazyView(() => import("@/components/task/slaFacet"))
 /** Starts loading Display's body, as its button does on pointer or focus. */
 export const warmDisplay = () => Display.warm()
 
 /** Display (work.md W11): saved views, layout, grouping, ordering, completed, properties. */
-function DisplayMenu<TData>(display: { projectId?: string; table: Table<TData> } & ListDisplay) {
+function DisplayMenu<TData>({ saving = 0, ...display }: { projectId?: string; table: Table<TData>; /** Bumped by Alt + V: open, naming a view. */ saving?: number } & ListDisplay) {
   const [open, setOpen] = React.useState(false)
+  const [naming, setNaming] = React.useState(false)
+  // A saved view's Delete view asks through this (components/task/viewActions:
+  // lent, as the star is). It opens the app's confirm through the UI slice this
+  // file already holds, as hooks/useConfirm does: importing that hook here or
+  // in Display re-cut the app's shared chunks (9 Dec 2026).
+  const dispatch = useDispatch()
+  const confirm = React.useCallback<Confirm>(
+    (o) => void dispatch(openUI({ key: "confirmAlert", data: { ...o, confirmText: o.confirmText || "Confirm", destructive: o.destructive === true } })),
+    [dispatch],
+  )
+  React.useEffect(() => {
+    if (saving === 0) return
+    setNaming(true)
+    setOpen(true)
+  }, [saving])
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setNaming(false)
+      }}
+    >
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="text-ui-sm" onPointerEnter={() => void warmDisplay()} onFocus={() => void warmDisplay()}>
           <SlidersHorizontal className="size-3.5" />
@@ -401,7 +445,7 @@ function DisplayMenu<TData>(display: { projectId?: string; table: Table<TData> }
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-3" data-display-menu="">
-        <Display.View fallback={<p className="text-sm text-ink-2">Loading…</p>} render={(m) => <m.DisplayMenuBody {...display} />} />
+        <Display.View fallback={<p className="text-sm text-ink-2">Loading…</p>} render={(m) => <m.DisplayMenuBody {...display} starring={starring} confirm={confirm} startNaming={naming} words={m.words} />} />
       </PopoverContent>
     </Popover>
   )

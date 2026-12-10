@@ -13,7 +13,7 @@
 // GlobalCommandHost handles async reminders.
 
 import { useEffect } from "react"
-import { useAppRouter } from "@/lib/navigation/appRouter"
+import { fromAway, useAppRouter } from "@/lib/navigation/appRouter"
 import { useDispatch, useSelector } from "react-redux"
 import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints"
@@ -69,6 +69,9 @@ export default function CommandActionBridge() {
     // Mounted once for the whole app, so this device's copy of the pause
     // follows the server even before any menu is opened.
     usePauseNotifications()
+    // A way that goes anywhere from anywhere: its moves ask as a link's press does, even within the page (fromAway;
+    // not lib/navigation/awayRouter, which only the palette's lazy chunks take: a module the shell and a lazy chunk
+    // both take is copied into lazy chunks, lib/lazy/lazyStaticGuard V-1571).
     const router = useAppRouter()
     const dispatch = useDispatch()
     const { toast } = useToast()
@@ -159,7 +162,7 @@ export default function CommandActionBridge() {
         // --- navigation: /search, /shortcuts, /apps ---
         const onOpenSearch = (e: Event) => {
             const query = (e as CustomEvent).detail?.query as string
-            router.push(`/app/search?query=${encodeURIComponent(query || "")}`)
+            fromAway(() => router.push(`/app/search?query=${encodeURIComponent(query || "")}`))
         }
         const onOpenShortcuts = () => {
             // Reuse the global command palette as the shortcuts surface.
@@ -174,7 +177,7 @@ export default function CommandActionBridge() {
             const params = new URLSearchParams({ tab: "apps" })
             if (slug) params.set("app", slug)
             else if (query) params.set("q", query)
-            router.push(`/app/admin?${params}`)
+            fromAway(() => router.push(`/app/admin?${params}`))
         }
 
         // --- display: /collapse, /expand ---
@@ -224,7 +227,7 @@ export default function CommandActionBridge() {
                     toast({ title: "Couldn't send the message", variant: "destructive" })
                 }
             }
-            router.push(`/app/chat/${userUUID}`)
+            fromAway(() => router.push(`/app/chat/${userUUID}`))
         }
         const onOpenChannel = async (e: Event) => {
             const detail = (e as CustomEvent).detail as { target?: string; message?: string }
@@ -247,7 +250,7 @@ export default function CommandActionBridge() {
                     toast({ title: "Couldn't send the message", variant: "destructive" })
                 }
             }
-            router.push(`/app/channel/${match.channel_uuid}`)
+            fromAway(() => router.push(`/app/channel/${match.channel_uuid}`))
         }
 
         window.addEventListener("set-presence", onPresence)

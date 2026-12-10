@@ -25,12 +25,17 @@ vi.mock("@/components/whoKnows/WhoKnowsStrip", () => ({ WhoKnowsStrip: () => nul
 vi.mock("@/components/ai/ConnectorSearchResults", () => ({ default: () => null }))
 const searched = vi.fn()
 vi.mock("@/hooks/useQuerySearch", () => ({
-  useQuerySearch: (props: unknown) => {
+  useQuerySearchField: () => ({
+    inputValue: "launch",
+    setInputValue: vi.fn(),
+    handleResultClick: vi.fn(),
+    handlePreview: vi.fn(),
+    handleSearchSubmit: vi.fn(),
+  }),
+  useQuerySearchAnswer: (_text: string, props: unknown) => {
     searched(props)
     return {
-      inputValue: "launch",
-      setInputValue: vi.fn(),
-      debouncedValue: "launch",
+      sentValue: "launch",
       results: [],
       resultsFor: "",
       scope: "all",
@@ -45,9 +50,6 @@ vi.mock("@/hooks/useQuerySearch", () => ({
       isError: false,
       isRetrying: false,
       retry: vi.fn(),
-      handleResultClick: vi.fn(),
-      handlePreview: vi.fn(),
-      handleSearchSubmit: vi.fn(),
       hasMore: false,
       loadMore: vi.fn(),
       isLoadingMore: false,

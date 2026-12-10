@@ -11,6 +11,7 @@ import {ThreadLoadFailed} from "@/components/rightPanel/threadLoadFailed";
 import {OWN_ERRORS} from "@/lib/axiosInstance";
 import {closeRightPanel} from "@/store/slice/desktopRightPanelSlice";
 import {MessageContent} from "@/components/rightPanel/messageContent";
+import { DesktopUnread } from "@/components/conversation/desktopUnread";
 import {ReplyDivider} from "@/components/rightPanel/replyDivider";
 import {CommentsList} from "@/components/rightPanel/commentsList";
 import { ThreadEmpty } from "@/components/rightPanel/threadEmpty";
@@ -299,6 +300,7 @@ export const ChannelComments = () => {
         // The thread panel (design v3 chat, C36): a layer of the sheet (the
         // task panel's darker step in dark). Its contents move, never the
         // column: x 16px to rest and a fade, 240 ms; another thread fades in.
+        <DesktopUnread>
         <div key={threadKey} data-right-panel-thread="" className="flex h-full flex-col bg-panel animate-panel-in">
             <RightPanelHeader titleKey={'thread'} subtitle={channelName ? `in #${channelName}` : undefined} subtitleHref={channelName ? `/app/channel/${rightPanelState.data.channelUUID}` : undefined} actions={<FollowThreadButton root={rightPanelState.data.postUUID} replies={mainMessageData.commentCount} />}/>
 
@@ -342,7 +344,7 @@ export const ChannelComments = () => {
                     removeComment={handleDeletePostComment}
                     updateComment={handleUpdatePostComment}
                     getMediaURL={GetEndpointUrl.GetChannelMedia + '/' + rightPanelState.data.channelUUID}
-
+                    channelUUID={rightPanelState.data.channelUUID}
                 />
 
 
@@ -351,5 +353,6 @@ export const ChannelComments = () => {
                 A command typed here runs in the thread's conversation (FE-BUG-11). */}
             <ThreadReplyBox kind="channel" conversation={rightPanelState.data.channelUUID} thread={rightPanelState.data.postUUID} channelName={channelName} />
         </div>
+        </DesktopUnread>
     )
 }

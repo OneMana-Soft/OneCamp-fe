@@ -9,8 +9,9 @@ import { join } from "node:path"
 const src = readFileSync(join(__dirname, "channelOptionsDrawer.tsx"), "utf8")
 
 describe("the channel options drawer", () => {
-  it("gives Notifications an icon like its neighbours, and no button inside its button", () => {
-    expect(src).toMatch(/icon=\{Bell\}\s+label="Notifications"/)
+  it("lists the notification levels as rows with icons like their neighbours, and no button inside a button", () => {
+    // components/drawers/notificationChoiceRows: a row per level, each with its icon (UX review 7 Dec, A29).
+    expect(src).toContain("<NotificationChoiceRows")
     expect(src).not.toContain("<NotificationBell")
   })
   it("offers to start a call, or to join one in progress", () => {

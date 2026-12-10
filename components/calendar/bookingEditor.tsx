@@ -33,6 +33,14 @@ import { zoneLabels, zoneRows } from "@/lib/utils/zones"
 import { FitLabel } from "@/components/common/FitLabel"
 import { clockTime } from "@/lib/utils/date/clock"
 import type { BookingPage } from "@/components/calendar/bookingSettings"
+import { BookingQuestions } from "@/components/calendar/bookingQuestions"
+import { hasProblems, questionProblems, questionToSave } from "@/lib/booking/questions"
+import { BookingTeam } from "@/components/calendar/bookingTeam"
+import { teamToSave } from "@/lib/booking/team"
+import { andList } from "@/lib/utils/andList"
+
+/** A page as saved: its hosts by id, and only when its owner changed them (teamToSave). */
+type PageToSave = Omit<BookingPage, "hosts"> & { hosts?: string[] }
 
 /** The week as it reads here: Monday first. */
 const WEEK = [1, 2, 3, 4, 5, 6, 0]
@@ -72,7 +80,7 @@ const blank = (mine?: BookingPage["hours"] | null): BookingPage => ({
 })
 
 /** A page's editor: the page opened, or (null) a new one from your working hours. */
-export function BookingEditor({ page, onCancel, onSaved }: { page: BookingPage | null; onCancel: () => void; onSaved: () => void }) {
+export function BookingEditor({ page, ownerId, onCancel, onSaved }: { page: BookingPage | null; ownerId?: string; onCancel: () => void; onSaved: () => void }) {
   const prefs = usePreferences()
   const [first] = React.useState(() => opened(page ?? blank(fromMine(prefs?.["calendar.working_hours"] as Week | null, prefs?.zone as string | null))))
   const [p, setP] = React.useState<BookingPage>(first.page)
@@ -83,6 +91,8 @@ export function BookingEditor({ page, onCancel, onSaved }: { page: BookingPage |
   const [zonesOpen, setZonesOpen] = React.useState(false)
   const zones = React.useMemo(() => (zonesOpen ? zoneRows() : []), [zonesOpen])
   const [slugTouched, setSlugTouched] = React.useState(!!page?.id)
+  // A question's problems show once a save was refused for them.
+  const [questionsTried, setQuestionsTried] = React.useState(false)
   const { makeRequest, isSubmitting } = usePost()
   const { toast } = useToast()
   const set = <K extends keyof BookingPage>(k: K, v: BookingPage[K]) => setP((x) => ({ ...x, [k]: v }))
@@ -95,6 +105,8 @@ export function BookingEditor({ page, onCancel, onSaved }: { page: BookingPage |
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
+    // A question's problems are said under it, and nothing is sent.
+    if ((p.questions ?? []).some((q) => hasProblems(questionProblems(q)))) return setQuestionsTried(true)
     // A date that went by while the page was open comes off before the save: the server refuses one.
     const now = opened(p)
     if (now.tookOff) {
@@ -103,11 +115,20 @@ export function BookingEditor({ page, onCancel, onSaved }: { page: BookingPage |
     }
     setRefused(null)
     let res: BookingPage | undefined
+    // The host rows as read never go back: their ids do, and only when changed.
+    const { hosts, ...kept } = now.page
     try {
-      res = await makeRequest<BookingPage, BookingPage>({
+      res = await makeRequest<PageToSave, BookingPage>({
         apiEndpoint: CalendarPost.SaveBookingPage,
-        // The count is the server's to say, never sent back.
-        payload: { ...now.page, upcoming_bookings: undefined, slug: slugify(now.page.slug || now.page.title) },
+        // The count is the server's to say, never sent back. The questions go in
+        // their order, each with the id the server gave it.
+        payload: {
+          ...kept,
+          ...teamToSave(page?.hosts, kept.team_mode, hosts),
+          upcoming_bookings: undefined,
+          slug: slugify(now.page.slug || now.page.title),
+          questions: (now.page.questions ?? []).map(questionToSave),
+        },
         quiet: true,
       })
     } catch (err) {
@@ -122,8 +143,10 @@ export function BookingEditor({ page, onCancel, onSaved }: { page: BookingPage |
   }
 
   return (
-    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <form onSubmit={save} className="grid gap-5 rounded-[16px] bg-sheet p-5 shadow-e1 ring-1 ring-line">
+    // Zero minimums (one minmax(0,1fr) column below lg, the form, its fieldsets): a phone's pane sets the width, not
+    // the widest line inside, such as the preview's link, which then ends in an ellipsis.
+    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <form onSubmit={save} className="grid min-w-0 gap-5 rounded-[16px] bg-sheet p-5 shadow-e1 ring-1 ring-line">
         <div className="grid gap-1.5">
           <Label htmlFor="bp-title">Title</Label>
           <Input
@@ -168,7 +191,7 @@ export function BookingEditor({ page, onCancel, onSaved }: { page: BookingPage |
           <Choice label="Bookable ahead" value={p.max_days_ahead} options={AHEAD.map((d) => [d, `${d} days`])} onChange={(v) => set("max_days_ahead", v)} />
         </div>
 
-        <fieldset className="grid gap-2">
+        <fieldset className="grid min-w-0 gap-2">
           <legend className="mb-1.5 text-ui-sm font-medium text-ink">Available</legend>
           <div className="grid gap-1" data-hours-week="">
             <WeekHoursEditor week={week} order={WEEK} onWeek={setWeek} switchLabel={(day) => `Open on ${day}s`} />
@@ -195,7 +218,7 @@ export function BookingEditor({ page, onCancel, onSaved }: { page: BookingPage |
           <p className="text-meta text-ink-3">Times you already have events, here or on Google Calendar, are never offered.</p>
         </fieldset>
 
-        <fieldset className="grid gap-2" data-hours-dates="">
+        <fieldset className="grid min-w-0 gap-2" data-hours-dates="">
           <legend className="mb-1.5 text-ui-sm font-medium text-ink">Dates of its own</legend>
           {tookOff ? <p className="text-meta text-ink-2">{tookOff}</p> : null}
           {Object.keys(dates).length ? (
@@ -231,6 +254,10 @@ export function BookingEditor({ page, onCancel, onSaved }: { page: BookingPage |
           ) : null}
           <p className="text-meta text-ink-3">A date takes the place of its weekday: a day off, or other hours.</p>
         </fieldset>
+
+        <BookingTeam mode={p.team_mode ?? "solo"} hosts={p.hosts ?? []} opened={page?.hosts ?? []} ownerId={ownerId} onMode={(m) => set("team_mode", m)} onHosts={(h) => set("hosts", h)} />
+
+        <BookingQuestions questions={p.questions ?? []} onChange={(q) => set("questions", q)} showProblems={questionsTried} />
 
         <label className="flex items-center justify-between gap-3 border-t border-line pt-4">
           <span className="grid gap-0.5">
@@ -281,8 +308,13 @@ function BookingPreview({ page }: { page: BookingPage }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i + 1))
   const firstOpen = days.find((d) => page.hours.days.includes(d.getDay()))
   const times = sampleTimes(page.hours, page.duration_minutes, page.buffer_minutes)
+  // A team page names its hosts as the public page does: those who accepted; the rest once they do.
+  const team = page.team_mode && page.team_mode !== "solo" ? (page.hosts ?? []) : []
+  const accepted = team.filter((h) => h.state === "accepted").map((h) => h.name)
+  const withHosts = accepted.length ? `with ${andList(accepted)}` : null
+  const asked = team.filter((h) => h.state === "invited").map((h) => h.name)
   return (
-    <aside className="grid gap-2 lg:sticky lg:top-6" aria-label="Preview" data-booking-preview="">
+    <aside className="grid grid-cols-1 gap-2 lg:sticky lg:top-6" aria-label="Preview" data-booking-preview="">
       <p className="px-1 text-meta font-medium text-ink-3">Preview</p>
       <div className="rounded-[16px] bg-sunken p-4">
         <PaperCard elevation="e2" className={cn("rounded-[16px] p-5 shadow-e2", !page.active && "opacity-60")}>
@@ -291,6 +323,7 @@ function BookingPreview({ page }: { page: BookingPage }) {
             <span className="truncate text-meta font-medium text-ink-3">/book/{page.slug || slugify(page.title) || "your-link"}</span>
           </div>
           <h2 className="font-display text-title-3 font-semibold text-ink">{page.title || "Intro call"}</h2>
+          {withHosts ? <p className="mt-0.5 text-ui-sm text-ink-3">{withHosts}</p> : null}
           <p className="mt-1 flex items-center gap-3 text-ui-sm text-ink-2">
             <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
               <Clock className="size-3.5 text-ink-3" aria-hidden="true" />
@@ -328,6 +361,11 @@ function BookingPreview({ page }: { page: BookingPage }) {
               <span className="col-span-2 text-ui-sm text-ink-3">No times fit these hours.</span>
             )}
           </div>
+          {asked.length ? (
+            <p className="mt-3 text-meta text-ink-3">
+              {andList(asked)} {asked.length === 1 ? "shows" : "show"} here once they accept.
+            </p>
+          ) : null}
           {!page.active ? <p className="mt-3 text-meta text-ink-3">Paused: the link says it isn&apos;t taking bookings.</p> : null}
         </PaperCard>
       </div>

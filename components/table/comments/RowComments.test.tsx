@@ -118,6 +118,15 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(() => cleanup())
 
 describe("a row's comments", () => {
+  // gsheets-collab-02: a comment on a row becomes a task in a project, as a
+  // doc's does, linked to the row at that thread (threadLink, one builder).
+  it("offers Make a task on a row's open thread, to someone who may resolve it", async () => {
+    vi.mocked(api.listThreads).mockResolvedValue([thread("th1"), thread("th2", { can_resolve: false })])
+    show({ tableId: "t1" })
+    const make = await screen.findAllByRole("button", { name: "Make a task" })
+    expect(make).toHaveLength(1)
+  })
+
   it("says there are none yet, and offers a box for the row that takes no files", async () => {
     vi.mocked(api.listThreads).mockResolvedValue([])
     show()

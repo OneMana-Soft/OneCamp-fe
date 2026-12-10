@@ -22,7 +22,7 @@ vi.mock("@/services/roomService", () => ({
   closeMyRoom: () => closeMyRoom(),
 }))
 const router = { push: vi.fn(), back: vi.fn() }
-vi.mock("next/navigation", () => ({ useRouter: () => router }))
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/app/meet/room" }))
 const toast = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }))
 const confirm = vi.fn((o: { onConfirm: () => unknown }) => o.onConfirm())

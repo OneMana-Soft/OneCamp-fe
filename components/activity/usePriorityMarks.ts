@@ -3,9 +3,8 @@
 import { useCallback, useRef, useState } from "react"
 import { useToast } from "@/hooks/use-toast"
 import { useUndoToast } from "@/components/ui/undoToast"
-import { appMutate } from "@/lib/swrMutate"
+import { refetchInboxFeed } from "@/components/activity/inboxSnooze"
 import { apiErrorMessage } from "@/lib/utils/apiError"
-import { GetEndpointUrl } from "@/services/endPoints"
 import { setPriorityDismissed } from "@/services/activityService"
 import type { UnifiedActivityItem } from "@/types/activity"
 
@@ -80,7 +79,7 @@ export function usePriorityMarks() {
       put(last.map((key): [string, boolean | undefined] => [key, said.current.get(key)]))
       await sent
       // The server's answer for every page of the feed in view (the Inbox's and Home's).
-      void appMutate((key) => typeof key === "string" && key.startsWith(GetEndpointUrl.GetUnifiedActivity))
+      refetchInboxFeed()
     },
     [put],
   )

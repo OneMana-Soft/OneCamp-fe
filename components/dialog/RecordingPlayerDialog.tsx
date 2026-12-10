@@ -9,12 +9,13 @@ import {useEffect, useRef, useState, useMemo, type ReactNode} from "react";
 import {useFetch, useFetchOnlyOnce} from "@/hooks/useFetch";
 import {GetEndpointUrl} from "@/services/endPoints";
 import type {UserProfileInterface} from "@/types/user";
-import {CorrectedMark, LineCorrection, TranscriptExport} from "@/components/dialog/transcriptTools";
+import {CorrectedMark, LineCorrection, LineWords, TranscriptExport} from "@/components/dialog/transcriptTools";
+import {useTranscriptAddOn} from "@/lib/addOns/transcript";
 import {downloadRefusal, mayCorrectLine, stageNoun} from "@/lib/calls/transcriptCorrect";
 import {playerTitle, recordingFileName} from "@/lib/calls/recordingFileName";
 import { AlertTriangle, Captions, Disc, LoaderCircle, X, Download, Maximize2, Minimize2, Pencil, VideoOff } from "@/lib/icons";
 import {VirtualInfiniteScroll} from "@/components/list/virtualInfiniteScroll";
-import type {TranscriptLine} from "@/types/transcriptLine";
+import type {TranscriptLine, TranscriptTranslation} from "@/types/transcriptLine";
 import {useMedia} from "@/context/MediaQueryContext";
 import {useSheetMode} from "@/components/ui/overlayMode";
 import {cn} from "@/lib/utils/helpers/cn";
@@ -32,7 +33,7 @@ import {EmptyState} from "@/components/ui/empty-state";
 import {SpotError} from "@/components/ui/graphics/spots";
 import {SaysLoadFailure, failureWords, loadFailure, type LoadFailure} from "@/lib/http/loadFailure";
 import {hasPageAfter} from "@/lib/http/pageCount";
-import {lineAt, lineStartSeconds} from "@/lib/calls/transcriptLine";
+import {lineAt, lineStartSeconds, listPage} from "@/lib/calls/transcriptLine";
 import {toast} from "@/hooks/use-toast";
 import {tabStop} from "@/lib/keys/tabOrder";
 
@@ -104,10 +105,26 @@ export const RecordingPlayerDialog = () => {
         setEditing(null);
     };
 
+    // The words in a language the viewer picked (zoom-05 C2b; the AI edition's add-on, none on the AI-free line):
+    // the same read asks for it (?lang=). A pick, or Original again, reads from the first page; the lines on
+    // screen stay until it answers.
+    const translate = useTranscriptAddOn(isOpen && !!transcriptSource);
+    const [readLang, setReadLang] = useState(translate.lang);
+    if (readLang !== translate.lang) {
+        setReadLang(translate.lang);
+        setPageIndex(0);
+        setListedPage(-1);
+    }
+
+    // The reads answered: a read again (Translate's) tells an answer from a failure, which SWR's mutate doesn't.
+    const readsAnswered = useRef(0);
     // Fetch transcript for current page
-    const transcriptInfo = useFetch<{data: {recording_transcript: any[]; transcript_count: number; recording_stared_at?: string}, pageCount: number}>(
-        transcriptSource ? `${transcriptSource}?pageIndex=${pageIndex}&pageSize=${pageSize}` : ""
+    const transcriptInfo = useFetch<{data: {recording_transcript: any[]; transcript_count: number; recording_stared_at?: string; translation?: TranscriptTranslation}, pageCount: number}>(
+        transcriptSource ? `${transcriptSource}?pageIndex=${pageIndex}&pageSize=${pageSize}${translate.lang ? `&lang=${encodeURIComponent(translate.lang)}` : ""}` : "",
+        undefined,
+        { onFetched: () => { readsAnswered.current += 1; } }
     );
+    const readTranslation = translate.lang ? transcriptInfo.data?.data?.translation : undefined;
 
     // Reset state when dialog opens/closes or its words' source changes
     useEffect(() => {
@@ -121,15 +138,12 @@ export const RecordingPlayerDialog = () => {
         }
     }, [isOpen, transcriptSource]);
     
-    // Each page's lines join the list once.
+    // Each page's lines join the list once; a page read again (its lines translated since) takes its own place.
     useEffect(() => {
         if (transcriptInfo.data?.data?.recording_transcript && !transcriptInfo.isLoading) {
              const newItems = transcriptInfo.data.data.recording_transcript;
-             if (pageIndex === 0) {
-                 setTranscriptList(newItems);
-                 setListedPage(0);
-             } else if (pageIndex > listedPage) {
-                 setTranscriptList(prev => [...prev, ...newItems]);
+             if (pageIndex === 0 || pageIndex >= listedPage) {
+                 setTranscriptList(prev => listPage(prev, pageIndex, pageSize, newItems));
                  setListedPage(pageIndex);
              }
         }
@@ -230,9 +244,7 @@ export const RecordingPlayerDialog = () => {
                  {editing !== null && editing === item.uid && !sheet ? (
                     <LineCorrection egressId={data.egressId} line={item} speaker={displayNameOf(item.transcript_from) || "Unknown"} at={formatDuration(startTimeSeconds)} onSaved={saved} onClose={() => setEditing(null)} />
                  ) : (
-                    <p className={cn("text-sm", isActive ? "text-foreground font-medium" : "text-foreground/90")}>
-                       {item.transcript_text}
-                    </p>
+                    <LineWords line={item} className={cn("text-sm", isActive ? "text-foreground font-medium" : "text-foreground/90")} />
                  )}
                  <CorrectedMark line={item} />
             </div>
@@ -393,7 +405,14 @@ export const RecordingPlayerDialog = () => {
                                 {/* "wasn't recorded" is the link's (media=0), never said of a call this person can't see. */}
                                 {transcriptOnly && !refused ? "Transcript · this call wasn't recorded" : "Transcript"}
                             </span>
-                            {shownLines.length > 0 ? <TranscriptExport source={transcriptSource} fileName={fileName} /> : null}
+                            {shownLines.length > 0
+                                ? translate.control({ translation: readTranslation, error: transcriptInfo.isError, reread: async () => {
+                                      const before = readsAnswered.current;
+                                      const answer = await transcriptInfo.mutate();
+                                      return readsAnswered.current > before ? answer?.data?.translation : undefined;
+                                  } })
+                                : null}
+                            {shownLines.length > 0 ? <TranscriptExport source={transcriptSource} fileName={fileName} lang={translate.lang} exportIn={translate.exportIn} /> : null}
                         </div>
                         {/* px-1 and the rows' own p-2 start their text under the heading's. No end room under
                             the last line (no tab bar here): with it a transcript that fits could scroll, and

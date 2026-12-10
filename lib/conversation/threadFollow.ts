@@ -23,9 +23,27 @@ export async function setFollowing(root: string, on: boolean): Promise<ThreadCho
   return res.data.data
 }
 
+// The threads marked unread on this page (Mark thread unread), until they are read again. A reading pane that
+// shows one (the Inbox's, at 1280) leaves it unread: the Threads tab reads a thread its pane shows once it has
+// had replies (components/activity/threadsList), and so read a thread marked unread there straight back, as
+// the list came back unread (slack-11, ROWMEASURE-WZ40P: the mark never reached a fresh page at 1280).
+const markedUnread = new Set<string>()
+
+/** Whether the thread rooted at root was marked unread on this page and not read since. */
+export const markedUnreadHere = (root: string): boolean => markedUnread.has(root)
+
 /** Marks the thread rooted at root read to now, or its latest reply unread. */
 export async function setThreadRead(root: string, read: boolean): Promise<void> {
-  await axiosInstance.put(`${CHAT_THREADS_PATH}/${encodeURIComponent(root)}/read`, { read }, OWN_ERRORS)
+  // Held from before the write (the list says unread at once); let go if it fails, unless an earlier mark holds it.
+  const held = markedUnread.has(root)
+  if (!read) markedUnread.add(root)
+  try {
+    await axiosInstance.put(`${CHAT_THREADS_PATH}/${encodeURIComponent(root)}/read`, { read }, OWN_ERRORS)
+  } catch (error) {
+    if (!read && !held) markedUnread.delete(root)
+    throw error
+  }
+  if (read) markedUnread.delete(root)
 }
 
 /** Reads the Threads tab and its count again (every threads read but a thread's own standing). */

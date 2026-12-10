@@ -103,7 +103,9 @@ describe("normalizeChartSpec", () => {
 })
 
 describe("what an agent's chart can't set", () => {
-    it("drops a series colour and stacking, which only the app's own charts use", () => {
+    // gsheets-views-03: stacking is a kind an agent's chart may ask (a stacked bar or area), as a table's chart does;
+    // a colour stays the app's own.
+    it("drops a series colour, which only the app's own charts use, and keeps a stacked bar or area", () => {
         const chart = normalizeChartSpec({
             type: "area",
             stacked: true,
@@ -111,8 +113,10 @@ describe("what an agent's chart can't set", () => {
             series: [{ name: "x", values: [1], color: "url(https://example.com/x)" }],
         } as never)
         expect(chart).not.toBeNull()
-        expect(chart!.stacked).toBeUndefined()
+        expect(chart!.stacked).toBe(true)
         expect(chart!.series[0].color).toBeUndefined()
+        expect(normalizeChartSpec({ type: "line", stacked: true, values: [1] })!.stacked).toBeUndefined()
+        expect(normalizeChartSpec({ type: "bar", stacked: "yes", values: [1] })!.stacked).toBeUndefined()
     })
 })
 

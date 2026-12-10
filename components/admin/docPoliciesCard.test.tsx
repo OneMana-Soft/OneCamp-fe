@@ -27,7 +27,7 @@ vi.mock("@/services/docAdminService", async (orig) => ({ ...(await orig<object>(
 
 import DocPoliciesCard from "./DocPoliciesCard"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { ADMIN_POLICIES_KEY } from "@/services/workAccessService"
+import { ADMIN_POLICIES_KEY } from "@/components/admin/adminPolicies"
 import { DEPARTED_KEY } from "@/services/docAdminService"
 
 const policy = (key: string, value: unknown) => ({ key, kind: "x", label: key, help: "", value, default: value, is_set: false })

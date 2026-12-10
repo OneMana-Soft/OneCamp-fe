@@ -40,3 +40,15 @@ describe("a board's own states", () => {
     expect(src).not.toMatch(/gridModeEnabled/)
   })
 })
+
+// M6: opening a board clears its Inbox items on the server. The page records
+// its view with the doc's hook (hooks/useRecordView: once per open, then the
+// Inbox badge reads the server's count), and still lists the board in recent
+// places once the view is recorded.
+describe("a board's view", () => {
+  it("is recorded with the doc's hook, then the board joins recent places", () => {
+    expect(src).toMatch(/useRecordView\(BoardsPost\.RecordBoardView, "board_uuid", boardId, !!boardInfo, recentBoards\)/)
+    expect(src).toMatch(/^const recentBoards = \(\) => void appMutate\(recentPlacesKey\("board"\)\);?$/m)
+    expect(src).not.toMatch(/apiEndpoint: BoardsPost\.RecordBoardView/)
+  })
+})

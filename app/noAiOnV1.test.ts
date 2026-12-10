@@ -83,7 +83,6 @@ const LEFT_TO_REMOVE: Record<string, string[]> = {
     'says "Add an AI summary"',
   ],
   "components/rightPanel/rightPanelHeader.tsx": ['says "AI assistant"'],
-  "components/shortcuts/ShortcutsDialog.tsx": ['says "Ask OneCamp AI"'],
   "components/table/ColumnMenu.tsx": ['says "Filled by AI"'],
   "components/table/RecordPanel.tsx": ['says "Written by a person, so AI leaves it be"'],
   "components/table/columnMenu/ColumnMenuBody.tsx": [

@@ -6,7 +6,7 @@ import { pinTestClock } from "@/lib/testing/testClock"
 import { putOnScreen, SCREENS } from "@/lib/testing/screens"
 import { Label } from "@/components/ui/label"
 
-import { DateField, TimeField } from "./date-field"
+import { DateField, DatePicker, TimeField } from "./date-field"
 import { typedDate } from "./date-field-panels"
 import { DateProperty } from "@/components/task/taskDateField"
 
@@ -233,6 +233,31 @@ describe("the one date picker", () => {
       undo()
     }
   })
+
+  // BUTTONTYPE-1 (9 Dec): on a phone the picker drew its trigger as given, with no type, so a tap on
+  // a new goal's Due or Starts sent the goal's form (with a title typed, it made the goal).
+  it("opens on a phone and never sends the form it is drawn in", { timeout: 20000 }, async () => {
+    const undo = putOnScreen(SCREENS["a phone in portrait"])
+    const sent = vi.fn((e: React.FormEvent) => e.preventDefault())
+    function Picker() {
+      const [open, setOpen] = React.useState(false)
+      return <DatePicker trigger={<button>Pick a day</button>} label="Starts" open={open} onOpenChange={setOpen} clearable={false} onPick={() => {}} />
+    }
+    try {
+      for (const [field, name] of [
+        [<DateProperty key="goal" compact isAdmin label="Due" value={new Date(2026, 9, 15)} onSelect={() => {}} />, /^Due/],
+        [<Picker key="own" />, "Pick a day"],
+      ] as const) {
+        render(<form onSubmit={sent}>{field}</form>)
+        fireEvent.click(screen.getByRole("button", { name }))
+        await screen.findByLabelText("Type a date", {}, LOAD)
+        expect(sent).not.toHaveBeenCalled()
+        cleanup()
+      }
+    } finally {
+      undo()
+    }
+  })
 })
 
 describe("a date typed", () => {
@@ -251,5 +276,15 @@ describe("a date typed", () => {
     expect(typedDate("tomorrow", now)).toEqual(new Date(2026, 9, 16))
     expect(typedDate("", now)).toBeUndefined()
     expect(typedDate("soon", now)).toBeUndefined()
+  })
+
+  // The field shows a stored day through dayDate, which rolls "2026-02-31" on to 3 Mar; what
+  // the field saves only ever comes from a pick or from here, so a day its month doesn't
+  // have must be refused here, in every form, never rolled into the next month.
+  it("is never a day its month doesn't have: 31 Feb is refused, not saved as 3 Mar", () => {
+    for (const text of ["31/2/2026", "2026-02-31", "31 Feb 2026", "Feb 31, 2026", "2/31/2026", "31/2", "31 Feb", "29/2/2026"]) {
+      expect(typedDate(text, now), text).toBeUndefined()
+    }
+    expect(typedDate("29/2/2028", now)).toEqual(new Date(2028, 1, 29))
   })
 })

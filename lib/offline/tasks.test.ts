@@ -28,6 +28,25 @@ describe("the task fields a change sets", () => {
   })
 })
 
+// CODE-REVIEWER-889 (7): offline, a description typed and then the panel
+// closed (or another task opened) failed its save and was dropped: the save
+// that fails is kept only while its field shows that task (hooks/useAutosave),
+// and the device kept a name's change but not a description's.
+describe("a description changed offline", () => {
+  it("is kept on the device as a name is, read the same off the task's page", () => {
+    const desc = TASK_WRITES[PostEndpointUrl.UpdateTaskDesc]
+    expect(desc).toMatchObject({ field: "task_description", payloadKey: "task_description" })
+    expect(desc.read({ ...own.data, task_description: "<p>Plan</p>" })).toBe("<p>Plan</p>")
+    expect(desc.read(own.data)).toBe("")
+  })
+
+  it("shows on the task's page read from the device, while it waits", () => {
+    const page = overlay(own, [{ id: "t1", field: "task_description", value: "<p>Typed offline</p>" }]) as { data: Record<string, unknown> }
+    expect(page.data.task_description).toBe("<p>Typed offline</p>")
+    expect(page.data.task_name).toBe("Write brief")
+  })
+})
+
 // V-698W: money is for project admins only, and the server refuses anyone
 // else's write of it (403). A custom field's save is sent at once or not at
 // all: the outbox never keeps one to replay later, so no write the server

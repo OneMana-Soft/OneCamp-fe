@@ -1,3 +1,4 @@
+import type { ChatSection } from "@/types/chatSection"
 import type {TaskInfoInterface} from "@/types/task";
 import {TeamInfoInterface} from "@/types/team";
 import {ProjectInfoInterface} from "@/types/project";
@@ -32,6 +33,8 @@ export interface UserProfileDataInterface {
     user_column_counts?: Record<string, number>
     user_channels?: ChannelInfoInterface[];
     user_fav_channels?: ChannelInfoInterface[];
+    /** The person's own sidebar sections, in order, on the sidebar read alone (lib/nav/chatSections). */
+    chat_sections?: ChatSection[];
     user_task_count?: number;
     user_incomplete_task_count?: number;
     user_overdue_task_count?: number;
@@ -63,6 +66,8 @@ export interface UserProfileDataInterface {
     is_bot?: boolean
     /** Which kind of bot: see lib/botCopy.ts. Absent for people, and for a server older than the field. */
     user_bot_kind?: string
+    /** Their time off's day back, "YYYY-MM-DD", on someone else's profile while they're away; members alone (calendar basecamp-37). */
+    away_until?: string
 }
 
 export interface UserDMSearchTextInterface {

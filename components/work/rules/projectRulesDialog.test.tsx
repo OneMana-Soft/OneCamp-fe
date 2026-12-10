@@ -258,6 +258,18 @@ describe("rules on arriving work", () => {
     expect(draft.actions).toEqual([{ type: "triage", decision: "accept", status: "inProgress" }])
   })
 
+  // linear-21 mail door: business/Workflow conditions.go takes every triage source but import, mail among them.
+  it("a rule on arriving work can test the mail door", async () => {
+    payload = { rules: [], can_manage: true, templates: [], max: 50 }
+    render(<ProjectRulesDialog projectId="p" arrival onClose={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: /New rule/ }))
+    const builder = document.querySelector("[data-rule-builder]") as HTMLElement
+    await choose(builder, "Door", "Mail")
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Make rule" })))
+    const [draft] = save.mock.calls.at(-1) as unknown as [{ conditions: { items: unknown[] } }]
+    expect(draft.conditions.items).toEqual([{ field: "source", op: "is", value: "mail" }])
+  })
+
   it("declines with a reason the requester is told, and offers no door or decision off arriving work", async () => {
     payload = { rules: [], can_manage: true, templates: [], max: 50 }
     render(<ProjectRulesDialog projectId="p" arrival onClose={() => {}} />)

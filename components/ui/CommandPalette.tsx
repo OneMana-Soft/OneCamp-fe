@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useAppRouter } from "@/lib/navigation/appRouter"
+import { useAwayRouter } from "@/lib/navigation/awayRouter"
 import { usePathname } from "next/navigation"
 import { useDispatch, useSelector } from "react-redux"
 import { usePhone } from "@/hooks/usePhone"
@@ -10,7 +10,7 @@ import { Plug } from "lucide-react";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import type { ReturnFocus } from "@/components/ui/returnFocus"
-import { Command as CommandPrimitive } from "cmdk"
+import { Command as CommandPrimitive, useCommandState } from "cmdk"
 import { useTheme } from "next-themes"
 import { CommandGroup, CommandItem } from "@/components/ui/command"
 import { Button } from "@/components/ui/button"
@@ -28,12 +28,16 @@ import {
 import { openUI } from "@/store/slice/uiSlice"
 import { addRecentItem, type RecentItem } from "@/store/slice/recentItemsSlice"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
-import { useSearch } from "@/hooks/useSearch"
+import { useSearchAnswer } from "@/hooks/useSearch"
+import { useSearchResultActions } from "@/hooks/useSearchResultActions"
+import type { holdStore } from "@/lib/holdStore"
+import { answerDueLine } from "@/lib/search/narrow"
+import { useStableCallback } from "@/hooks/useStableCallback"
 import { SaysLoadFailure } from "@/lib/http/loadFailure"
 import { matchScore, NAMED_MATCH, paletteTargets, rankTargets, type PaletteTarget } from "@/lib/search/paletteMatch"
 import { resultPath } from "@/lib/search/resultPath"
 import { inScope, scopeWords, searchPageHref, typedScope, type PaletteScope } from "@/lib/search/scopePrefix"
-import { getContext, getHighlightedTitle, getIcon, getTitle, hitContextText, hitHueId, searchResultKeys } from "@/lib/utils/helpers/search"
+import { getContext, getHighlightedTitle, getIcon, getTitle, hitContextText, hitGlyph, hitHueId, searchResultKeys } from "@/lib/utils/helpers/search"
 import { useBotKindMap } from "@/hooks/useBotKinds"
 import { Tile } from "@/components/ui/graphics/Tile"
 import { RecentMark, recentHue } from "@/components/ui/graphics/recentMark"
@@ -184,8 +188,15 @@ function commandMark(id: string, icon: React.ReactNode): React.ReactNode {
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
 
-/** Its close focus (components/ui/returnFocus) comes from the eager loader: this lazy chunk never imports it. */
-export function CommandPalette(back: Partial<ReturnFocus> = {}) {
+type Hold = ReturnType<typeof holdStore>
+const NO_BACK: Partial<ReturnFocus> = {}
+
+/**
+ * Its close focus (components/ui/returnFocus) and the hold its sweep follows
+ * (lib/holdStore, the shell's) come from the eager loader: this lazy chunk
+ * imports neither. Without a hold, no sweep.
+ */
+export function CommandPalette({ back = NO_BACK, searchBusy }: { back?: Partial<ReturnFocus>; searchBusy?: Hold }) {
   const [open, setOpen] = React.useState(false)
   // A pushed page: an action that asks for its argument (P1, "Nested pages").
   const [page, setPage] = React.useState<PalettePage | null>(null)
@@ -195,7 +206,6 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
   // Space's preview of the selected row (P3). Its words for where a hit is
   // from are the row's own (hitContextText), relayed authors included.
   const [peek, setPeek] = React.useState<PeekInfo | null>(null)
-  const botKinds = useBotKindMap()
   const contentRef = React.useRef<HTMLDivElement>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
   const listRef = React.useRef<HTMLDivElement>(null)
@@ -204,7 +214,8 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
   const navigatedByArrows = React.useRef(false)
   const isPhone = usePhone()
   const modKey = useModKey()
-  const router = useAppRouter()
+  // A way that goes anywhere from anywhere: its moves ask as a link's press does, even within the page.
+  const router = useAwayRouter()
   const pathname = usePathname()
   const dispatch = useDispatch()
   const recentItems = useSelector((state: RootState) => state.recentItems?.items || NO_RECENT)
@@ -224,19 +235,12 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
   // field searches tasks only, shown as a chip, until Backspace clears it.
   const [scope, setScope] = React.useState<PaletteScope | null>(null)
 
-  // Global search. The palette's query is the search hook's own: a second
-  // copy kept in step by an effect rendered the whole palette twice a key.
-  const {
-    inputValue,
-    setInputValue,
-    results: searchResults,
-    isLoading: isSearching,
-    isRefreshing,
-    isError: searchFailed,
-    isRetrying: searchRetrying,
-    retry: retrySearch,
-    handleResultClick,
-  } = useSearch({ debounceMs: 150, scope })
+  // Global search. The palette keeps the field; the search's answer lives
+  // in PaletteAnswer, the part that draws the hits, so an answer that lands
+  // renders the hit rows and not the palette (fluid-13).
+  const [inputValue, setInputValue] = React.useState("")
+  const closeOnOpen = React.useCallback(() => setInputValue(""), [])
+  const { handleResultClick } = useSearchResultActions(closeOnOpen)
 
   // What the sidebar already holds answers on the keystroke, before the
   // search request leaves: channels, people, projects, teams, docs, boards.
@@ -298,18 +302,6 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
   React.useEffect(() => {
     announcePaletteState(open)
   }, [open])
-
-  // The 2px sweep under the field, only once a search has taken 300ms.
-  const busy = inputValue.trim().length > 0 && (isSearching || !!isRefreshing)
-  const [sweep, setSweep] = React.useState(false)
-  React.useEffect(() => {
-    if (!busy) {
-      setSweep(false)
-      return
-    }
-    const t = setTimeout(() => setSweep(true), 300)
-    return () => clearTimeout(t)
-  }, [busy])
 
   // A page push or pop: one 150ms bounce of the whole dialog, rows swapped
   // with no slide (cmdk and Linear's dialogBounce). Transform only; none at
@@ -882,16 +874,7 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
   // search page's grouping (inScope), and nothing else.
   const scopedTargets = React.useMemo(() => (scope ? targets.filter((t) => inScope(t.kind, scope)) : targets), [targets, scope])
   const jumpTo = React.useMemo(() => rankTargets(query, scopedTargets, 6), [query, scopedTargets])
-  // A place already under "Jump to" isn't listed again among the hits: "Q4
-  // launch" showed twice, once as a place and once as a project hit. An
-  // answer kept from before the scope (useSearch's last) shows only its kind.
-  const hits = React.useMemo(() => {
-    const placed = new Set(jumpTo.map((t) => t.id))
-    return searchResults.filter((r) => inScope(r.type, scope) && !(PLACE_TYPES.has(r.type) && placed.has(hitHueId(r) ?? "")))
-  }, [searchResults, jumpTo, scope])
-  const hasSearchResults = hits.length > 0
-  // A hit keeps its key (and the keyboard's place on it) as answers arrive.
-  const hitKeys = React.useMemo(() => searchResultKeys(hits), [hits])
+  const selectHit = useStableCallback(handleSearchSelect)
   // While typing, the commands that match, best first.
   const { matchedCommands, commandScore } = React.useMemo(() => {
     if (!hasSearchQuery || scope) return { matchedCommands: [] as PaletteCommand[], commandScore: 0 }
@@ -910,9 +893,9 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
   const placeScore = jumpTo.length > 0 ? matchScore(query, jumpTo[0].label, jumpTo[0].keywords) : 0
   const commandsNamed = commandScore >= NAMED_MATCH
   const commandsLead = commandsNamed && commandScore > placeScore
-  const nothingYet = hasSearchQuery && jumpTo.length === 0 && !hasSearchResults && matchedCommands.length === 0
+  const othersFound = jumpTo.length > 0 || matchedCommands.length > 0
   // The full search, on the scope's chip when there is one.
-  const searchEverything = () => runCommand(() => router.push(searchPageHref(query, scope)))
+  const searchEverything = useStableCallback(() => runCommand(() => router.push(searchPageHref(query, scope))))
 
   // The curated empty palette (Superhuman's rule): what you were just in,
   // then the few things people start from. Navigation waits until typed.
@@ -932,8 +915,8 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
     return rows
   }, [commands, runCommand, pushPage])
 
-  // A closest name, for "Did you mean …?" when nothing matched.
-  const didYouMean = React.useMemo(() => (nothingYet && !scope ? closestName(query, [...targets.map((t) => t.label), ...surfaceCommands.map((c) => c.label), ...commands.map((c) => c.label)]) : null), [nothingYet, scope, query, targets, surfaceCommands, commands])
+  // The names "Did you mean …?" offers the closest of, when nothing matched.
+  const knownNames = React.useMemo(() => [...targets.map((t) => t.label), ...surfaceCommands.map((c) => c.label), ...commands.map((c) => c.label)], [targets, surfaceCommands, commands])
 
   const commandsGroup = hasSearchQuery && matchedCommands.length > 0 && (
     <CommandGroup heading="Commands">
@@ -972,7 +955,7 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
     </CommandGroup>
   )
 
-  const searchBody = (
+  const searchHead = (
     <>
       {leadGroup}
       {commandsLead && commandsGroup}
@@ -997,66 +980,42 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
       )}
 
       {commandsNamed && !commandsLead && commandsGroup}
+    </>
+  )
 
-      {/* The workspace's search, a moment later. An older answer stays,
-          dimmed, while the next one loads, so the rows don't blank. */}
-      {hasSearchQuery && (hasSearchResults || isSearching) && (
-        <CommandGroup heading={scope ? scopeWords(scope).label : "Messages, docs and tasks"} className={isRefreshing ? "opacity-60 transition-opacity duration-150" : "transition-opacity duration-150"}>
-          {isSearching && !hasSearchResults && (
-            <div role="status" className="px-3 py-2 text-sm text-ink-3">
-              Searching…
-            </div>
-          )}
-          {hits.slice(0, 8).map((result, idx) => {
-            // Where the row opens, the address it links to (resultPath). Its
-            // preview adds what the row can't show (hitPeek).
-            const href = resultPath(result, selfId ?? "") ?? undefined
-            return (
-              <PaletteRow
-                key={`hit-${hitKeys[idx]}`}
-                value={`hit-${hitKeys[idx]}`}
-                onSelect={() => handleSearchSelect(result)}
-                icon={hitMark(result)}
-                hue={resultHue(result)}
-                label={getHighlightedTitle(result)}
-                meta={getContext(result)}
-                href={href}
-                peek={{ title: getTitle(result), kind: hitKindLabel(result.type), meta: hitContextText(result, botKinds) || undefined, ...hitPeek(result) }}
-              />
-            )
-          })}
-        </CommandGroup>
-      )}
+  // What sits between the hits and the rows under them, for PaletteAnswer.
+  const answerMiddle = (
+    <>
 
       {/* Commands the query only brushes (inside a word, or a keyword)
           wait under what the search found. */}
       {!commandsNamed && commandsGroup}
+    </>
+  )
 
-      {hasSearchQuery && !nothingYet && (
-        <CommandGroup>
-          <PaletteRow
-            value="search-everything"
-            onSelect={searchEverything}
-            icon={<Search className="h-4 w-4" />}
-            label={scope ? <>Search all {scopeWords(scope).plural} for “{query}”</> : <>Search everything for “{query}”</>}
-          />
-        </CommandGroup>
-      )}
+  // The workspace's search, a moment later, and what waits under its hits:
+  // its own part, so an answer that lands renders that and not the palette.
+  // It stays in the list's second place in every mode, so the search keeps
+  // its place in the send rules while a page is up.
+  const answer = (
+    <PaletteAnswer
+      inputValue={inputValue}
+      scope={scope}
+      shown={!page}
+      jumpTo={jumpTo}
+      othersFound={othersFound}
+      selfId={selfId}
+      onSelect={selectHit}
+      middle={answerMiddle}
+      knownNames={knownNames}
+      onSearch={searchEverything}
+      onDidYouMean={setInputValue}
+      busy={searchBusy}
+    />
+  )
 
-      {/* Nothing matched, and the search has answered: say so, kindly. A
-          search that failed says that instead: "nothing called" would be
-          untrue (QA DSA-04). */}
-      {nothingYet && !isSearching && (
-        <PaletteEmpty
-          query={query}
-          scope={scope ? scopeWords(scope).plural : undefined}
-          didYouMean={didYouMean}
-          onDidYouMean={(name) => setInputValue(name)}
-          onSearch={searchEverything}
-          failed={searchFailed ? { onRetry: retrySearch, retrying: searchRetrying } : undefined}
-        />
-      )}
-
+  const searchTail = (
+    <>
       {!hasSearchQuery && recent.length > 0 && (
         <CommandGroup heading="Recent">
           {recent.map((item) => (
@@ -1164,34 +1123,24 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
       </>
     )
 
+  // Esc closes the peek first, then the palette.
+  const onFrameEscape = useStableCallback((e: KeyboardEvent) => {
+    if (peek) {
+      e.preventDefault()
+      setPeek(null)
+    }
+  })
+  const onFrameOpen = useStableCallback((e: Event) => {
+    e.preventDefault()
+    inputRef.current?.focus()
+  })
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="palette-scrim" />
-        <DialogPrimitive.Content
-          ref={contentRef}
-          data-command-dialog=""
-          data-phone={isPhone ? "" : undefined}
-          className="palette"
-          aria-describedby={undefined}
-          {...back}
-          onEscapeKeyDown={(e) => {
-            // Esc closes the peek first, then the palette.
-            if (peek) {
-              e.preventDefault()
-              setPeek(null)
-            }
-          }}
-          onOpenAutoFocus={(e) => {
-            e.preventDefault()
-            inputRef.current?.focus()
-          }}
-        >
-          <DialogPrimitive.Title className="sr-only">Search, jump, or ask</DialogPrimitive.Title>
-          {/* The palette filters on its own (lib/search/paletteMatch). Left to
-              cmdk, the server's hits were filtered a second time against the
-              60 characters of their title, and a message that matched further
-              in was dropped: 5 of 7 hits showed for "pricing". */}
+    <PaletteBody.Provider
+      value={
+          /* The palette filters on its own (lib/search/paletteMatch). Left to
+             cmdk, the server's hits were filtered a second time against the
+             60 characters of their title, and a message that matched further
+             in was dropped: 5 of 7 hits showed for "pricing". */
           <PaletteRoot lead={leadRow} shouldFilter={false} loop onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col" label="Search or jump to">
             <div className="palette-input-row" data-mode="search">
               {page ? (
@@ -1220,9 +1169,9 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
               ) : (
                 <Search className="h-[18px] w-[18px] shrink-0 text-ink-3" aria-hidden="true" />
               )}
-              <CommandPrimitive.Input
+              <PaletteField
                 ref={inputRef}
-                value={inputValue}
+                text={inputValue}
                 onValueChange={(v) => {
                   navigatedByArrows.current = false
                   // A letter and a space in the empty field, in Search at the
@@ -1246,14 +1195,16 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
                   Cancel
                 </button>
               ) : null}
-              {sweep && <span className="palette-sweep" aria-hidden="true" />}
+              {searchBusy && <PaletteSweep busy={searchBusy} />}
             </div>
             <CommandPrimitive.List ref={listRef} className="palette-list">
               {page ? (
                 pageBody
               ) : (
-                searchBody
+                searchHead
               )}
+              {answer}
+              {!page && searchTail}
             </CommandPrimitive.List>
             {/* Space's peek is the palette's own, drawn under the list: the CSS
                 sets it beside the palette where the window has room for it, and
@@ -1262,11 +1213,52 @@ export function CommandPalette(back: Partial<ReturnFocus> = {}) {
             {peek && !isPhone && open && <PalettePeek peek={peek} />}
             {!isPhone && <div data-kbd-hint="" className="palette-footer">{footer}</div>}
           </PaletteRoot>
+      }
+    >
+      <PaletteFrame open={open} onOpenChange={setOpen} contentRef={contentRef} phone={isPhone} back={back} onEscapeKeyDown={onFrameEscape} onOpenAutoFocus={onFrameOpen} />
+    </PaletteBody.Provider>
+  )
+}
+
+// The dialog around the palette (fluid-13). Its body comes through a context,
+// so a key or a landed answer draws the body alone: the frame (portal, scrim,
+// focus trap, scroll lock, some 45 components) drew with every key while it
+// took the body as children.
+const PaletteBody = React.createContext<React.ReactNode>(null)
+function PaletteBodyOutlet() {
+  return <>{React.useContext(PaletteBody)}</>
+}
+interface PaletteFrameProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  contentRef: React.RefObject<HTMLDivElement | null>
+  phone: boolean
+  back: Partial<ReturnFocus>
+  onEscapeKeyDown: (e: KeyboardEvent) => void
+  onOpenAutoFocus: (e: Event) => void
+}
+const PaletteFrame = React.memo(function PaletteFrameView({ open, onOpenChange, contentRef, phone, back, onEscapeKeyDown, onOpenAutoFocus }: PaletteFrameProps) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="palette-scrim" />
+        <DialogPrimitive.Content
+          ref={contentRef}
+          data-command-dialog=""
+          data-phone={phone ? "" : undefined}
+          className="palette"
+          aria-describedby={undefined}
+          {...back}
+          onEscapeKeyDown={onEscapeKeyDown}
+          onOpenAutoFocus={onOpenAutoFocus}
+        >
+          <DialogPrimitive.Title className="sr-only">Search, jump, or ask</DialogPrimitive.Title>
+          <PaletteBodyOutlet />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )
-}
+})
 
 const CLOSED_SIDEBAR = {}
 
@@ -1293,7 +1285,7 @@ const RECENT_KIND_LABEL: Record<RecentItem["type"], string> = {
 }
 
 function hitKindLabel(type: SearchResult["type"]): string {
-  const known: Record<string, string> = { post: "Message", chat: "Direct message", task: "Task", doc: "Doc", project: "Project", channel: "Channel", team: "Team", board: "Board", user: "Person", event: "Event", transcript: "Call" }
+  const known: Record<string, string> = { post: "Message", chat: "Direct message", task: "Task", doc: "Doc", project: "Project", channel: "Channel", team: "Team", board: "Board", user: "Person", event: "Event", transcript: "Call", table: "Table", row: "Row" }
   return known[type] ?? "Result"
 }
 
@@ -1351,6 +1343,12 @@ function hitPlace(result: SearchResult): MarkedPlace {
  */
 function hitMark(result: SearchResult) {
   if (result.type === "user") return getIcon(result)
+  if (result.type === "table" || result.type === "row") {
+    // Their kind's glyph, drawn as PlaceMark draws one: PlaceMark is on the
+    // home and Later pages' first screens, and these glyphs are search's alone.
+    const Glyph = hitGlyph(result)
+    return <Glyph className="size-4 text-ink-3" aria-hidden="true" />
+  }
   return <PlaceMark place={hitPlace(result)} />
 }
 
@@ -1427,6 +1425,23 @@ function editDistance(a: string, b: string): number {
   return row[b.length]
 }
 
+/**
+ * cmdk's field. cmdk keeps the text as it's typed, so a key reaches cmdk in
+ * the key's own commit; the palette's text goes to cmdk only when it differs
+ * from what cmdk holds: when the palette sets the text itself (opening, Did
+ * you mean, a scope's letter and space taken out). The field was cmdk's
+ * controlled input: cmdk took each key from it in an effect and drew the
+ * field again in a commit of its own, and when the key changed the rows,
+ * cmdk's bookkeeping for them woke the field a third time, with nothing to
+ * draw (fluid-13, CR 4493).
+ */
+const PaletteField = React.forwardRef<HTMLInputElement, Omit<React.ComponentProps<typeof CommandPrimitive.Input>, "value"> & { text: string }>(
+  function PaletteField({ text, ...props }, ref) {
+    const held = useCommandState((state) => state.search)
+    return <CommandPrimitive.Input ref={ref} {...props} value={text === held ? undefined : text} />
+  },
+)
+
 /** The row cmdk has selected. */
 function selectedRow(): HTMLElement | null {
   return document.querySelector<HTMLElement>(".palette [cmdk-item][data-selected=true]")
@@ -1466,6 +1481,175 @@ function PaletteRoot({ lead, ...props }: React.ComponentProps<typeof CommandPrim
     />
   )
 }
+
+interface PaletteAnswerProps {
+  inputValue: string
+  scope: PaletteScope | null
+  /** False while a page or Ask is up: it searches, and draws nothing. */
+  shown: boolean
+  jumpTo: PaletteTarget[]
+  /** Places or commands matched, so the palette isn't empty without hits. */
+  othersFound: boolean
+  selfId: string | undefined
+  onSelect: (result: SearchResult) => void
+  /** The host's rows between the hits and "Search everything". */
+  middle: React.ReactNode
+  knownNames: string[]
+  onSearch: () => void
+  onDidYouMean: (name: string) => void
+  /** Held while the search is waited on (PaletteSweep). */
+  busy?: Hold
+}
+
+/**
+ * The workspace search's part of the palette (fluid-13): it asks the search
+ * (useSearchAnswer) and draws its hits, then what waits under them: the
+ * host's middle rows, "Search everything" and the empty state. An
+ * answer that lands renders this part, never the palette around it.
+ */
+function PaletteAnswer({ inputValue, scope, shown, jumpTo, othersFound, selfId, onSelect, middle, knownNames, onSearch, onDidYouMean, busy }: PaletteAnswerProps) {
+  const { results, isLoading: isSearching, isRefreshing, answerDue, isError: failed, isRetrying: retrying, retry } = useSearchAnswer(inputValue, { scope })
+  const query = inputValue.trim()
+  const hasSearchQuery = query.length > 0
+  const waited = hasSearchQuery && (isSearching || !!isRefreshing)
+  React.useEffect(() => (waited ? busy?.hold() : undefined), [waited, busy])
+  // A place already under "Jump to" isn't listed again among the hits: "Q4
+  // launch" showed twice, once as a place and once as a project hit. An
+  // answer kept from before the scope (useSearchAnswer's last) shows only its kind.
+  const hits = React.useMemo(() => {
+    const placed = new Set(jumpTo.map((t) => t.id))
+    const kept = results.filter((r) => inScope(r.type, scope) && !(PLACE_TYPES.has(r.type) && placed.has(hitHueId(r) ?? "")))
+    // The same list while nothing is left out (one empty list for none), so
+    // a key draws no rows again.
+    return kept.length === 0 ? NO_HITS : kept.length === results.length ? results : kept
+  }, [results, jumpTo, scope])
+  const hasHits = hits.length > 0
+  const nothingYet = hasSearchQuery && !hasHits && !othersFound
+  // The first hits drew a render late (PaletteHitRows), and the rows under
+  // them waited for that render: drawn first, the full search's row would take
+  // the keyboard (cmdk's first row) and keep it as the hits came in above it.
+  // The hits now draw in the commit that brings them (fluid-13, CR 4493: a
+  // render late was a commit of its own for every answer), so the rows under
+  // them draw with them, below them.
+  const rowsUnderHits = hasSearchQuery && (othersFound || hasHits)
+  // A closest name, for "Did you mean …?" when nothing matched.
+  const didYouMean = React.useMemo(() => (nothingYet && !answerDue && !scope ? closestName(query, knownNames) : null), [nothingYet, answerDue, scope, query, knownNames])
+  if (!shown) return null
+  return (
+    <>
+      {/* An older answer stays, dimmed, while the next one loads, so the rows don't blank. */}
+      {hasSearchQuery && (hasHits || isSearching) && (
+        <CommandGroup heading={scope ? scopeWords(scope).label : "Messages, docs and tasks"} className={isRefreshing ? "opacity-60 transition-opacity duration-150" : "transition-opacity duration-150"}>
+          <PaletteHitRows hits={hits} selfId={selfId} onSelect={onSelect} />
+        </CommandGroup>
+      )}
+
+      {middle}
+
+      {rowsUnderHits && (
+        <CommandGroup>
+          <PaletteRow
+            value="search-everything"
+            onSelect={onSearch}
+            icon={<Search className="h-4 w-4" />}
+            label={scope ? <>Search all {scopeWords(scope).plural} for “{query}”</> : <>Search everything for “{query}”</>}
+          />
+        </CommandGroup>
+      )}
+
+      {/* Nothing matched, and the search isn't waited on: once the text's
+          own answer is in, say so, kindly; while it's due (a longer text can
+          find more than an empty answer before it), look for it, with no
+          "Did you mean". A search that failed says that instead: "nothing
+          called" would be untrue (QA DSA-04). */}
+      {nothingYet && !isSearching && (
+        <PaletteEmpty
+          query={query}
+          due={answerDue}
+          scope={scope ? scopeWords(scope).plural : undefined}
+          didYouMean={didYouMean}
+          onDidYouMean={onDidYouMean}
+          onSearch={onSearch}
+          failed={failed ? { onRetry: retry, retrying } : undefined}
+        />
+      )}
+    </>
+  )
+}
+
+/**
+ * The 2px sweep under the field, only once a search has been waited on for
+ * 300ms. It follows the hold itself, and a key leaves it be: the search
+ * starting or ending renders nothing until the sweep shows or goes.
+ */
+const PaletteSweep = React.memo(function PaletteSweep({ busy }: { busy: Hold }) {
+  const [sweep, setSweep] = React.useState(false)
+  React.useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const follow = () => {
+      clearTimeout(t)
+      t = undefined
+      if (busy.held()) t = setTimeout(() => setSweep(true), 300)
+      else setSweep(false)
+    }
+    follow()
+    const stop = busy.subscribe(follow)
+    return () => {
+      stop()
+      clearTimeout(t)
+    }
+  }, [busy])
+  return sweep ? <span className="palette-sweep" aria-hidden="true" /> : null
+})
+
+const NO_HITS: SearchResult[] = []
+
+/**
+ * The search's hit rows (fluid-13): an answer's rows draw in a render of this
+ * alone, in the commit the answer lands in. They were drawn deferred, so a
+ * key's commit drew none, but the deferred render was a commit of its own for
+ * every answer and every key that narrowed the rows (CR 4493). A hit keeps its
+ * key (and the keyboard's place on it) as answers arrive.
+ */
+const PaletteHitRows = React.memo(function PaletteHitRows({
+  hits,
+  selfId,
+  onSelect,
+}: {
+  hits: SearchResult[]
+  selfId: string | undefined
+  onSelect: (result: SearchResult) => void
+}) {
+  const botKinds = useBotKindMap()
+  const keys = React.useMemo(() => searchResultKeys(hits), [hits])
+  return React.useMemo(() => {
+    if (hits.length === 0) {
+      return (
+        <div role="status" className="px-3 py-2 text-sm text-ink-3">
+          Searching…
+        </div>
+      )
+    }
+    return hits.slice(0, 8).map((result, idx) => {
+      // Where the row opens, the address it links to (resultPath). Its
+      // preview adds what the row can't show (hitPeek).
+      const href = resultPath(result, selfId ?? "") ?? undefined
+      return (
+        <PaletteRow
+          key={`hit-${keys[idx]}`}
+          value={`hit-${keys[idx]}`}
+          onSelect={() => onSelect(result)}
+          icon={hitMark(result)}
+          hue={resultHue(result)}
+          label={getHighlightedTitle(result)}
+          meta={getContext(result)}
+          href={href}
+          peek={{ title: getTitle(result), kind: hitKindLabel(result.type), meta: hitContextText(result, botKinds) || undefined, ...hitPeek(result) }}
+        />
+      )
+    })
+  }, [hits, keys, selfId, onSelect, botKinds])
+})
 
 /**
  * One palette row (design v3, P1): 40px at r8, a 20px mark, the title, its
@@ -1544,6 +1728,7 @@ function Keys({ keys }: { keys: string }) {
  */
 function PaletteEmpty({
   query,
+  due,
   scope,
   didYouMean,
   onDidYouMean,
@@ -1551,6 +1736,8 @@ function PaletteEmpty({
   failed,
 }: {
   query: string
+  /** The text's own answer is still to come: look for it, say nothing is called that only after. */
+  due?: boolean
   /** The scope's kind in words, such as "tasks", when the search was scoped. */
   scope?: string
   didYouMean: string | null
@@ -1568,7 +1755,7 @@ function PaletteEmpty({
         <path d="m54 54 12 12" stroke="var(--camp-lake)" strokeWidth="5" strokeLinecap="round" />
         <path d="M74 18c.4 3.4 2.1 5.1 7 7-4.9 1.9-6.6 3.6-7 7-.4-3.4-2.1-5.1-7-7 4.9-1.9 6.6-3.6 7-7z" fill="var(--brand)" />
       </svg>
-      <div className="mt-2.5 text-heading text-ink">{scope ? `No ${scope} called “${query}”` : `Nothing called “${query}”`}</div>
+      <div className="mt-2.5 text-heading text-ink">{due ? answerDueLine(query) : scope ? `No ${scope} called “${query}”` : `Nothing called “${query}”`}</div>
       <div className="mt-1 text-sm text-ink-2">
         {scope ? (
           "Try other words, or search everything."
@@ -1585,7 +1772,7 @@ function PaletteEmpty({
         )}
       </div>
       <div className="mt-3 flex items-center gap-2">
-        <Button variant="secondary" size="sm" onClick={onSearch}>
+        <Button type="button" variant="secondary" size="sm" onClick={onSearch}>
           {scope ? `Search all ${scope}` : "Search messages"}
         </Button>
       </div>
@@ -1610,7 +1797,7 @@ function PaletteFailed({
       <div className="text-heading text-ink">{title}</div>
       <div className="mt-1 text-sm text-ink-2">Nothing has been lost. Try again in a moment.</div>
       <div className="mt-3 flex items-center gap-2">
-        <Button variant="secondary" size="sm" onClick={failed.onRetry} disabled={failed.retrying}>
+        <Button type="button" variant="secondary" size="sm" onClick={failed.onRetry} disabled={failed.retrying}>
           {failed.retrying ? "Trying again…" : "Try again"}
         </Button>
       </div>

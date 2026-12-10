@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { MenuOnDemand } from "@/components/ui/menuOnDemand"
+import { MenuOnDemand } from "@/components/ui/menuOnDemandLazy"
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { IdentityMark } from "@/components/ui/graphics/IdentityMark"

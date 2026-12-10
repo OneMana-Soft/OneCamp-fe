@@ -18,11 +18,15 @@ import { ProjectsPost } from "@/services/endpoints/projects"
  * be done from it: a task moved a week later (the tasks waiting on it moved
  * along, as on a timeline), given to someone else, or someone's capacity
  * changed. Each shows at once, everywhere the task is shown, and is put back
- * if the server refuses, with the reason.
+ * if the server refuses, with the reason. `quiet` is for a screen that reads
+ * it for something on the side (the projects overview, for Lineup's time
+ * off): a failed read says nothing there, and the screen draws as it does
+ * without it. While `on` is false nothing is read (the overview reads it only
+ * while Lineup is shown).
  */
-export function useWorkload() {
+export function useWorkload({ quiet = false, on = true }: { quiet?: boolean; on?: boolean } = {}) {
   const [key] = useState(() => workloadKey(browserTZ()))
-  const workload = useFetch<{ data: WorkloadData }>(key)
+  const workload = useFetch<{ data: WorkloadData }>(on ? key : "", undefined, undefined, quiet ? OWN_ERRORS : undefined)
   const { optimisticUpdateTasks, revalidateTaskKeys } = useTaskUpdate()
   const { reassign } = useTaskFields()
 

@@ -22,6 +22,7 @@ import {
   type ClipKind,
 } from "@/lib/clips/clip"
 import { focusDialogItself } from "@/components/ui/overlayFocus"
+import { useUnsavedClose } from "@/components/ui/unsavedClose"
 import { formatDuration } from "@/lib/utils/format/formatDuration"
 import { formatFileSizeForAttachment } from "@/lib/utils/format/formatFileSizeForAttachment"
 import { cn } from "@/lib/utils/helpers/cn"
@@ -245,9 +246,12 @@ export function ClipRecorder({ open, onOpenChange, onAttach }: { open: boolean; 
   const locked = phase !== "ready" && phase !== "error"
   // How far through what it may hold: by time or by size, whichever is nearer.
   const progress = recordingNow || phase === "done" ? Math.min(1, elapsed / Math.max(1, elapsed + left)) : 0
+  // A clip being recorded, or recorded and not attached, is lost on close: an
+  // outside click, Escape or a swipe asks first (UX review A19).
+  const guard = useUnsavedClose(recordingNow || (phase === "done" && clip) ? "clip" : null)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : guard(() => onOpenChange(false)))}>
       {/* Focus lands on the dialog itself, as for any dialog with nothing to
           type in: Radix put it on the first radio, whose focus ring drew an
           accent outline round "Voice" that read as a second kind of selected.

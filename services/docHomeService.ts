@@ -12,6 +12,7 @@ import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { appMutate } from "@/lib/swrMutate"
 import type { MarketplaceTemplate } from "@/services/marketplaceService"
 import type { DocTemplatePayload } from "@/types/docHome"
+import { templateLook } from "@/lib/templates/templateLook"
 
 /** The docs home's endpoints. */
 const DocHomeEndpoint = {
@@ -42,15 +43,12 @@ export const docTemplatesKey = `${DocHomeEndpoint.Templates}?kind=doc`
 /** A doc template's payload, read safely (a template stored badly reads as one with no tile). Pure. */
 export function docTemplatePayload(t: Pick<MarketplaceTemplate, "name" | "payload">): DocTemplatePayload {
   try {
-    const p = JSON.parse(t.payload || "{}") as Partial<DocTemplatePayload>
+    const p = JSON.parse(t.payload || "{}") as Record<string, unknown>
     return {
       title: typeof p.title === "string" && p.title ? p.title : t.name,
       body: typeof p.body === "string" ? p.body : undefined,
       preview: typeof p.preview === "string" ? p.preview : undefined,
-      builtin: p.builtin === true,
-      hue: typeof p.hue === "string" ? p.hue : undefined,
-      glyph: typeof p.glyph === "string" ? p.glyph : undefined,
-      category: typeof p.category === "string" ? p.category : undefined,
+      ...templateLook(p),
     }
   } catch {
     return { title: t.name, builtin: false }

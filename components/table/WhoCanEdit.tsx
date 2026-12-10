@@ -17,6 +17,7 @@ import { searchPeople } from "@/services/docChromeService"
 import { setTableEditing, type TableEditingChange } from "@/services/tableEditingService"
 import type { TableEditing, TableEditor } from "@/services/tableService"
 import type { UserProfileDataInterface } from "@/types/user"
+import { useConfirm } from "@/hooks/useConfirm"
 
 export type EditingMode = "everyone" | "people" | "managers"
 
@@ -60,7 +61,9 @@ const personOf = (p: TableEditor): UserProfileDataInterface => ({ user_uuid: p.u
 export function WhoCanEdit({ tableId, editing: given, isPrivate }: { tableId: string; editing: TableEditing; isPrivate: boolean }) {
   // The server's answer to this dialog's last change, until the bundle brings a newer one.
   const [answer, setAnswer] = React.useState<{ to: TableEditing; over: TableEditing } | null>(null)
-  const editing = answer && answer.over === given ? answer.to : given
+  const shown = answer && answer.over === given ? answer.to : given
+  // A server sends people as null when no one is chosen (V-1459): that reads as no one.
+  const editing: TableEditing = shown.people ? shown : { ...shown, people: [] }
   const [picked, setPicked] = React.useState<EditingMode | null>(null)
   const mode = editingMode(editing, picked)
 
@@ -72,10 +75,28 @@ export function WhoCanEdit({ tableId, editing: given, isPrivate }: { tableId: st
       return false // the interceptor says why, in the server's words
     }
   }
-  const choose = async (value: string) => {
+  const confirm = useConfirm()
+  const commit = async (to: EditingMode, change: TableEditingChange | null) => {
+    if (!change || (await send(change))) setPicked(to)
+  }
+  // A choice that takes edit away from people (everyone's, or the chosen
+  // people's) asks first, saying who keeps it; one that gives edit is one
+  // tap (UX review A20). The server still checks the manager.
+  const choose = (value: string) => {
     const to = value as EditingMode
     const change = editingChange(editing, to)
-    if (!change || (await send(change))) setPicked(to)
+    const narrows = !!change && ((change.general === "comment" && editing.general === "edit") || !!change.remove?.length)
+    if (!narrows) return void commit(to, change)
+    const chosen = change.remove?.length ?? 0
+    confirm({
+      title: "Change who edits this table?",
+      description:
+        to === "people"
+          ? "From now, everyone but its owner and admins only views and comments, until you choose the people who edit."
+          : `From now, only its owner and admins edit its rows. Everyone else${chosen ? `, the ${chosen === 1 ? "person" : `${chosen} people`} chosen to edit it too,` : ""} only views and comments.`,
+      confirmText: "Change who edits",
+      onConfirm: () => commit(to, change),
+    })
   }
 
   if (isPrivate) {
@@ -118,8 +139,8 @@ export function WhoCanEdit({ tableId, editing: given, isPrivate }: { tableId: st
               roles={EDITS}
               defaultRole="edit"
               existing={chosen}
-              onInvite={async (users) => {
-                if (!(await send({ add: users.map((u) => u.user_uuid) }))) throw new Error("not added")
+              onInvite={async (picked) => {
+                if (!(await send({ add: picked.map((p) => p.id) }))) throw new Error("not added")
               }}
             />
             {editing.people.map((p) => (

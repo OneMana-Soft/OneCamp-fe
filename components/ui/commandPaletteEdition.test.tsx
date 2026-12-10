@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { useState } from "react"
 import { Provider } from "react-redux"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import store from "@/store/store"
@@ -31,18 +30,10 @@ vi.mock("@/hooks/useSplitView", () => ({ useSplitActions: () => () => {} }))
 vi.mock("@/hooks/usePauseNotifications", () => ({ usePauseNotifications: () => ({ pause: () => {} }) }))
 const searched: string[] = []
 vi.mock("@/hooks/useSearch", () => ({
-  useSearch: () => {
-    const [inputValue, setInputValue] = useState("")
-    return {
-      inputValue,
-      setInputValue: (v: string) => {
-        searched.push(v)
-        setInputValue(v)
-      },
-      results: [],
-      isLoading: false,
-      handleResultClick: () => {},
-    }
+  // The palette keeps what is typed and asks useSearchAnswer for the hits (fluid-13).
+  useSearchAnswer: (inputValue: string) => {
+    if (inputValue) searched.push(inputValue)
+    return { results: [], isLoading: false, isRefreshing: false, answerDue: false, isError: undefined, isRetrying: false, retry: () => {} }
   },
 }))
 

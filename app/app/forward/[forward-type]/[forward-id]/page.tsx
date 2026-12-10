@@ -1,23 +1,13 @@
 "use client";
 
 
-import {useParams, useRouter} from "next/navigation";
-import {useFetch} from "@/hooks/useFetch";
-import {ChatInfoRes} from "@/types/chat";
-import { PostEndpointUrl } from "@/services/endPoints";
-import { ChatGet } from "@/services/endpoints/chat";
-import {PostsResRaw} from "@/types/post";
-import { ChannelAndUserListInterfaceResp, chat_forward_type, MessageFwdReq} from "@/types/user";
-import {clearFwdMsgInputState, createOrUpdateFwdMsg} from "@/store/slice/fwdMessageSlice";
-import {usePost} from "@/hooks/usePost";
-import {useEffect, useState} from "react";
-import {useDispatch, useSelector} from "react-redux";
-import {RootState} from "@/store/store";
-import {ForwardMessageDropdown} from "@/components/searchDropdown/fwdMsgToDropdown/fwdMsgToDropdown";
-import MinimalTiptapTextInput from "@/components/textInput/textInput";
-import {cn} from "@/lib/utils/helpers/cn";
-import {MessagePreview} from "@/components/message/MessagePreview";
-import { LoaderCircle } from "@/lib/icons";
+import {useLayoutEffect, useRef} from "react";
+import {useParams, usePathname, useRouter} from "next/navigation";
+import {forwardSourceOf} from "@/lib/chat/forwardSource";
+import {Button} from "@/components/ui/button";
+import {ForwardFields} from "@/components/dialog/forwardFields";
+import {useForwardDraft} from "@/components/dialog/useForwardDraft";
+import {goBack} from "@/lib/navigation/back";
 
 export default function Page() {
 
@@ -26,107 +16,39 @@ export default function Page() {
     const fwdType = params?.["forward-type"] as string
     const fwdId = params?.["forward-id"] as string
 
-    const chatUUID = fwdType == chat_forward_type ? fwdId: undefined
-    const channelUUID = fwdType != chat_forward_type ? fwdType: undefined
-    const postUUID = fwdType != chat_forward_type ? fwdId: undefined
+    // The message by its kind (lib/chat/forwardSource): a DM's or a group's by
+    // its id, or a channel post with its channel.
+    const source = forwardSourceOf(fwdType, fwdId)
 
-
-    const { makeRequest, isSubmitting } = usePost();
-
-    const router = useRouter();
-
-
-    const chatInfo = useFetch<ChatInfoRes>(chatUUID ? `${ChatGet.GetOnlyChatText}/${chatUUID}`: "")
-    const postInfo = useFetch<PostsResRaw>(channelUUID ? `${ChatGet.GetOnlyPostText}/${channelUUID}/${postUUID}` : "")
-
-
-    const [selectedUsersOrChannels, setSelectedUsersOrChannels] = useState<ChannelAndUserListInterfaceResp[]>([])
-
-
-    const fwdMsgInputState = useSelector((state: RootState) => state.fwdMsg.fwdMsgInputInputState);
-
-    const fwdMsgInputStateClick = useSelector((state: RootState) => state.fwdMsg.fwdMsgInputInputState.mobileViewSendClicked);
-
-
-    const selectChatsOrChannels = (input:ChannelAndUserListInterfaceResp[]) => {
-        setSelectedUsersOrChannels(input);
-    }
-
-    const dispatch = useDispatch();
-
-    const clickFwdMessage = () => {
-        makeRequest<MessageFwdReq, any>({
-            apiEndpoint: PostEndpointUrl.FwdMsgToChatOrChannel,
-            payload: {
-                fwd_list: selectedUsersOrChannels,
-                fwd_attachments: fwdMsgInputState.filesUploaded,
-                fwd_channel_uuid: channelUUID||'',
-                fwd_post_uuid: postUUID||'',
-                fwd_chat_uuid: chatUUID||'',
-                fwd_text: fwdMsgInputState.fwdMsgBody
-            },
-            showToast: true
-        }).then(()=>{
-            dispatch(clearFwdMsgInputState())
-            router.back()
-        }).catch((err) => {
-            console.error('Forward message failed:', err)
-        })
-
-    }
-
-
-    useEffect(()=>{
-
-        if(fwdMsgInputStateClick) {
-            clickFwdMessage()
-        }
-
-    }, [fwdMsgInputStateClick])
-
-
-    if (isSubmitting || postInfo.isLoading || chatInfo.isLoading) {
-        return (
-            <div className='h-full w-full flex items-center justify-center'>
-                <LoaderCircle className="mr-2 h-12 w-12 animate-spin"/>
-
-            </div>
-        )
-    }
+    // The page's own draft, as the computer's dialog has (components/dialog/useForwardDraft):
+    // empty on every visit, kept after a failure, and never sent without a place chosen.
+    const router = useRouter()
+    const pathname = usePathname()
+    // Where the phone is now. A forward goes back once it is sent, only from
+    // the page it was sent from: answered after the person went somewhere
+    // else, it took them back from there (CODE-REVIEWER-886 N3). The draft
+    // does nothing at all once the page is gone.
+    const now = useRef(pathname)
+    useLayoutEffect(() => {
+        now.current = pathname
+    }, [pathname])
+    const draft = useForwardDraft(source, () => {
+        if (now.current === pathname) goBack(router, pathname)
+    })
 
 
     // The page's gutter: the chip field, the message box and the preview sit
-    // 16px in from the screen's edges.
+    // 16px in from the screen's edges. Forward is the page's one action, in
+    // a footer pinned to the thumb's edge, and the form stays while it sends.
     return (
-        <div className='flex-col space-y-4 mt-4 px-4'>
-            <ForwardMessageDropdown onSelect={selectChatsOrChannels}/>
-            <MinimalTiptapTextInput
-                throttleDelay={300}
-
-                className={cn("max-w-full rounded-xl h-auto border bg-secondary/20 mb-2")}
-                editorContentClassName="overflow-auto"
-                output="html"
-                placeholder={"Add a message, if you'd like…"}
-                editable={true}
-                editorClassName="focus:outline-none px-2 py-2"
-                onChange={(content ) => {
-                    const t = content as string
-                    dispatch(createOrUpdateFwdMsg({body: t}))
-
-                }}
-            >
-
-            </MinimalTiptapTextInput>
-            <div className='py-4'>
-            <MessagePreview
-                msgBy={postInfo.data?.data?.post_by || chatInfo.data?.data.chat_from }
-                msgText={postInfo.data?.data?.post_text || chatInfo.data?.data.chat_body_text}
-                msgChannelName={postInfo.data?.data?.post_channel?.ch_name}
-                msgChannelUUID={postInfo.data?.data?.post_channel?.ch_uuid}
-                msgUUID={postInfo.data?.data?.post_uuid || chatInfo.data?.data.chat_uuid}
-                msgCreatedAt={postInfo.data?.data?.post_created_at || chatInfo.data?.data.chat_created_at}
-
-            />
+        <div className='flex h-full flex-col'>
+            <div className='min-h-0 flex-1 overflow-y-auto flex flex-col gap-4 px-4 pt-4 pb-4'>
+                <ForwardFields draft={draft}/>
+            </div>
+            <div className='shrink-0 border-t bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]'>
+                <Button className='h-11 w-full' onClick={() => draft.send()} disabled={draft.recipients.length == 0 || draft.previewLoading} busy={draft.sending}>
+                    Forward
+                </Button>
             </div>
         </div>
     );

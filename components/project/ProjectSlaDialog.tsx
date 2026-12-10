@@ -11,6 +11,7 @@ import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { fieldKeyDown } from "@/lib/keys/ime"
 import { OverlayBody } from "@/components/ui/overlay"
 import { Switch } from "@/components/ui/switch"
 import { ToggleChip } from "@/components/ui/toggleChip"
@@ -22,6 +23,7 @@ import { listOf } from "@/lib/utils/listOf"
 import { asBookingHours, weekOrder, weekProblem, WORKING_WEEK, type Week } from "@/lib/calendar/workingHours"
 import { PRIORITY_NAMES, priorityLevel } from "@/lib/tasks/priority"
 import { slaSpan } from "@/lib/work/sla"
+import { DOOR_PHRASES } from "@/lib/work/triageSources"
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "@/lib/icons"
 import { deletedTitle, restore, restoreBy } from "@/services/restoreService"
 import { projectTypesPath } from "@/lib/work/workTypes"
@@ -47,7 +49,8 @@ interface SlaView { on: boolean; rules: SlaRule[]; defaults: boolean; hours: Sla
 type RuleInput = Omit<SlaRule, "id" | "rank" | "virtual"> & { rank?: number }
 
 const PRIORITIES = ["urgent", "high", "medium", "low"]
-const SOURCES: Record<string, string> = { app: "the app", api: "the API", agent: "an agent", form: "a form" }
+// Made on the board, or come in by one of triage's doors: the one list (lib/work/triageSources, the server's domain/Triage Doors).
+const SOURCES: Record<string, string> = { app: "the app", ...DOOR_PHRASES }
 const CLOCKS = { business: "Business hours", calendar: "Calendar time" } as const
 
 /** The settings with every list a list: the server writes one it never filled as null (a Go nil slice; its defaults
@@ -104,10 +107,11 @@ export function ProjectSlaDialog({ projectId, calls, open, onOpenChange }: { pro
   const [week, setWeek] = React.useState<Week | null>(null)
   const shownWeek = week ?? weekOf(view?.hours)
   const rules = view?.rules ?? []
-  // The project's work types, read as hooks/useProjectTypes reads them but through the page's client, so this chunk
-  // reaches none of the shared core (app/slaLazy.test): for an admin's form, and for a member's captions that name them.
+  // The project's work types, through the page's read of GET /types (calls.read), so this chunk reaches none of the
+  // shared core (app/slaLazy.test) and the toolbar's read (hooks/useProjectTypes) and this one are one (V-1180): for
+  // an admin's form, and for a member's captions that name them.
   const typesPath = open && (manage || rules.some((r) => r.type_ids.length > 0)) ? projectTypesPath(projectId) : null
-  const loadTypes = React.useCallback(() => http.get<{ data: ProjectType[] | null }>(projectTypesPath(projectId), quiet).then((r) => listOf<ProjectType>(r.data.data)), [http, projectId, quiet])
+  const loadTypes = React.useCallback(() => calls.read<{ data: ProjectType[] | null } | undefined>(projectTypesPath(projectId)).then((r) => listOf<ProjectType>(r?.data)), [calls, projectId])
   const typesRead = useKeptRead<ProjectType[]>(typesPath, loadTypes)
   const types: SlaTypes = { types: typesRead.data, failed: typesRead.failed, again: typesRead.again }
 
@@ -280,19 +284,49 @@ export function ProjectSlaDialog({ projectId, calls, open, onOpenChange }: { pro
   )
 }
 
-/** A rule's name, what it matches and its target, for a new rule or one being changed. */
+/** A rule's time, in minutes, as the server takes it: from a minute to a year (business/SLA/settings.go MaxTarget). */
+const MOST_MINUTES = 365 * 24 * 60
+/** The server's words for a time it refuses. */
+const TIME_RANGE = "A rule's time is between a minute and a year."
+
+/**
+ * A rule's name, what it matches and its target, for a new rule or one being changed. The hours take any time the
+ * server takes, to the minute: the field was min 0.1 step 0.5, so whole hours (2, 4) were the browser's step
+ * mismatches and Enter showed its "nearest valid values" (BUTTONTYPE-1's note, 9 Dec). The form says a time out of
+ * range itself, never the browser (noValidate), and Enter in its fields saves, one save at a time. Save rule stays
+ * a plain button: it is this form's, in the dialog's body, and the dialog's own actions are its footer's
+ * (app/overlayFooterGuard.test.ts reads a submit as the overlay's primary action).
+ *
+ * The range is said under the hours field itself, as the house's error line (components/ui/field), once the field
+ * is left or Save is tried: drawn after the two-column row, it ran under Rule name from sm up (DESIGN-REVIEWER-7),
+ * and it showed at the first "0" of someone typing "0.25" (CODE-REVIEWER-900's O5). Save rule stays disabled while
+ * the time is out of range, said or not. Cancel and Save rule are a finger's height on a phone, as its fields are.
+ */
 function RuleForm({ rule, types, onSave, onCancel }: { rule?: SlaRule; types: SlaTypes; onSave: (input: RuleInput) => Promise<unknown>; onCancel: () => void }) {
   const [name, setName] = React.useState(rule?.name ?? "")
   const [hours, setHours] = React.useState(rule ? String(rule.target_minutes / 60) : "")
+  const sending = React.useRef(false)
+  const [busy, setBusy] = React.useState(false)
   const [clock, setClock] = React.useState<SlaRule["clock"]>(rule?.clock ?? "business")
   const [priorities, setPriorities] = React.useState<string[]>(rule?.priorities ?? [])
   const [sources, setSources] = React.useState<string[]>(rule?.sources ?? [])
   const [labels, setLabels] = React.useState((rule?.labels ?? []).join(", "))
   const [typeIds, setTypeIds] = React.useState<string[]>(rule?.type_ids ?? [])
   const minutes = Math.round(Number(hours) * 60)
-  const ready = name.trim() !== "" && minutes >= 1
+  const timeOk = minutes >= 1 && minutes <= MOST_MINUTES
+  // The time is checked once the field is left or Save is tried, and again from the next change on.
+  const [timeChecked, setTimeChecked] = React.useState(false)
+  const outOfRange = timeChecked && hours.trim() !== "" && !timeOk
+  const ready = name.trim() !== "" && timeOk
   const submit = () => {
-    if (ready) void onSave({ name: name.trim(), priorities, labels: labels.split(",").map((l) => l.trim()).filter(Boolean), type_ids: typeIds, sources, target_minutes: minutes, clock })
+    setTimeChecked(true)
+    if (!ready || sending.current) return
+    sending.current = true
+    setBusy(true)
+    void onSave({ name: name.trim(), priorities, labels: labels.split(",").map((l) => l.trim()).filter(Boolean), type_ids: typeIds, sources, target_minutes: minutes, clock }).finally(() => {
+      sending.current = false
+      setBusy(false)
+    })
   }
   const flip = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const chip = (pressed: boolean, label: string, onClick: () => void, key = label) => (
@@ -308,21 +342,47 @@ function RuleForm({ rule, types, onSave, onCancel }: { rule?: SlaRule; types: Sl
   )
   return (
     <form
+      noValidate
       className="space-y-3 rounded-lg border border-line p-3"
       onSubmit={(e) => {
         e.preventDefault()
         submit()
       }}
+      // Enter in a field saves (a chip's Enter is its own press).
+      onKeyDown={fieldKeyDown((e) => {
+        if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return
+        e.preventDefault()
+        submit()
+      })}
     >
       <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
         <label className="space-y-1 text-xs font-medium">
           <span>Rule name</span>
           <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label className="space-y-1 text-xs font-medium">
-          <span>Target, hours</span>
-          <Input type="number" inputMode="decimal" min={0.1} step={0.5} value={hours} onChange={(e) => setHours(e.target.value)} />
-        </label>
+        {/* The field and its line, 4 px under it: a gap, which a hidden line takes no room from (space-y would). */}
+        <div className="flex flex-col gap-1">
+          <label className="block space-y-1 text-xs font-medium">
+            <span>Target, hours</span>
+            <Input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={hours}
+              aria-invalid={outOfRange || undefined}
+              aria-describedby={outOfRange ? `${ids}-time` : undefined}
+              onChange={(e) => {
+                setHours(e.target.value)
+                setTimeChecked(false)
+              }}
+              onBlur={() => setTimeChecked(true)}
+            />
+          </label>
+          <p id={`${ids}-time`} aria-live="polite" className={`text-xs font-medium text-danger-ink text-pretty${outOfRange ? "" : " hidden"}`}>
+            {outOfRange ? TIME_RANGE : null}
+          </p>
+        </div>
       </div>
       {choices(1, "Clock", (Object.keys(CLOCKS) as SlaRule["clock"][]).map((c) => chip(clock === c, CLOCKS[c], () => setClock(c))))}
       {choices(2, "Priorities, none is any", PRIORITIES.map((p) => chip(priorities.includes(p), PRIORITY_NAMES[priorityLevel(p)], () => setPriorities(flip(priorities, p)))))}
@@ -333,8 +393,8 @@ function RuleForm({ rule, types, onSave, onCancel }: { rule?: SlaRule; types: Sl
         <Input aria-label="Labels" value={labels} onChange={(e) => setLabels(e.target.value)} />
       </label>
       <div className="flex justify-end gap-2">
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="button" size="sm" variant="secondary" disabled={!ready} onClick={submit}>Save rule</Button>
+        <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={onCancel}>Cancel</Button>
+        <Button type="button" size="sm" variant="secondary" className="max-sm:h-11" disabled={!ready} busy={busy} onClick={submit}>Save rule</Button>
       </div>
     </form>
   )
@@ -345,7 +405,7 @@ function ReadFailed({ what, again }: { what: string; again: () => Promise<void> 
   return (
     <p className="text-sm text-ink-2" role="status">
       {what} couldn&apos;t be read.{" "}
-      <Button size="sm" variant="ghost" onClick={() => void again()}>Try again</Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => void again()}>Try again</Button>
     </p>
   )
 }

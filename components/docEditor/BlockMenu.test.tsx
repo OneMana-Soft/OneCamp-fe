@@ -64,7 +64,7 @@ describe("the block menu's rows", () => {
     const e = docEditor("<p>one</p><p>two</p>")
     e.view.dispatch(e.state.tr.setSelection(NodeSelection.create(e.state.doc, 0)))
     expect(labels(e, ask([0]))).not.toContain("Move to…")
-    registerDialog({ id: "doc.moveTo", edition: "both", load: async () => ({ default: () => null }) })
+    registerDialog({ id: "doc.moveTo", what: "Move to", edition: "both", load: async () => ({ default: () => null }) })
     expect(labels(e, ask([0]))).toContain("Move to…")
   })
 

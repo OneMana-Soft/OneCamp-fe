@@ -33,6 +33,7 @@ import { onEscape } from "@/lib/keys/onEscape"
 import { BRING_FIELD, centreOn, pointerOf, viewOfTab } from "@/lib/board/hereNow"
 import { boardBusOf } from "@/lib/board/hereBus"
 import { followScene, viewOf } from "@/lib/board/viewport"
+import { jumpToCamera, moveCamera } from "@/lib/board/cameraJump"
 import { useBringReceiver } from "@/components/board/useBringReceiver"
 import { useBoardSignalsLater } from "@/components/board/boardSignalsLater"
 import { useToast } from "@/hooks/use-toast"
@@ -54,12 +55,15 @@ export function BoardHereNow({ provider, api, boardId, host, editable = false, s
   usePublishIdle(awareness)
   React.useEffect(() => (awareness ? readPresence(key, awareness) : undefined), [awareness, key])
 
+  // A jump (lib/board/cameraJump): Back returns to where this screen was. A follow's next frame (`again`) is no jump.
   const jump = React.useCallback(
-    (client: number) => {
+    (client: number, again = false) => {
       const at = awareness ? pointerOf(awareness.getStates(), client) : null
       if (!at || !api) return false
       const s = api.getAppState()
-      api.updateScene({ appState: centreOn({ width: s.width, height: s.height, zoom: s.zoom.value }, at) })
+      const to = centreOn({ width: s.width, height: s.height, zoom: s.zoom.value }, at)
+      if (again) moveCamera(api, to)
+      else jumpToCamera(api, to)
       return true
     },
     [awareness, api],
@@ -67,11 +71,12 @@ export function BoardHereNow({ provider, api, boardId, host, editable = false, s
 
   // What they show, fitted to this screen, once their tab says it; until then, their pointer.
   const show = React.useCallback(
-    (client: number) => {
+    (client: number, again = false) => {
       const view = awareness ? viewOfTab(awareness.getStates(), client) : null
-      if (!view || !api) return jump(client)
+      if (!view || !api) return jump(client, again)
       const next = followScene(view, viewOf(api.getAppState()))
-      if (next) api.updateScene({ appState: next })
+      if (next && again) moveCamera(api, next)
+      else if (next) jumpToCamera(api, next)
       return true
     },
     [awareness, api, jump],
@@ -90,7 +95,7 @@ export function BoardHereNow({ provider, api, boardId, host, editable = false, s
     const { client, leader } = followed
     const onChange = ({ updated, removed }: Change) => {
       if (removed.includes(client)) stop(`${nameOf(leader)} left the board, so you're no longer following them`)
-      else if (updated.includes(client)) show(client)
+      else if (updated.includes(client)) show(client, true)
     }
     awareness.on("change", onChange)
     // This person moving the board themselves ends it: a press or a scroll on its canvas.

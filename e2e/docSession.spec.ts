@@ -230,6 +230,20 @@ test.describe("the doc session", () => {
     const server = collab.doc(PLAN).getXmlFragment("default").toString()
     expect(server).not.toContain("We launch on the last Tuesday")
     expect(server).not.toContain("Typed while away.")
+    // Nothing else keeps them (UX review A19): Dismiss before a copy asks first. Keep them keeps the banner; only
+    // Discard recovered edits takes it away. The banner is a chunk of its own (LazyRecoveredEditsBanner), warmed when
+    // the page is idle and tried again once back online, so a tab that went offline as the doc opened still shows it.
+    const banner = sam.page.locator("[data-recovered-edits]")
+    const ask = sam.page.getByRole("alertdialog", { name: "Discard your recovered edits?" })
+    await banner.getByRole("button", { name: "Dismiss" }).click()
+    await expect(ask).toBeVisible()
+    await expect(ask).toContainText("nothing else keeps them")
+    await ask.getByRole("button", { name: "Keep them" }).click()
+    await expect(ask).toHaveCount(0)
+    await expect(banner).toBeVisible()
+    await banner.getByRole("button", { name: "Dismiss" }).click()
+    await ask.getByRole("button", { name: "Discard recovered edits" }).click()
+    await expect(banner).toHaveCount(0)
     await sam.context.close()
   })
 

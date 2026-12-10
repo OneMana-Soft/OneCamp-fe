@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { SAM } from "../stubbedApp"
 import { CollabRelay } from "./collabRelay"
 import { PRIYA, openDocAs, type Person } from "./twoPeople"
+import { toast, toastRegion } from "../toasts"
 
 // Docs C1 in two browsers (the A1 two-client harness): a day picked from the
 // "@" list, a page linked with "[[" and a to-do made a task with ⌘⇧Enter reach
@@ -125,7 +126,7 @@ test("⌘⇧Enter makes a to-do a task in the doc's project; its tick reaches th
   await expect(sam.body.locator("li.task-item")).toHaveCount(1)
   await sam.page.keyboard.press("Control+Shift+Enter")
 
-  await expect(sam.page.getByText("Made the task in Launch").first()).toBeVisible({ timeout: 15_000 })
+  await expect(toast(sam.page, "Made the task in Launch").first()).toBeVisible({ timeout: 15_000 })
   expect(made).toEqual(["Write the notes"])
   const chip = (tab: typeof sam) => tab.body.locator('li.task-item [data-entity-chip="task"]')
   await expect(chip(sam)).toHaveAttribute("aria-label", /^Task: Write the notes/, { timeout: 15_000 })
@@ -140,7 +141,7 @@ test("⌘⇧Enter makes a to-do a task in the doc's project; its tick reaches th
 
   // Priya isn't one of the project's admins: her untick is refused before it lands.
   await priya.body.locator("li.task-item input[type=checkbox]").uncheck({ force: true }).catch(() => undefined)
-  await expect(priya.page.getByText("Only the project's admins can change this task").first()).toBeVisible({ timeout: 15_000 })
+  await expect(toastRegion(priya.page).getByText("Only the project's admins can change this task").first()).toBeVisible({ timeout: 15_000 })
   await expect(priya.body.locator("li.task-item")).toHaveAttribute("data-checked", "true")
   expect(made.filter((m) => m.includes("ticked"))).toEqual([`sam ticked ${TASK}`])
 

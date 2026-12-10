@@ -136,7 +136,8 @@ const DraggableDrawer: React.FC<DraggableDrawerProps> = ({
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={0}
             dragMomentum={false}
-            style={{ zIndex: 350 }}
+            // Over the phone's corner layer (THE LAYERS: --z-corner 300), as its 350 was.
+            style={{ zIndex: "calc(var(--z-corner) + 50)" }}
             onDrag={handleDrag}
             onDragEnd={handleDragEnd}
             animate={settle}

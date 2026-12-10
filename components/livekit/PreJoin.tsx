@@ -375,7 +375,6 @@ export function PreJoin({
                 label={audioEnabled ? CONTROL_LABELS.mute : CONTROL_LABELS.unmute}
                 shortcut={CONTROL_KEYS.mic}
                 state={audioEnabled ? "on" : "off"}
-                pressed={audioEnabled}
                 icon={audioEnabled ? <Mic /> : <MicOff />}
                 onClick={toggleAudio}
               />
@@ -383,7 +382,6 @@ export function PreJoin({
                 label={videoEnabled ? CONTROL_LABELS.cameraOff : CONTROL_LABELS.cameraOn}
                 shortcut={CONTROL_KEYS.camera}
                 state={videoEnabled ? "on" : "off"}
-                pressed={videoEnabled}
                 icon={videoEnabled ? <Video /> : <VideoOff />}
                 onClick={toggleVideo}
               />

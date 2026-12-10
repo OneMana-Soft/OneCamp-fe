@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils/helpers/cn"
 import { Button } from "@/components/ui/button"
 import { useSheetMode } from "@/components/ui/overlayMode"
 import { sheetEdge, useSheetMark } from "@/components/ui/sheetMark"
-import { useReturnFocus } from "@/components/ui/returnFocus"
+import { useOpenFocusRef, useReturnFocus } from "@/components/ui/returnFocus"
 
 const AlertDialog = AlertDialogPrimitive.Root
 
@@ -40,7 +40,7 @@ const AlertDialogContent = React.forwardRef<
   // outside. Its rise and fall are app/phone.css's (C5d).
   const sheet = useSheetMode()
   // Drawn as a sheet, it marks the page as every sheet does (components/ui/sheetMark).
-  const marks = useSheetMark(ref)
+  const marks = useSheetMark(useOpenFocusRef(ref))
   const back = useReturnFocus({ onFocusCapture, onCloseAutoFocus })
   return (
     <AlertDialogPortal>

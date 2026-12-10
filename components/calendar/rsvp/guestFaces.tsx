@@ -30,6 +30,8 @@ export interface FaceGuest {
   proposal?: EventProposal
   /** Declined by their out of office (calendar head 5c). */
   away?: boolean
+  /** Their answer before the event moved (gcal-16). */
+  earlierAnswer?: { response: string; answeredAt?: string }
 }
 
 /** How many faces show before the row folds to faces and counts (STEP4_PLAN §4 #5). */

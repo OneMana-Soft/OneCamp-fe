@@ -55,8 +55,10 @@ vi.mock("@/services/commandService", () => ({
     ran.push(req)
     return { response_type: "ephemeral", text: "" }
   },
-  interactCommand: async () => ({}),
   newTriggerID: () => "trigger-1",
+}))
+vi.mock("@/services/cardPressService", () => ({
+  pressCard: async () => null,
 }))
 
 // jsdom lays nothing out: ProseMirror measures ranges as it scrolls the caret into view.

@@ -128,7 +128,7 @@ export const TreeRow = memo(function TreeRow(p: TreeRowProps) {
           className={cn(
             "absolute left-1.5 top-1/2 flex size-4 -translate-y-1/2 items-center justify-center rounded-[5px] outline-none",
             "transition-[opacity,transform] duration-[160ms] ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-brand",
-            p.selected ? "scale-100 bg-brand text-white opacity-100 shadow-e1" : "bg-raised inset-ring-[1.5px] inset-ring-line-3",
+            p.selected ? "scale-100 bg-brand text-brand-foreground opacity-100 shadow-e1" : "bg-raised inset-ring-[1.5px] inset-ring-line-3",
             !p.selected &&
               (p.selecting
                 ? "opacity-100"

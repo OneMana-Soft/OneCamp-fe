@@ -9,9 +9,10 @@ vi.mock("@/hooks/useClientConfig", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useClientConfig")>()),
   useAIAvailable: () => ai.on,
 }))
-vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: { data: tables }, isLoading: false, isError: undefined, mutate: vi.fn() }) }))
+// The bases read (airtable-17) answers none here: the list is one, as before bases (tablesBases.test.tsx groups it).
+vi.mock("@/hooks/useFetch", () => ({ useFetch: (url: string) => ({ data: { data: url === "/bases" ? [] : tables }, isLoading: false, isError: undefined, mutate: vi.fn() }) }))
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams() }))
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }))
 vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => vi.fn() }))
 const { updateTable } = vi.hoisted(() => ({ updateTable: vi.fn() }))
@@ -37,9 +38,10 @@ describe("the tables list", () => {
     render(<TablesPage />)
     expect(screen.getByRole("heading", { name: "Make your first table" })).toBeTruthy()
     expect(screen.getAllByRole("button", { name: /New table/ }).length).toBeGreaterThan(0)
-    // One primary on the page: the header's. The tray's own button is secondary.
+    // One primary on the page: the header's New table, split as New doc's is (its two halves). The tray's own buttons are secondary.
     const primaries = screen.getAllByRole("button").filter((b) => /\bbg-brand\b/.test(b.className))
-    expect(primaries).toHaveLength(1)
+    expect(primaries).toHaveLength(2)
+    expect(primaries.every((b) => b.closest("[data-new-table-button]"))).toBe(true)
     const svg = document.querySelector("[data-empty-illustration] svg")
     expect(svg?.getAttribute("class")).toContain("hue-lake")
   })

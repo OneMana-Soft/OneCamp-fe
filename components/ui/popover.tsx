@@ -34,10 +34,12 @@ export const EDGE_PX = 16
 const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
   PopoverContentProps
->(({ className, align = "center", sideOffset = 4, collisionPadding = EDGE_PX, container, portalled = true, ...props }, ref) => {
+>(({ className, align = "center", sideOffset = 4, collisionPadding = EDGE_PX, container, portalled = true, onInteractOutside, ...props }, ref) => {
   const content = (
     <PopoverPrimitive.Content
       ref={useFloatRef(ref)}
+      // A confirm asked from it is above it: a focus or a press there never closes it (layerAboveTap.test.tsx).
+      onInteractOutside={(e) => ((e.target as Element | null)?.closest?.("[role=alertdialog]") ? e.preventDefault() : onInteractOutside?.(e))}
       align={align}
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}

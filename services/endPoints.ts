@@ -55,7 +55,6 @@ export enum GetEndpointUrl {
     GetProjectTaskListForKanban = "/project/taskListForKanban",
     GetUserTaskList = "/user/assignedTaskList",
     GetUserTaskListForKanban = "/user/assignedTaskListForKanban",
-    projectListByAdminUID = "/project/projectListByAdminUID",
     GetTaskInfo = "/task/info",
     ProjectFields = "/project",
     ProjectWorkload = "/project/workload",

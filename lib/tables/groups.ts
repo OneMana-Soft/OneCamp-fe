@@ -8,7 +8,7 @@ import { format } from "date-fns"
 import type { GroupCount } from "@/lib/querySpec/types"
 import type { Granularity, GroupRule } from "@/lib/tables/viewRules"
 import { fieldKind, filterKind } from "@/lib/fieldTypes/registry"
-import { formatNumber, numberFormatOf } from "@/lib/tables/cellFormat"
+import { numberFormatOf, numberString } from "@/lib/tables/cellFormat"
 import { shortDate } from "@/lib/utils/date/shortDate"
 import { dayDate } from "@/lib/utils/timeZone"
 import type { TableField } from "@/services/tableService"
@@ -175,8 +175,7 @@ export function groupLabel(f: TableField, key: string, granularity?: Granularity
     const n = Number(key)
     const own = fieldKind(f.type).numberText
     if (own) return own(n, f)
-    const shown = formatNumber(n, numberFormatOf(f))
-    return shown ? `${shown.prefix}${shown.text}${shown.suffix}` : key
+    return numberString(n, numberFormatOf(f)) ?? key
   }
   const day = kind === "date" ? dayDate(key) : undefined
   if (!day) return key

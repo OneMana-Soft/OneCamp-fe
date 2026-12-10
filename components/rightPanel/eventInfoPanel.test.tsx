@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { fieldLabel } from "@/lib/ui/fieldRow"
 
@@ -69,12 +69,15 @@ vi.mock("react-redux", () => ({ useSelector: () => undefined, useDispatch: () =>
 let cache = new Map<string, unknown>()
 const listsMutate = vi.fn()
 vi.mock("swr", async (importOriginal) => ({ ...(await importOriginal<typeof import("swr")>()), useSWRConfig: () => ({ mutate: listsMutate, cache }) }))
+// The lists read again from outside the calendar (lib/calendar/liveEvent's eventsChanged) come here too.
+vi.mock("@/lib/swrMutate", async (importOriginal) => ({ ...(await importOriginal<object>()), appMutate: (...a: unknown[]) => listsMutate(...a) }))
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isDesktop: true, isMobile: false }) }))
 
 import EventInfoPanel from "./eventInfoPanel"
 import { deleteEventRequest } from "@/lib/calendar/confirmDelete"
 import { deleteApiEventRequest } from "@/lib/calendar/eventsApi"
 import { restoreEventRequest } from "@/lib/calendar/trash"
+import { CALENDAR_CHANGED_EVENT, useCalendarLive } from "@/lib/calendar/liveEvent"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { NOT_EMAILED } from "@/lib/calendar/tellGuests"
 import { deletedTitle } from "@/services/restoreService"
@@ -744,18 +747,27 @@ describe("deleting", () => {
   it("on the one store, its Undo restores it and every list of events reads again", async () => {
     repeats = true
     makeRequest.mockResolvedValue({})
+    // An open calendar hears the panel's window event (MAIN size ruling, gcal-10: the panel imports no liveEvent).
+    renderHook(() => useCalendarLive(0))
+    let told = 0
+    const tell = () => void told++
+    window.addEventListener(CALENDAR_CHANGED_EVENT, tell)
     panel()
     press()
     await waitFor(() => expect(offered).toHaveBeenCalledTimes(1))
     listsMutate.mockClear()
+    told = 0
     await act(async () => {
       await offered.mock.calls[0][1]()
     })
+    window.removeEventListener(CALENDAR_CHANGED_EVENT, tell)
     expect(makeRequest).toHaveBeenLastCalledWith(restoreEventRequest("e1"))
-    expect(listsMutate).toHaveBeenCalledWith(expect.any(Function), undefined, { revalidate: true })
-    const lists = listsMutate.mock.calls[0][0] as (key: unknown) => boolean
-    expect(lists(`${GetEndpointUrl.GoogleCalendarEvents}?from=2026-10-12&to=2026-10-19`)).toBe(true)
-    expect(lists("/calendar/events/e1")).toBe(false)
+    expect(told, "told once, by liveEvent's CALENDAR_CHANGED_EVENT").toBe(1)
+    // Read again, never blanked: a key filter alone, no data (gcal-10).
+    const week = `${GetEndpointUrl.GoogleCalendarEvents}?from=2026-10-12&to=2026-10-19`
+    const call = listsMutate.mock.calls.find(([m]) => typeof m === "function" && m(week))
+    expect(call).toHaveLength(1)
+    expect((call![0] as (key: unknown) => boolean)("/calendar/events/e1")).toBe(false)
   })
 
   it("on the one store, asks Tell your guests it's cancelled? when anyone else is on it, and closing it keeps the event", async () => {

@@ -213,6 +213,27 @@ test.describe("the task list on a computer, by the keyboard", () => {
     await expect(page.getByRole("heading", { name: "No tasks yet" })).toBeVisible()
     await shot(page, "h3-list-empty")
   })
+
+  // Space ticks a focused checkbox (WAI-ARIA), so a row's Select box keeps it; Space on the row itself peeks at the task
+  // beside the list (linear-27; CODE-REVIEWER-849's probe: at base the box's Space added its row, 2 selected).
+  test("Space on a focused row's Select box adds its row, and Space on the row itself peeks", async ({ page }, testInfo) => {
+    test.setTimeout(180_000)
+    await openList(page, testInfo, { fail: false, tasks: TASKS })
+    await rowOf(page, 0).focus()
+    await page.keyboard.press("j")
+    await page.keyboard.press("x")
+    await expect(bulk(page, 1)).toBeVisible()
+    // A Space before the keys' commands land is held and answered once they do (lib/work/workCode): no wait here.
+    await boxOf(page, 3).focus()
+    await page.keyboard.press(" ")
+    await expect(bulk(page, 2)).toBeVisible()
+    await expect(page.locator("[data-task-panel]")).toHaveCount(0)
+    await expect(page.locator("[data-split-view]")).toHaveCount(1)
+    await rowOf(page, 4).focus()
+    await page.keyboard.press(" ")
+    await expect(page.locator("[data-split-view]")).toHaveCount(2, { timeout: 30_000 })
+    await expect(bulk(page, 2)).toBeVisible()
+  })
 })
 
 test.describe("the task list on a computer, by a mouse", () => {

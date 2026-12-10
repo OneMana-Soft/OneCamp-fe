@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { TableEditing, TableEditor } from "@/services/tableService"
 import { pinTestClock } from "@/lib/testing/testClock"
 
@@ -11,6 +11,10 @@ pinTestClock()
 const setTableEditing = vi.fn()
 vi.mock("@/services/tableEditingService", () => ({ setTableEditing: (...a: unknown[]) => setTableEditing(...a) }))
 vi.mock("@/services/docChromeService", () => ({ searchPeople: vi.fn(async () => []) }))
+// The one invite input (V-1461) asks what the member may do.
+vi.mock("@/hooks/useCapabilities", async () => (await import("@/lib/testing/shareInvite")).capabilitiesModule())
+// A choice that takes edit away asks first (tableRightsConfirm.test.tsx); here every ask is answered yes.
+vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => (o: { onConfirm: () => unknown }) => o.onConfirm() }))
 
 const { WhoCanEdit, editingChange, editingMode } = await import("@/components/table/WhoCanEdit")
 
@@ -73,5 +77,43 @@ describe("WhoCanEdit on a private table", () => {
     expect(screen.queryByText("Only managers")).toBeNull()
     expect(container.querySelector("[data-editing-people]")).toBeNull()
     expect(setTableEditing).not.toHaveBeenCalled()
+  })
+})
+
+// V-1459: with no one chosen the server sends people as null (an empty Go
+// slice), in the table's bundle and in its answer to a change. The panel
+// opens anyway and reads that as no one chosen.
+describe("WhoCanEdit when the server sends no chosen people", () => {
+  const bare = (general: TableEditing["general"], people: null | undefined) => ({ general, people }) as unknown as TableEditing
+  const open = (label: string) => fireEvent.keyDown(screen.getByRole("button", { name: label }), { key: "Enter" })
+  const pick = (label: string) => act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${label}`) })))
+
+  it.each([null, undefined])("opens on people %s: managers only at comment, everyone at edit, and no rows", (people) => {
+    const first = render(<WhoCanEdit tableId="t1" editing={bare("comment", people)} isPrivate={false} />)
+    expect(first.container.querySelector('[data-who-can-edit="managers"]')).not.toBeNull()
+    expect(first.container.querySelector("[data-editing-people]")).toBeNull()
+    first.unmount()
+    const again = render(<WhoCanEdit tableId="t1" editing={bare("edit", people)} isPrivate={false} />)
+    expect(again.container.querySelector('[data-who-can-edit="everyone"]')).not.toBeNull()
+  })
+
+  it("choosing people shows the invite box over an empty list, also when the server's answer has people null", async () => {
+    setTableEditing.mockResolvedValue(bare("comment", null))
+    const { container } = render(<WhoCanEdit tableId="t1" editing={bare("edit", null)} isPrivate={false} />)
+    open("Everyone who can open it")
+    await pick("Only people I choose")
+    expect(setTableEditing).toHaveBeenCalledWith("t1", { general: "comment" })
+    expect(container.querySelector('[data-who-can-edit="people"]')).not.toBeNull()
+    expect(container.querySelectorAll("[data-editing-people] [data-share-row]")).toHaveLength(0)
+    expect(screen.getByRole("combobox", { name: "Add people" })).toBeTruthy()
+  })
+
+  it("managers only from no one chosen sends the level alone, never an empty remove", async () => {
+    setTableEditing.mockResolvedValue(bare("comment", null))
+    const { container } = render(<WhoCanEdit tableId="t1" editing={bare("edit", undefined)} isPrivate={false} />)
+    open("Everyone who can open it")
+    await pick("Only managers")
+    expect(setTableEditing).toHaveBeenCalledWith("t1", { general: "comment" })
+    expect(container.querySelector('[data-who-can-edit="managers"]')).not.toBeNull()
   })
 })

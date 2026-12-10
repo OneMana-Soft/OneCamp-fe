@@ -19,6 +19,7 @@ const hoisted = vi.hoisted(() => ({
   invite: vi.fn(),
   preview: vi.fn(),
   answer: vi.fn(),
+  toast: vi.fn(),
 }))
 
 vi.mock("react-redux", () => ({ useSelector: () => undefined, useDispatch: () => vi.fn() }))
@@ -26,8 +27,11 @@ vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: fal
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))
 vi.mock("@/components/docEditor/registry/gate", () => ({ useEditionGate: () => ({ ai: false }) }))
 vi.mock("@/components/guest/GuestLinkSection", () => ({
-  GuestLinkSection: ({ canShare }: { canShare: boolean }) => (canShare ? <div data-guest-link-card="" /> : null),
+  GuestLinkSection: ({ canShare }: { canShare: boolean }) => (canShare ? <div data-guest-link-card=""><button type="button">Anyone with the link</button></div> : null),
 }))
+vi.mock("@/hooks/useCapabilities", async () => (await import("@/lib/testing/shareInvite")).capabilitiesModule())
+vi.mock("@/services/invitationService", async () => (await import("@/lib/testing/shareInvite")).invitationModule())
+vi.mock("@/hooks/use-toast", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/hooks/use-toast")>()), toast: hoisted.toast }))
 vi.mock("@/lib/swrMutate", () => ({ appMutate: () => Promise.resolve(), patchCached: () => {} }))
 vi.mock("@/lib/docCache", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/docCache")>()), docShared: () => {} }))
 vi.mock("@/hooks/useFetch", () => {
@@ -51,11 +55,12 @@ vi.mock("@/services/docAccessService", async (importOriginal) => ({
 vi.mock("@/services/docChromeService", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/docChromeService")>()),
   inviteToDoc: hoisted.invite,
-  searchPeople: () => Promise.resolve([{ user_uuid: "u-di", user_name: "Di Okafor", user_full_name: "Di Okafor" }]),
+  searchPeople: (q: string) => Promise.resolve("di okafor".includes(q.toLowerCase()) ? [{ user_uuid: "u-di", user_name: "Di Okafor", user_full_name: "Di Okafor" }] : []),
 }))
 
 import { DocShareDialog, audienceOf, sharingAfter } from "./docShareDialog"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { inviteInputContract } from "@/lib/testing/shareInvite"
 import { registerPanel } from "@/components/docEditor/registry/registry"
 
 function accessFor(level: DocAccess["level"], withSharing = true): DocAccess {
@@ -273,5 +278,18 @@ describe("the dialog's own copy of the sharing", () => {
     expect(audienceOf({ private: true, level: "view" })).toBe("private")
     expect(audienceOf({ private: true, level: "edit" }, { kind: "project", uuid: "p", name: "Apollo", members: 4 })).toBe("space")
     expect(audienceOf({ private: false, level: "comment" })).toBe("workspace")
+  })
+})
+
+describe("a doc's share dialog, inviting someone it can't find", () => {
+  afterEach(() => hoisted.toast.mockReset())
+  inviteInputContract({
+    open: () => {
+      serve(accessFor("full"))
+      render(dialog())
+    },
+    field: "Add people or teams",
+    linkCard: true,
+    toasts: () => hoisted.toast.mock.calls.length,
   })
 })

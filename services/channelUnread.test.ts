@@ -18,7 +18,8 @@ const mutate = vi.fn(async (key: string, updater: (data: unknown) => unknown) =>
 import axiosInstance from "@/lib/axiosInstance"
 import { bindAppMutate } from "@/lib/swrMutate"
 import { markChannelSeen } from "@/services/channelService"
-import { clearChatUnread, recountInbox } from "@/services/unreadCache"
+import { clearChatUnread } from "@/services/unreadCache"
+import { recountInbox } from "@/lib/activity/inboxRecount"
 import { GetEndpointUrl } from "@/services/endPoints"
 
 const post = axiosInstance.post as unknown as ReturnType<typeof vi.fn>

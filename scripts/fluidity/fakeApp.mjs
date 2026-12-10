@@ -123,6 +123,9 @@ export async function fakeApp(context, o) {
       "access-control-allow-credentials": "true",
       "access-control-allow-headers": req.headers()["access-control-request-headers"] || "*",
       "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+      // As the server's corsFor sends (MaxAge 300): a preflight is asked once
+      // per address, not every 5 s (Chrome's default without it).
+      "access-control-max-age": "300",
     }
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors }).catch(() => {})
     const path = url.pathname.replace(/\/+/g, "/")

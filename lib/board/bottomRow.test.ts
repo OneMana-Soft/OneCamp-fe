@@ -59,26 +59,32 @@ describe("placeBottomRow", () => {
     const r = placeBottomRow(i)
     // The pill, the row and the cluster need 12 + 103 + 8 + 550 + 8 + 225 + 16: more than 768.
     expect(r.lift).toBeGreaterThan(0)
-    // Risen, the cluster shares the bar's bottom line, the upper tier's one bottom (DB-35), 12 px over the row.
-    expect(i.cluster!.top + i.cluster!.height - r.lift).toBe(BAR.top + BAR.height)
+    // Risen, the cluster shared the bar's bottom line, the upper tier's one bottom (DB-35), 12 px over the row. With a
+    // bar it now stands over the bar's band, GAP above the bar (miro-01, MAIN's Option A, 3 Dec): the bar keeps the row.
+    expect(i.cluster!.top + i.cluster!.height - r.lift).toBe(BAR.top - ROW_GAP)
     // The row keeps the pill beside it, the pill at the board's edge, and the row inside the board.
     expect(r.pill).toEqual({ left: ROW_EDGE, top: 794, risen: false })
     const [left, right] = ends(i, r.centre)
     expect(left - (ROW_EDGE + PILL.width)).toBe(ROW_GAP)
     expect(right).toBeLessThanOrEqual(768 - ROW_EDGE)
-    // The risen cluster shares the bar's band: the bar ends 8 px or more before it.
-    expect(r.bar!.centre + BAR.width / 2).toBeLessThanOrEqual(i.cluster!.left - ROW_GAP)
-    expect(r.bar!.max).toBe(i.cluster!.left - ROW_GAP - ROW_EDGE)
+    // The risen cluster keeps clear of the bar: it shared the bar's band and the bar ended 8 px or more before it; now
+    // it stands over the band, so the bar keeps the board's whole width and the row's middle.
+    expect(r.bar!.centre).toBe(r.centre)
+    expect(r.bar!.max).toBe(768 - 2 * ROW_EDGE)
   })
 
   it("keeps the bar clear of the open map too, risen with its cluster", () => {
     const i = board(768, { map: true })
     const r = placeBottomRow(i)
     const map = i.map!
-    expect(r.bar!.centre + BAR.width / 2).toBeLessThanOrEqual(Math.min(i.cluster!.left, map.left) - ROW_GAP)
-    // A bar as wide as the board narrows to the room left of them.
+    // The open map rises with its cluster, over the bar's band: the bar ended before them, now they stand above it.
+    expect(i.cluster!.top + i.cluster!.height - r.lift).toBeLessThanOrEqual(BAR.top - ROW_GAP)
+    expect(map.top + map.height - r.lift).toBeLessThanOrEqual(BAR.top - ROW_GAP)
+    expect(r.bar!.max).toBe(768 - 2 * ROW_EDGE)
+    expect(r.bar!.centre).toBe(r.centre)
+    // A bar as wide as the board narrowed to the room left of them; now it keeps the board's whole width.
     const wide = placeBottomRow({ ...i, bar: { ...BAR, width: 900 } })
-    expect(wide.bar!.max).toBe(Math.min(i.cluster!.left, map.left) - ROW_GAP - ROW_EDGE)
+    expect(wide.bar!.max).toBe(768 - 2 * ROW_EDGE)
     expect(wide.bar!.centre - wide.bar!.max / 2).toBeGreaterThanOrEqual(ROW_EDGE)
   })
 
@@ -99,7 +105,14 @@ describe("placeBottomRow", () => {
     const bar = r.bar!
     const w = Math.min(BAR.width, bar.max)
     expect(bar.centre - w / 2).toBeGreaterThanOrEqual(r.pill!.left + PILL.width + ROW_GAP)
-    expect(bar.centre + w / 2).toBeLessThanOrEqual(i.cluster!.left - ROW_GAP)
+    // The bar ended 8 px before the risen cluster; now the cluster stands over the bar's band, and the bar's room is
+    // from the risen pill to the board's edge.
+    expect(i.cluster!.top + i.cluster!.height - r.lift).toBe(BAR.top - ROW_GAP)
+    expect(bar.max).toBe(600 - ROW_EDGE - (r.pill!.left + PILL.width + ROW_GAP))
+    expect(bar.centre + w / 2).toBeLessThanOrEqual(600 - ROW_EDGE)
+    // The bar keeps its whole width and the row's middle.
+    expect(w).toBe(BAR.width)
+    expect(bar.centre).toBe(r.centre)
   })
 
   it("lays out a viewer's row (no pill, no bar) by the same rules: the middle, off it for the cluster, the cluster risen", () => {
@@ -120,6 +133,70 @@ describe("placeBottomRow", () => {
     const [left, right] = ends(i, r.centre)
     expect(i.cluster!.left - right).toBeGreaterThanOrEqual(ROW_GAP)
     expect(left - (r.pill!.left + PILL.width)).toBeGreaterThanOrEqual(ROW_GAP)
+  })
+
+  // miro-01 2 and 3: the cluster gains Fit board and Fit selection (two 32 px keys), and Back after a jump (about 72 px
+  // with its word). Every gap holds at every width Excalidraw draws the cluster at (730 up; 640 with the sidebar's room).
+  it("keeps every gap at every width with the fit keys and Back in the cluster", () => {
+    for (const cw of [225 + 64, 225 + 64 + 72]) {
+      for (let width = 640; width <= 1920; width += 8) {
+        const i = board(width, { cluster: cw })
+        const r = placeBottomRow(i)
+        const [left, right] = ends(i, r.centre)
+        const at = `cluster ${cw} at ${width}`
+        expect(right, at).toBeLessThanOrEqual(width - ROW_EDGE)
+        // Risen with a bar, the cluster stands GAP over the bar's band (it shared the bar's bottom line before Option A).
+        if (r.lift === 0) expect(i.cluster!.left - right, at).toBeGreaterThanOrEqual(ROW_GAP)
+        else expect(i.cluster!.top + i.cluster!.height - r.lift, at).toBe(BAR.top - ROW_GAP)
+        if (r.pill && !r.pill.risen) {
+          expect(r.pill.left, at).toBeGreaterThanOrEqual(ROW_EDGE)
+          expect(left - (r.pill.left + PILL.width), at).toBeGreaterThanOrEqual(ROW_GAP)
+        }
+        // The bar ended GAP before the risen cluster; over its band, the cluster leaves it the board's edge.
+        if (r.bar && r.lift > 0) {
+          expect(r.bar.centre + Math.min(BAR.width, r.bar.max) / 2, at).toBeLessThanOrEqual(width - ROW_EDGE + 0.5)
+          // The bar keeps its whole width and the row's middle.
+          expect(r.bar.max, at).toBeGreaterThanOrEqual(BAR.width)
+          expect(r.bar.centre, at).toBe(r.centre)
+        }
+        if (r.bar) expect(r.bar.max, at).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  // miro-01, MAIN's Option A (3 Dec): at 1280 with the sidebar (a 1024 px board), the fit keys widen the cluster past
+  // the row's room, so it rises. A presenting bar (913 px) narrowed to the room left of the risen cluster and scrolled;
+  // the cluster now stands over the bar's band, the open map with it, and the bar keeps its whole width and the middle.
+  it("at 1024 with a 913 px bar and the fit keys in the cluster, the bar keeps its whole width and the middle; the cluster stands over it", () => {
+    // The tool row as drawn at 1280 with the sidebar (about 590 px: m01's e2e), and the cluster with the fit keys.
+    const i = { ...board(1024, { cluster: 225 + 64, tools: 590, map: true }), bar: { ...BAR, width: 913 } }
+    const r = placeBottomRow(i)
+    expect(r.lift).toBeGreaterThan(0)
+    expect(i.cluster!.top + i.cluster!.height - r.lift).toBe(BAR.top - ROW_GAP)
+    expect(i.map!.top + i.map!.height - r.lift).toBeLessThanOrEqual(BAR.top - ROW_GAP)
+    const bar = r.bar!
+    expect(bar.max).toBe(1024 - 2 * ROW_EDGE)
+    expect(bar.max).toBeGreaterThanOrEqual(913)
+    expect(bar.centre).toBe(r.centre)
+    expect(bar.centre - 913 / 2).toBeGreaterThanOrEqual(ROW_EDGE)
+    expect(bar.centre + 913 / 2).toBeLessThanOrEqual(1024 - ROW_EDGE)
+  })
+
+  // miro-01 condition (1): Back to where you were comes after a jump, at the cluster's start. The layout counts its
+  // room before it comes (the cluster's `room`), so its coming moves nothing: not the row, the cluster's rise, the
+  // pill, nor the bar. At 1024 one row fits with the fit keys (289 px) and not with Back too (361 px).
+  it("counts Back's room before it comes: the row, the cluster's rise, the pill and the bar are where Back puts them", () => {
+    const BACK = 72
+    const counted = (width: number) => {
+      const i = board(width, { cluster: 225 + 64, map: true })
+      return { ...i, cluster: { ...i.cluster!, room: BACK } }
+    }
+    // Shown, Back widens the cluster at its start: its end, and the map over it, stay where they were.
+    const shown = (width: number) => board(width, { cluster: 225 + 64 + BACK, map: true })
+    expect(placeBottomRow(board(1024, { cluster: 225 + 64, map: true })).lift).toBe(0)
+    expect(placeBottomRow(shown(1024)).lift).toBeGreaterThan(0)
+    expect(placeBottomRow(counted(1024))).toEqual(placeBottomRow(shown(1024)))
+    for (let width = 640; width <= 1920; width += 8) expect(placeBottomRow(counted(width)), `at ${width}`).toEqual(placeBottomRow(shown(width)))
   })
 
   // Excalidraw switches to its MobileMenu on its own box (under 730 px wide, or under 500 tall and 1000 wide) while

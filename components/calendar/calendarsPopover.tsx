@@ -27,6 +27,7 @@ import { ProjectTile } from "@/components/ui/graphics/ProjectTile";
 import { Progress } from "@/components/ui/progress";
 import { OutlookOff, OutlookUnloaded } from "@/components/calendar/outlookOff";
 import { SYNC, syncLine, syncNext, useCalendarSync, useConnectorLink, type SyncProvider } from "@/lib/calendar/calendarSync";
+import { conflictCount, useSyncConflicts } from "@/lib/calendar/syncConflicts";
 // The closed Calendars button says a stale sync in the panel's words, from this chunk (useSyncNote, gcal-18).
 export { staleWords } from "@/lib/calendar/calendarSync";
 import { OutlookMark } from "@/components/ui/graphics/OutlookMark";
@@ -54,6 +55,7 @@ import type { GetEventsResponse } from "@/types/calendar";
 
 // The panel's dialogs, each a chunk of its own; the calendar holds them open (onDialog).
 const ImportExportPart = lazyView(() => import("@/components/calendar/importExport/importExportDialog"));
+const ConflictPart = lazyView(() => import("@/components/calendar/SyncConflictNotice"));
 const SharePart = lazyView(() => import("@/components/calendar/sharing/shareCalendarDialog"));
 const FeedPart = lazyView(() => import("@/components/calendar/sharing/feedDialog"));
 const SubscribePart = lazyView(() => import("@/components/calendar/sharing/subscribeDialog"));
@@ -364,6 +366,11 @@ export function CalendarsPanel({
   // the events read again after each, and once a first read has brought its events.
   const subs = useSubscriptions(!!others?.mine.some((c) => c.kind === "subscribed"), onImported);
   const { mutate } = useSWRConfig();
+  // The changes of yours one provider replaced (gcal-8 H3w), from its count; yours put back reads the events again.
+  const openConflicts = (provider: SyncProvider) =>
+    onDialog?.((close) => (
+      <ConflictPart.View fallback={null} render={(m) => <m.SyncConflictList provider={provider} onClose={close} onSettled={(_c, how) => how !== "dismissed" && moved()} />} />
+    ));
   // A move that finished brought calendars: the list is read again, so they're there to show or hide.
   const moved = () => {
     void mutate(calendarListUrl);
@@ -516,11 +523,11 @@ export function CalendarsPanel({
         <span className="flex-1">Import and export</span>
       </button>
       {googleConnected ? (
-        <SyncSection provider="google" mark={<GoogleMark className="size-4 shrink-0" />} account={googleAccount} busy={busy} onConnect={connectGoogle} onDisconnect={disconnectGoogle} onMoved={moved} />
+        <SyncSection provider="google" mark={<GoogleMark className="size-4 shrink-0" />} account={googleAccount} busy={busy} onConnect={connectGoogle} onDisconnect={disconnectGoogle} onMoved={moved} onConflicts={openConflicts} />
       ) : (
         <ConnectRow provider="google" mark={<GoogleMark className="size-4 shrink-0" />} onConnect={connectGoogle} busy={busy} />
       )}
-      <OutlookTile confirm={confirm} onMoved={moved} />
+      <OutlookTile confirm={confirm} onMoved={moved} onConflicts={openConflicts} />
     </div>
   );
 }
@@ -550,12 +557,14 @@ function ConnectRow({ provider, mark, onConnect, busy }: { provider: SyncProvide
  * in danger ink and connecting it again is the one thing to do, in brand
  * ink; and Disconnect, last and quiet.
  */
-function SyncSection({ provider, mark, account, busy, onConnect, onDisconnect, onMoved }: { provider: SyncProvider; mark: ReactNode; account?: string; busy?: boolean; onConnect: () => void; onDisconnect: () => void; onMoved?: () => void }) {
+function SyncSection({ provider, mark, account, busy, onConnect, onDisconnect, onMoved, onConflicts }: { provider: SyncProvider; mark: ReactNode; account?: string; busy?: boolean; onConnect: () => void; onDisconnect: () => void; onConflicts?: (provider: SyncProvider) => void; onMoved?: () => void }) {
   const { sync, ready, starting, error, start, words } = useCalendarSync(provider, onMoved);
   const { name, calendar } = SYNC[provider];
   const moving = sync?.state === "moving";
   const status = syncLine(provider, account ?? sync?.account, sync) || "Connected";
   const next = syncNext(provider, sync);
+  // Changes of yours this provider replaced (gcal-8 H3w): counted while it's kept in step, the list a tap away.
+  const replaced = useSyncConflicts(!!sync && sync.state !== "none").byProvider(provider).length;
   return (
     <div className="grid" data-sync-tile={provider} {...{ [`data-${provider}-sync`]: sync?.state ?? "none" }}>
       <div className="flex items-start gap-2.5 px-1.5 py-1.5">
@@ -583,6 +592,18 @@ function SyncSection({ provider, mark, account, busy, onConnect, onDisconnect, o
           <span className="flex-1">{next.label}</span>
         </button>
       ) : null}
+      {replaced && onConflicts ? (
+        <button
+          type="button"
+          onClick={() => onConflicts(provider)}
+          data-sync-conflicts-line={provider}
+          className="flex h-8 items-center gap-2.5 rounded-lg px-1.5 text-left text-ui text-warning-ink outline-none hover:bg-warning/10 focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:h-11"
+        >
+          <ArrowDownToLine className="size-4" aria-hidden="true" />
+          <span className="flex-1">{conflictCount(provider, replaced)}</span>
+          <ChevronRight className="size-3.5 text-ink-4" aria-hidden="true" />
+        </button>
+      ) : null}
       {error || (sync?.state === "failed" && words) ? <p role="alert" className="pl-8 pr-1.5 text-meta text-danger-ink">{error || words}</p> : null}
       <button
         type="button"
@@ -603,7 +624,7 @@ function SyncSection({ provider, mark, account, busy, onConnect, onDisconnect, o
  * their own account; only an admin is shown how to add the app. A read that
  * failed says so in one quiet line (CR-B22 G1); while loading, nothing.
  */
-function OutlookTile({ confirm, onMoved }: { confirm?: (o: { title: string; description: string; confirmText?: string; destructive?: boolean; onConfirm: () => void | Promise<void> }) => void; onMoved?: () => void }) {
+function OutlookTile({ confirm, onMoved, onConflicts }: { confirm?: (o: { title: string; description: string; confirmText?: string; destructive?: boolean; onConfirm: () => void | Promise<void> }) => void; onMoved?: () => void; onConflicts?: (provider: SyncProvider) => void }) {
   const { sync, failed } = useCalendarSync("microsoft");
   const off = sync?.available === false;
   const link = useConnectorLink("microsoft", !!sync?.available);
@@ -644,6 +665,7 @@ function OutlookTile({ confirm, onMoved }: { confirm?: (o: { title: string; desc
       busy={link.busy}
       onConnect={connect}
       onMoved={onMoved}
+      onConflicts={onConflicts}
       onDisconnect={() =>
         confirm?.({
           title: "Disconnect Outlook Calendar?",

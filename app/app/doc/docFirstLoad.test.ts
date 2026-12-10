@@ -58,6 +58,8 @@ const NEVER_FILES = [
   "components/minimal-tiptap/extensions/recording-embed/recording-embed-view.tsx",
   // The connection notice shows only on a problem; its code comes when the page is idle (LazyConnectionPill), 23 Oct 2026.
   "components/docEditor/ConnectionPill.tsx",
+  // Recovered edits show only when the doc changed while the tab was away; their banner's code comes when the page is idle (LazyRecoveredEditsBanner), 9 Dec 2026.
+  "components/docEditor/RecoveredEditsBanner.tsx",
   // The clipboard's Markdown writer (A7's codec) loads on idle or at the first selection.
   "components/minimal-tiptap/extensions/clipboard-markdown/clipboardMarkdownWriter.ts",
   "lib/codec/markdown.ts",

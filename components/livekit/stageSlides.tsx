@@ -34,6 +34,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { frameDrawing } from "@/lib/board/camera"
+import { moveToContent } from "@/lib/board/cameraJump"
 import { slidePlace, type Slide } from "@/lib/calls/slides"
 import { ChevronDown } from "@/lib/icons"
 import type { CallAct } from "./callHosting"
@@ -84,7 +85,8 @@ export function useStageSlide(api: SlideCamera | null, board: string, slide: str
       if (stage?.current) stage.current.dataset.slidePlaced = to
     }
     if (!slide) {
-      if (was !== null) api.scrollToContent(api.getSceneElements(), { fitToContent: true, animate: true })
+      // The slides' end shows the whole board: a call's stage has no Back, so no jump (lib/board/cameraJump).
+      if (was !== null) moveToContent(api, api.getSceneElements(), { fitToContent: true, animate: true })
       put("")
       return
     }

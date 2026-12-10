@@ -8,7 +8,6 @@ import type {
     CatalogResponse,
     CommandResponse,
     ExecuteCommandRequest,
-    InteractRequest,
 } from "@/types/command"
 
 // fetchCommandCatalog returns the scope-filtered command list for the
@@ -28,12 +27,6 @@ export async function fetchCommandCatalog(channelId?: string): Promise<CatalogRe
 // executeCommand runs a slash command server-side.
 export async function executeCommand(req: ExecuteCommandRequest): Promise<CommandResponse> {
     const res = await axiosInstance.post(ChatPost.ExecuteCommand, req)
-    return (res.data as { data: CommandResponse }).data
-}
-
-// interactCommand sends a Block Kit button/select activation.
-export async function interactCommand(req: InteractRequest): Promise<CommandResponse> {
-    const res = await axiosInstance.post(ChatPost.InteractCommand, req)
     return (res.data as { data: CommandResponse }).data
 }
 

@@ -12,6 +12,7 @@ import dynamic from "next/dynamic"
 
 // Invite's panel, loaded once someone who may let people in is in the call.
 const ConversationInvite = dynamic(() => import("@/components/livekit/ConversationInvite").then((m) => m.ConversationInvite), { ssr: false })
+const RingPeople = dynamic(() => import("@/components/livekit/RingPeople"), { ssr: false })
 // Accept on a ring's join, loaded only while one waits at this call's door.
 const AcceptJoin = dynamic(() => import("@/components/calls/AcceptJoin"), { ssr: false })
 import { placeInSentence } from "@/components/livekit/CallStage"
@@ -97,6 +98,8 @@ export function CallView({ kind, id, onLeave, embedded = false }: { kind: CallKi
   const companion = memberCompanion(life, read?.session, self.data?.data.user_uuid)
   // Invite (HU13), for someone in the call who may let people in.
   const invite = callRef && read?.you?.can.includes("admit") ? <ConversationInvite callRef={callRef} /> : undefined
+  // Ring (V-1436), for anyone in a channel's call: members of the channel, chosen.
+  const ring = kind === "channel" && phase === "in-call" && read?.session ? <RingPeople channelId={id} session={read.session} selfId={self.data?.data.user_uuid} /> : undefined
   // The conversation the call belongs to, beside it: the dock's Chat.
   const chat = useCallChat(kind, id)
 
@@ -160,7 +163,14 @@ export function CallView({ kind, id, onLeave, embedded = false }: { kind: CallKi
       sessionId={sessionId}
       lobby={read?.waiting}
       transcriptionConfig={transcriptionConfig}
-      extraStatus={invite}
+      extraStatus={
+        ring || invite ? (
+          <>
+            {ring}
+            {invite}
+          </>
+        ) : undefined
+      }
     />
   )
 }

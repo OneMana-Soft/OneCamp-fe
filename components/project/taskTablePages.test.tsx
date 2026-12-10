@@ -13,11 +13,22 @@ import type { TaskInfoInterface } from "@/types/task"
  * under a "Show more" that brought nothing however often it was pressed.
  */
 
+/** The address's query (a sort, say), and the customer counts' view a member's list is handed (none unless a test sets one). */
+const at = vi.hoisted(() => ({ query: "", demand: null as unknown }))
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(at.query),
   usePathname: () => "/app/project/p",
 }))
+vi.mock("@/components/customers/demandRead", async () => {
+  const { useEffect } = await import("react")
+  return {
+    DemandRead: ({ onView }: { onView: (view: unknown) => void }) => {
+      useEffect(() => onView(at.demand), [onView])
+      return null
+    },
+  }
+})
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isDesktop: true, isMobile: false }) }))
 
 /** What the list drew, commit by commit: whether it counted its groups as partial, and how many tasks it held. */
@@ -61,9 +72,12 @@ const { clearTaskListVisibleInfo } = await import("@/store/slice/taskInfoSlice")
 const { ProjectTaskTable } = await import("@/components/project/projectTaskTable")
 const { MyTaskTable } = await import("@/components/myTask/myTaskTable")
 const { TASK_PAGE, joinPages } = await import("@/components/task/useTaskPages")
+const { demandView } = await import("@/components/customers/demandChip")
 
 afterEach(() => {
   cleanup()
+  at.query = ""
+  at.demand = null
   asked.length = 0
   answers.clear()
   drawn.length = 0
@@ -168,6 +182,34 @@ describe.each(tables)("$name task table, a page at a time", ({ list, table }) =>
     expect(listed()).toEqual([made, ...tasks].map((t) => t.task_uuid))
     expect(drawn.slice(shownAt).some((d) => d.partial)).toBe(false)
     expect(pagesAsked()).toEqual([{ size: TASK_PAGE, index: 0 }])
+  })
+})
+
+describe("a project's table sorted by customers", () => {
+  const tasks = Array.from({ length: TASK_PAGE + 20 }, (_, i) => task(i))
+  const view = demandView({ "task-3": { customers: 2, requests: 2 } })
+  const foot = () => screen.queryByRole("button", { name: /Show more/ })?.textContent
+
+  it("says, while more tasks are to come, that the order covers the tasks shown", () => {
+    at.query = `sort=${encodeURIComponent(JSON.stringify([{ id: "customers", desc: true }]))}`
+    at.demand = view
+    server(tasks, "project_tasks")
+    render(<Provider store={store}><ProjectTaskTable projectId="p" /></Provider>)
+    expect(foot()).toBe("Sorted by customers among the tasks shown. Show more")
+  })
+
+  it("says Show more tasks under any other order, or before the counts come", () => {
+    at.demand = view
+    server(tasks, "project_tasks")
+    render(<Provider store={store}><ProjectTaskTable projectId="p" /></Provider>)
+    expect(foot()).toBe("Show more tasks")
+    cleanup()
+    store.dispatch(clearTaskListVisibleInfo())
+    answers.clear()
+    at.query = `sort=${encodeURIComponent(JSON.stringify([{ id: "customers", desc: true }]))}`
+    at.demand = null
+    render(<Provider store={store}><ProjectTaskTable projectId="p" /></Provider>)
+    expect(foot()).toBe("Show more tasks")
   })
 })
 

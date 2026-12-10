@@ -29,7 +29,8 @@ vi.mock("@/lib/calls/processors/background", () => ({ backgroundUnavailable: asy
 vi.mock("@/hooks/useClientConfig", () => ({ FEATURE_AI: "ai", useFeature: () => false }))
 
 import { PreJoin, previewMessage } from "@/components/livekit/PreJoin"
-import { CallRemoved, CaptionsOverlay, captionsLift, GREEN_ROOM_GROUND, LivePill, NamePlate, RecordingPill, StageFace } from "@/components/livekit/CallStage"
+import { CallRemoved, GREEN_ROOM_GROUND, LivePill, NamePlate, RecordingPill, StageFace } from "@/components/livekit/CallStage"
+import { CaptionsOverlay, captionsLift } from "@/components/livekit/callCaptions"
 import { CameraOffFace } from "@/components/livekit/TileBody"
 import { cameraIsOff } from "@/components/livekit/stageTracks"
 import { PersonTag } from "@/components/livekit/personTag"
@@ -334,10 +335,31 @@ describe("the dock (C7)", () => {
     expect(order.join(" ")).toBe("Mute Turn camera off | Share screen Show captions | Chat Switch to speaker view Record More call options | Leave call")
   })
 
-  it("says off with a shape as well as a colour, and aria-pressed", () => {
+  // UX review A26c: each name below says what a press does, and flips with the state, so none says pressed as well;
+  // Chat names the panel, open or shut, and keeps it.
+  it("says a switch's state by its name, never its name and pressed", () => {
+    render(
+      dock({
+        sharing: true,
+        showCaptions: true,
+        onToggleRecording: () => {},
+        isRecording: true,
+        isChatOpen: true,
+        hand: { raised: true, onToggle: () => {} },
+        pip: { open: true, onToggle: () => {} },
+      }),
+    )
+    for (const name of ["Mute", "Turn camera off", "Stop sharing", "Hide captions", "Stop recording", "Lower your hand", "Close picture-in-picture"]) {
+      expect(screen.getByRole("button", { name }), name).not.toHaveAttribute("aria-pressed")
+    }
+    expect(screen.getByRole("button", { name: "Chat" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  // UX review A26c: its name says what a press does, so it says no pressed state ("Mute, pressed" read as off).
+  it("says off with a shape as well as a colour, and by its name alone", () => {
     render(dock({ micOn: false, cameraOn: false }))
     const mic = screen.getByRole("button", { name: "Unmute" })
-    expect(mic.getAttribute("aria-pressed")).toBe("false")
+    expect(mic.hasAttribute("aria-pressed")).toBe(false)
     expect(mic.className).toContain("rounded-[22px]")
     expect(screen.getByRole("button", { name: "Turn camera on" }).className).toContain("rounded-[22px]")
     expect(screen.queryByText("CC")).toBeNull()

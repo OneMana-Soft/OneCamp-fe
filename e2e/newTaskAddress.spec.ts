@@ -30,7 +30,7 @@ for (const theme of SHOT_THEMES) {
         await page.addInitScript((t) => localStorage.setItem("ui-theme", t), theme)
         const sent: Record<string, unknown>[] = []
         await stubBackend(page, testInfo, {
-          "/project/projectListByAdminUID": { msg: "ok", data: [project] },
+          "/project/forNewTask": { msg: "ok", data: [project] },
           [`/project/${P}/statuses`]: { msg: "ok", data: null },
           "/user/assignedTaskList": { msg: "ok", pageCount: 1, data: { user_tasks: [] } },
           "/task/createTask": (_url: URL, request: Request) => {

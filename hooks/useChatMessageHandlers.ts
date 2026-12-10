@@ -136,7 +136,8 @@ export const useChatMessageHandlers = ({ userUuid }: UseChatMessageHandlersProps
                             attachments: mqttChatInfo.data.chat_attachments,
                             grpId: grpId,
                             chatUuid: mqttChatInfo.data.chat_uuid,
-                            msg: mqttChatInfo.data.chat_html_text
+                            msg: mqttChatInfo.data.chat_html_text,
+                            kind: mqttChatInfo.data.chat_kind,
                         }))
 
                         // The author just sent a message — they're no longer
@@ -178,14 +179,16 @@ export const useChatMessageHandlers = ({ userUuid }: UseChatMessageHandlersProps
                                 messageId: mqttChatInfo.data.chat_uuid,
                                 grpId: grpId,
                                 htmlText: mqttChatInfo.data.chat_html_text,
-                                updatedAt: new Date().toISOString(),
+                                // The server's edit time; none for a change that is no edit (a link preview taken off, chat P4).
+                                updatedAt: mqttChatInfo.data.chat_updated_at || undefined,
                             }));
                         } else {
                             dispatch(updateChatByChatId({
                                 chatId: dmId,
                                 messageId: mqttChatInfo.data.chat_uuid,
                                 htmlText: mqttChatInfo.data.chat_html_text,
-                                updatedAt: new Date().toISOString(),
+                                // The server's edit time; none for a change that is no edit (a link preview taken off, chat P4).
+                                updatedAt: mqttChatInfo.data.chat_updated_at || undefined,
                             }));
                         }
                         // Sync sidebar preview if the edited message is the latest
@@ -517,7 +520,7 @@ export const useChatMessageHandlers = ({ userUuid }: UseChatMessageHandlersProps
                                 commentId: mqttChatComment.data.comment_uuid,
                                 htmlText: mqttChatComment.data.body_text,
                                 chatId: mqttChatComment.data.message_id,
-                                updatedAt: new Date().toISOString(),
+                                updatedAt: mqttChatComment.data.updated_at || undefined,
                             }),
                         )
 

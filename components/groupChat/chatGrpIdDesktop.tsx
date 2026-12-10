@@ -5,6 +5,7 @@ import { PinnedMenuItem } from "@/components/conversation/pins/PinnedMenuItem";
 import { searchWithinHref } from "@/lib/search/within";
 import { useOpenBeside } from "@/hooks/useOpenBeside";
 import { useFetchOnlyOnce} from "@/hooks/useFetch";
+import { takeAheadOf } from "@/lib/http/readAhead";
 import {NotificationType} from "@/types/channel";
 import {GetEndpointUrl} from "@/services/endPoints";
 import { HEADER_ICON, HuddleBanner, HuddleButton, NotificationSubmenu } from "@/components/channel/conversationHeaderParts";
@@ -25,6 +26,7 @@ import {
 } from "@/types/user";
 import { LocallyCreatedGrpInfoInterface } from "@/store/slice/groupChatSlice";
 import { ConversationMessages } from "@/components/conversation/ConversationMessages";
+import { TabbedBody } from "@/components/conversation/tabs/TabbedBody";
 import { groupList } from "@/components/conversation/GroupRows";
 import {LoadingStateCircle} from "@/components/loading/loadingStateCircle";
 import {Button} from "@/components/ui/button";
@@ -43,7 +45,9 @@ export const ChatGrpIdDesktop = ({grpId, handleSend}: {grpId: string, handleSend
     const dispatch = useDispatch()
     const grpChatCreatedLocally = useSelector((state: RootState) => state.groupChat.locallyCreatedGrpInfo[grpId] || EMPTY_GRP_INFO);
 
-    const dmParticipantsInfo  = useFetchOnlyOnce<RawUserDMInterface>(`${GetEndpointUrl.GetDmGroupParticipants}/${grpId}`)
+    // The first of the group's readers to ask: it takes the answer read before the open, if any (lib/conversation/warmNext).
+    const peopleKey = `${GetEndpointUrl.GetDmGroupParticipants}/${grpId}`
+    const dmParticipantsInfo  = useFetchOnlyOnce<RawUserDMInterface>(peopleKey, undefined, undefined, takeAheadOf(peopleKey))
     // A group's level: one write for its header and a phone's sheet (hooks/useConversationNotification).
     const notification = useGroupNotification(grpId, dmParticipantsInfo.data?.data?.dm_notification_type)
 
@@ -90,12 +94,12 @@ export const ChatGrpIdDesktop = ({grpId, handleSend}: {grpId: string, handleSend
     if(dmParticipantsInfo.isLoading && !grpChatCreatedLocally.participants) return <LoadingStateCircle />
 
     // A group that isn't there is said once, for a computer and a phone, by
-    // GroupChatView (useConversationMissing), before this is drawn.
+    // GroupConversation (useConversationMissing), before this is drawn.
 
     const participants = grpChatCreatedLocally.participants || dmParticipantsInfo.data?.data?.dm_participants || []
 
     return (
-        <div className='flex flex-col h-full relative'>
+        <div data-conversation={`group:${grpId}`} className='flex flex-col h-full relative'>
             {/* A group's header (design v3 chat, C02): 52px on the sheet, a
                 28px two-face stack (the second 4px lower), the names at 15/590
                 truncating to "Maya, Jonas +2", then Huddle, members, search and
@@ -145,6 +149,8 @@ export const ChatGrpIdDesktop = ({grpId, handleSend}: {grpId: string, handleSend
                     </DropdownMenu>
                 </div>
             </header>
+            {/* Its tabs (chat B16): the strip, and an open tab in place of the messages, which stay mounted. */}
+            <TabbedBody />
             {chatCallActive && (
                 <FeatureGate feature={FEATURE_CALLS}>
                     <HuddleBanner href={app_grp_call + "/" + grpId} onOpen={(e) => { openBeside({ kind: "call-group", id: grpId }, e) }} />

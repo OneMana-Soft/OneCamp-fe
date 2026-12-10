@@ -22,6 +22,7 @@ import { generateColorFromUUID } from "@/lib/utils/generateColorFromUUID"
 import { identityHue } from "@/lib/identityHue"
 import { warmCollabToken } from "@/lib/collabToken"
 import { GetEndpointUrl } from "@/services/endPoints"
+import type { RowPage } from "@/services/tableService"
 import type { UserProfileInterface } from "@/types/user"
 import { Loader2 } from "@/lib/icons"
 
@@ -30,7 +31,7 @@ export interface RowPageEditorProps {
   /** The saved body, shown until the live copy syncs. */
   body: string
   /** The level the record's read gave; the session's answer replaces it. */
-  level: "view" | "edit"
+  level: RowPage["level"]
   /** A page made a moment ago: the cursor goes in it. */
   autoFocus?: boolean
 }

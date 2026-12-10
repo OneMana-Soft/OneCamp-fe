@@ -244,7 +244,12 @@ const ArchiveCard = () => {
     setUndoingJobId(jobId)
     try {
       const res = await axiosInstance.post(`${PostEndpointUrl.UndoArchiveJob}/${jobId}`, undefined, OWN_ERRORS)
-      toast({ title: `Restored ${items(Number(res.data?.count ?? 0))}`, description: "They are back where they were.", tone: "success" })
+      // An undo restores only what its run holds deleted still: one deleted again since stays archived, and the
+      // server says how many as "left" (backend UNDO ruling, 9 Dec 2026), so the toast never says all are back then.
+      const left = Number(res.data?.left ?? 0)
+      const title = `Restored ${items(Number(res.data?.count ?? 0))}`
+      if (left > 0) toast({ title, description: `${n(left)} stayed archived: deleted again after this run.`, tone: "info" })
+      else toast({ title, description: "They are back where they were.", tone: "success" })
       void jobsFetch.mutate()
       void policiesFetch.mutate()
       void statsFetch.mutate()

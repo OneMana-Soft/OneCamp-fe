@@ -6,8 +6,7 @@ import { useDispatch } from "react-redux"
 import useSWR from "swr"
 import axiosInstance from "@/lib/axiosInstance"
 import { setTotalUnreadActivityCount } from "@/store/slice/userSlice"
-
-export const INBOX_UNREAD = "/activity/unread"
+import { INBOX_UNREAD } from "@/lib/activity/inboxRecount"
 
 let era = 0
 let writing = 0

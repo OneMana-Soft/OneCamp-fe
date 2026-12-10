@@ -17,8 +17,9 @@ vi.mock("@/hooks/useScheduledMessages", () => ({ useScheduleMessage: () => vi.fn
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: false, isDesktop: true }) }))
 vi.mock("@/hooks/useFetch", () => ({ useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "me", user_name: "Sam Rivera" } } }) }))
 vi.mock("@/hooks/useConversationMissing", () => ({ useConversationMissing: () => ({ missing: null, retry: vi.fn(), retrying: false }) }))
-vi.mock("@/hooks/useComposeOnArrival", () => ({ useComposeOnArrival: () => true }))
-vi.mock("@/hooks/useLinkTarget", () => ({ useInSplitPane: () => false }))
+vi.mock("@/hooks/useLinkTarget", () => ({ useInSplitPane: () => false, useLinkSearchParams: () => null }))
+// The reading ahead of the conversations likely next has its own tests (lib/conversation/warmNext.test.ts).
+vi.mock("@/lib/conversation/warmNextAtIdle", () => ({ useWarmNext: () => {} }))
 
 const { ConversationBody } = await import("@/components/conversation/ConversationBody")
 type Kind = import("@/components/conversation/ConversationBody").ConversationKind<Row, { text: string }, { uuid: string }>
@@ -70,7 +71,7 @@ function draw(hasMore = false) {
   render(
     <SWRConfig value={{ provider: () => cache as never }}>
       <Provider store={store}>
-        <ConversationBody kind={kind} />
+        <ConversationBody kind={kind} focusComposer />
       </Provider>
     </SWRConfig>,
   )

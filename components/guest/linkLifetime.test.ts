@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { capLine, expiryOptions } from "@/components/guest/GuestLinkSection"
+import { capLine, expiryOptions } from "@/components/guest/guestLinkParts"
 
 // The lifetimes a new link may have under the workspace's longest (docs C6-2).
 describe("a new link's lifetime under the workspace's longest", () => {

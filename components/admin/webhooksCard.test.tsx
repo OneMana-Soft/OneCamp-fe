@@ -243,6 +243,8 @@ describe("a delivery", () => {
     render(<WebhooksCard />)
     fireEvent.click(screen.getAllByRole("button", { name: "Show recent deliveries" })[1])
     fireEvent.click(await screen.findByRole("button", { name: /task\.created/ }))
+    // The sheet is a chunk of its own, which comes as a try is first opened (lazyDialog).
+    await screen.findByRole("tab", { name: "Overview" })
     const firstRow = () => {
       const panel = document.querySelector('[role="tabpanel"][data-state="active"]') as HTMLElement
       return panel.firstElementChild as HTMLElement

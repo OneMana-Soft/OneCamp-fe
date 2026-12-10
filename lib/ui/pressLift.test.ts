@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { PRESS_LIFT, holdLifted, pressBecomes } from "./pressLift"
+import { PRESS_LIFT, heldAtRelease, holdLifted, pressBecomes } from "./pressLift"
 
 const at = { x: 100, y: 100 }
 
@@ -22,6 +22,25 @@ describe("when a press becomes a drag", () => {
 
   it("holds the spec's numbers", () => {
     expect(PRESS_LIFT).toEqual({ travel: 5, hold: 250, slop: 8 })
+  })
+})
+
+// V-1714: on a slow phone the hold's timer can run after the finger is lifted, so the release also judges the hold by
+// the press's and the release's own times.
+describe("whether a press was held when it is released", () => {
+  it("holds a finger released 250 ms after its press, and not one released at 249 ms", () => {
+    const press = { touch: true, held: false }
+    expect(heldAtRelease(press, 1_000, 1_249)).toBe(false)
+    expect(heldAtRelease(press, 1_000, 1_250)).toBe(true)
+  })
+
+  it("never holds a mouse by its times", () => {
+    expect(heldAtRelease({ touch: false, held: false }, 1_000, 1_400)).toBe(false)
+  })
+
+  it("holds a press the timer marked held, whatever the times", () => {
+    expect(heldAtRelease({ touch: true, held: true }, 1_000, 1_000)).toBe(true)
+    expect(heldAtRelease({ touch: true, held: true }, 1_000, 900)).toBe(true)
   })
 })
 

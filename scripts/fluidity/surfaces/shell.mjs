@@ -2,6 +2,7 @@
 // fluid-20's bytes), Home (fluid-01), the activity inbox and its keys
 // (fluid-02), the command palette and search (fluid-13), Settings (fluid-14)
 // and an overlay opened (fluid-16). Budgets: shell-budgets.json.
+import { typeAsPerson } from "../lib.mjs"
 import { calendarFixtures, chatFixtures, shellFixtures, workFixtures, workSidebar } from "../workspace.mjs"
 
 // Home is useful once what needs you or today's agenda is drawn, not at its greeting.
@@ -89,6 +90,10 @@ const group = {
     }
 
     // ---- the command palette, and a search typed in it ----
+    // Requests per text: every request the step made over the texts its
+    // search sent (lib.mjs searchText), so a text that costs more than its
+    // own search shows, and so does a text sent twice.
+    const requestsPerText = (row) => (row?.net?.texts?.length ? Math.round((row.net.requests / row.net.texts.length) * 10) / 10 : undefined)
     if (!h.phone) {
       const palette = await h.step("paletteOpen", {
         act: () => page.keyboard.press("Control+k"),
@@ -98,7 +103,9 @@ const group = {
       M.paletteOpenMs = palette?.ready
       M.paletteOpenRenders = palette?.renders
       const search = await h.step("searchType", {
-        act: () => page.keyboard.type("launch email", { delay: 90 }),
+        // The last key goes up as it goes down (lib.mjs typeAsPerson): ready
+        // looked only once a 90 ms hold of it had passed.
+        act: () => typeAsPerson(page.keyboard, "launch email", 90),
         // Timed from the last key: a task the search found is in the list.
         ready: () => h.ready({ sel: "[cmdk-item]", re: "launch email \\(\\d+\\)" }, { timeout: 15000 }),
         typed: 12,
@@ -107,6 +114,8 @@ const group = {
       M.searchResultsMs = search?.ready
       M.searchKeyP95Ms = search?.keyP95
       M.rendersPerSearchKey = search?.rendersPerKey
+      M.searchCommits = search?.commits ?? undefined
+      M.searchRequestsPerText = requestsPerText(search)
       await page.keyboard.press("Escape")
       await page.waitForTimeout(500)
     } else {
@@ -116,7 +125,7 @@ const group = {
           const box = page.locator("input[type=search], input[role=combobox], input").first()
           await box.waitFor({ timeout: 15000 })
           await box.tap()
-          await page.keyboard.type("launch email", { delay: 120 })
+          await typeAsPerson(page.keyboard, "launch email", 120)
         },
         ready: () => h.ready({ sel: "[data-split-view='-1'] a, [data-app-scroller] a, [data-app-scroller] li, [role=option]", re: "launch email \\(\\d+\\)" }, { timeout: 15000 }),
         typed: 12,
@@ -125,6 +134,8 @@ const group = {
       M.searchResultsMs = search?.ready
       M.searchKeyP95Ms = search?.keyP95
       M.rendersPerSearchKey = search?.rendersPerKey
+      M.searchCommits = search?.commits ?? undefined
+      M.searchRequestsPerText = requestsPerText(search)
     }
 
     // ---- Settings: the way a person goes ----

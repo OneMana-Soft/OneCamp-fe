@@ -28,7 +28,9 @@ import { sourceFiles } from "@/lib/testing/sourceFiles"
  * through this file's functions or what it imports), and a catch that says
  * the failure: a setter given apiErrorMessage(e) or reasonOf(e), a setter of
  * an error, a problem or a failure, an error toast (destructive, or the error
- * tone), or a toast in the error's words.
+ * tone), a toast in the error's words, or a refusal in the error's words
+ * (refuse(title, words) or offer.refuse(…): a board bar's error toast, so a
+ * mind map's "Make a doc" said "The doc store is down." twice, V-1397).
  *
  * Not read: a write behind a function passed in (run(fn)), and a .catch
  * given a named function.
@@ -44,6 +46,7 @@ const WORDS = new Set(["apiErrorMessage", "reasonOf", "saidHere"])
 const CLAIMS = new Set(["saidHere", "saysWriteFailure"])
 const ERROR_SETTER = /^set\w*(?:Error|Problem|Fail)/
 const ERROR_TOAST = /\bvariant:\s*"destructive"|\btone:\s*"error"/
+const REFUSALS = new Set(["refuse"])
 const DEPTH = 3
 
 const descendants = (node: ts.Node, out: ts.Node[] = []): ts.Node[] => {
@@ -55,6 +58,9 @@ const descendants = (node: ts.Node, out: ts.Node[] = []): ts.Node[] => {
 }
 const calls = (node: ts.Node) => descendants(node).filter(ts.isCallExpression)
 const calleeName = (call: ts.CallExpression) => (ts.isIdentifier(call.expression) ? call.expression.text : undefined)
+/** refuse(…) or offer.refuse(…): a refusal is said by its own name, a function or an offer's member. */
+const isRefusal = (call: ts.CallExpression) =>
+  REFUSALS.has(calleeName(call) ?? (ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : ""))
 const namesError = (call: ts.CallExpression, v: string) => {
   const first = call.arguments[0]
   return !!first && ts.isIdentifier(first) && first.text === v
@@ -168,6 +174,7 @@ function scanWriteSayers(files: string[], read: Read): Found {
       const says = own.find((c) => {
         const name = calleeName(c)
         if (name === "toast") return c.arguments.some((a) => ERROR_TOAST.test(a.getText())) || said(c)
+        if (isRefusal(c)) return said(c)
         if (!name || !/^set[A-Z]/.test(name)) return false
         return ERROR_SETTER.test(name) || said(c)
       })
@@ -235,6 +242,23 @@ describe("a failed write said by its caller claims it, so no toast says it again
     expect(offenders[3]).toContain("give the catch its error")
     expect(offenders[4]).toContain("(components/promiseCatch.tsx:1)")
     expect(claimed).toEqual(["components/claimed.tsx:2", "components/ownWords.tsx:2", "components/ownToastClaimed.tsx:2", "components/promiseCatch.tsx:2"])
+  })
+
+  it("reads a refusal in the error's words, refuse(title, words) or offer.refuse(…), as saying it (V-1397)", () => {
+    const files: Record<string, string> = {
+      "services/docs.ts": `import axiosInstance from "@/lib/axiosInstance"
+        export async function writeOutline(x: unknown) { await axiosInstance.post("/doc/updateDoc", x) }`,
+      "components/refused.tsx": `import { writeOutline } from "@/services/docs"
+        async function doc(refuse: (t: string, s: string) => void) { try { await writeOutline(1) } catch (e) { refuse("Make a doc", apiErrorMessage(e, "No")) } }`,
+      "components/offerRefused.tsx": `async function grow(offer: { refuse: (t: string, s: string) => void }) { try { await axiosInstance.post("/ai", {}) } catch (e) { offer.refuse("Expand", apiErrorMessage(e)) } }`,
+      "components/refusedClaimed.tsx": `import { writeOutline } from "@/services/docs"
+        async function doc(offer: { refuse: (t: string, s: string) => void }) { try { await writeOutline(1) } catch (e) { offer.refuse("Make a doc", saidHere(e, "No")) } }`,
+      "components/refusedRead.tsx": `async function look(refuse: (t: string, s: string) => void) { try { await axiosInstance.get("/doc") } catch (e) { refuse("Open", apiErrorMessage(e)) } }`,
+    }
+    const { offenders, claimed } = scanWriteSayers(Object.keys(files), (p) => files[p])
+    expect(offenders.map((o) => o.split(" ")[0])).toEqual(["components/refused.tsx:2", "components/offerRefused.tsx:1"])
+    expect(offenders[0]).toContain("(services/docs.ts:2)")
+    expect(claimed).toEqual(["components/refusedClaimed.tsx:2"])
   })
 
   it("holds across the app: every catch that says a failed write claims it", () => {

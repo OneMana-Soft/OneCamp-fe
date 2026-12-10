@@ -8,6 +8,8 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react"
 // every tap after it (REVIEW-FE-SHELL db2 F2). It is the shared sheet now.
 // jsdom runs no animations, so every close animation here is one that never
 // reports its end, as an interrupted one in Chrome.
+// Who may add a customer request (hooks/useIsMember) reads the signed-in profile: nobody here, so no request row.
+vi.mock("@/hooks/useIsMember", () => ({ useIsMember: () => false, useMemberId: () => null }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock("@/hooks/useCopyToClipboard", () => ({ useCopyToClipboard: () => ({ copy: vi.fn() }) }))
 vi.mock("@/hooks/useLater", () => ({ useSavedEntry: () => undefined, useLaterActions: () => ({ save: vi.fn(async () => {}), remove: vi.fn(async () => {}) }) }))

@@ -129,6 +129,17 @@ async function addFormula(page: Page, touch: boolean, name: string, formula: str
   await go(page.getByRole("option", { name: /^Formula/ }))
   const box = dialog.getByRole("textbox", { name: "Formula" })
   await box.fill(formula)
+  if (touch) {
+    // UX-REVIEW 7 Dec A15: the field's text is see-through over a mirror that draws it in colour. On a touch screen the
+    // field is raised to 16px (no zoom) and the mirror was not, so the caret drifted off the text: they size as one.
+    // The mirror by its mark, else the box drawn before the field (as it was before it was marked).
+    const [field, mirror] = await box.evaluate((el) =>
+      [el, el.parentElement!.querySelector("[data-field-mirror]") ?? el.previousElementSibling!].map((n) => getComputedStyle(n).fontSize),
+    )
+    expect(field).toBe("16px")
+    expect(mirror, "the formula's mirror sizes as its field").toBe(field)
+  }
+  await reviewShot(page, "formula-editor", await page.evaluate(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")))
   await expect(dialog.locator("[data-formula-preview]")).toContainText("once tasks have them")
   await go(dialog.getByRole("button", { name: "Add field" }))
   // The new row, by its own label: "New field name" holds the typed name until the add lands.

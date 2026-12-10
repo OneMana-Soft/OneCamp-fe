@@ -7,7 +7,8 @@
 
 import type { Dispatch } from "@reduxjs/toolkit"
 import { resetUserChannelUnread, resetUserChatUnread } from "@/store/slice/userSlice"
-import { clearChannelUnread, clearChatUnread, recountInbox } from "@/services/unreadCache"
+import { clearChannelUnread, clearChatUnread } from "@/services/unreadCache"
+import { recountInbox } from "@/lib/activity/inboxRecount"
 import { appMutate } from "@/lib/swrMutate"
 import { readStateKey } from "@/lib/conversation/conversationPath"
 

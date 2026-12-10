@@ -29,6 +29,12 @@ vi.mock("@/services/tableCalls", async (importOriginal) => ({
   updateField: (...args: unknown[]) => updateField(...args),
 }))
 vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => vi.fn() }))
+// The grid's toasts, seen and still raised.
+const toast = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/use-toast", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/hooks/use-toast")>()
+  return { ...real, toast: (...a: Parameters<typeof real.toast>) => (toast(...a), real.toast(...a)) }
+})
 // The real batch request, unless a test sends it somewhere of its own.
 const batch = vi.hoisted(() => ({ rows: null as null | ((...args: unknown[]) => unknown) }))
 vi.mock("@/lib/tables/ledger", async (importOriginal) => {
@@ -36,19 +42,22 @@ vi.mock("@/lib/tables/ledger", async (importOriginal) => {
   return { ...real, batchRows: (...args: Parameters<typeof real.batchRows>) => (batch.rows ? batch.rows(...args) : real.batchRows(...args)) }
 })
 
-import { DataTableGrid, LiveCells, SelectionPart, SummaryPart, TableKeysPart, groupedNumber } from "@/components/table/DataTableGrid"
+import { DataTableGrid, GroupPart, LiveCells, SelectionPart, SummaryPart, TableKeysPart, groupedNumber } from "@/components/table/DataTableGrid"
+import { UnsavedPart } from "@/components/table/unsavedPart"
 import { TableEditProvider } from "@/lib/tables/tableEdit"
+import { cellLock, type TableEditRules } from "@/lib/tables/editLocks"
 import { useCellCommit } from "@/lib/tables/useCellCommit"
 import { useMemo } from "react"
 import { optionColorClass } from "@/components/table/optionChip"
 import type { TableField, TableRow } from "@/services/tableService"
 import type { QuerySummaries } from "@/lib/querySpec/types"
+import type { GroupRule } from "@/lib/tables/viewRules"
 import { loadColumnMenus } from "@/components/table/ColumnMenu"
 import { cellPickers } from "@/components/table/cellPickerPart"
 
 // The column menus, the cell pickers are chunks of their own
 // (lazyView): loaded once, before these tests, they draw at once.
-beforeAll(() => Promise.all([loadColumnMenus(), cellPickers.warm(), SummaryPart.warm(), LiveCells.warm(), SelectionPart.warm(), TableKeysPart.warm(), import("@/components/table/columnOps")]))
+beforeAll(() => Promise.all([loadColumnMenus(), cellPickers.warm(), SummaryPart.warm(), LiveCells.warm(), SelectionPart.warm(), TableKeysPart.warm(), UnsavedPart.warm(), import("@/components/table/columnOps")]))
 
 const fields: TableField[] = [
   { id: "item", table_id: "t", name: "Item", type: "text", config: "{}", position: 0 },
@@ -70,6 +79,7 @@ afterEach(() => {
   cleanup()
   patchRow.mockReset()
   createRow.mockReset()
+  toast.mockReset()
   vi.useRealTimers()
 })
 
@@ -136,6 +146,25 @@ describe("a table its reader may only view (V-170)", () => {
     }
   })
 
+  it("walks a reader's grid on Tab cell by cell, opening and saving nothing (V-1152)", () => {
+    render(
+      <TableEditProvider value={false}>
+        <DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage={false} onChange={() => {}} />
+      </TableEditProvider>,
+    )
+    const items = () => screen.getAllByRole("textbox", { name: "Item" }) as HTMLTextAreaElement[]
+    const costs = () => screen.getAllByRole("textbox", { name: "Cost" }) as HTMLInputElement[]
+    items()[0].focus()
+    fireEvent.keyDown(items()[0], { key: "Tab" })
+    expect([document.activeElement, costs()[0].readOnly]).toEqual([costs()[0], true])
+    // Past the reader's Paid box, which takes no focus (disabled), as the browser's Tab passes it, to the next row's first cell.
+    fireEvent.keyDown(costs()[0], { key: "Tab" })
+    expect([document.activeElement, items()[1].readOnly]).toEqual([items()[1], true])
+    fireEvent.keyDown(items()[1], { key: "Tab", shiftKey: true })
+    expect(document.activeElement).toBe(costs()[0])
+    expect(patchRow).not.toHaveBeenCalled()
+  })
+
   it("still edits where the page says its reader may", () => {
     render(
       <TableEditProvider value>
@@ -176,6 +205,27 @@ describe("a table its reader may only view (V-170)", () => {
   })
 })
 
+// DESIGN-REVIEWER-3 (CR 4947): the Templates button beside New row takes a
+// finger's 44px (item 5) and wears the house's template icon, as FileText is
+// the row page's mark in this grid (item 7).
+describe("a grid's row templates button", () => {
+  const templatesButton = () => {
+    const templatesPart = { View: () => null, prefetch: () => undefined } as never
+    render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(3)} canManage rowTemplates={templatesPart} onChange={() => {}} />)
+    return screen.getByRole("button", { name: "Row templates" })
+  }
+
+  it("takes a finger's 44px reach (item 5)", () => {
+    expect(templatesButton().hasAttribute("data-touch-target")).toBe(true)
+  })
+
+  it("wears the template icon, not the row page's (item 7)", () => {
+    const templates = templatesButton()
+    expect(templates.querySelector("svg.lucide-layout-template")).not.toBeNull()
+    expect(templates.querySelector("svg.lucide-file-text")).toBeNull()
+  })
+})
+
 describe("a big table's grid", () => {
   it("puts only a screenful of a thousand rows in the page", () => {
     render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(1000)} canManage onChange={() => {}} />)
@@ -209,6 +259,51 @@ describe("a big table's grid", () => {
     costs()[2].setSelectionRange(0, 0)
     fireEvent.keyDown(costs()[2], { key: "ArrowLeft" })
     expect(document.activeElement).toBe(items()[2])
+  })
+
+  // V-1152: Tab walks a row cell by cell and on to the next row, as Airtable's
+  // does; in a cell being typed in it saves what was typed by Enter's own path
+  // (the box's blur), once, and moves on.
+  it("walks a row on Tab, saving a cell being typed in as it leaves it, once, and walks back across a row's start on Shift+Tab", () => {
+    patchRow.mockResolvedValue({})
+    render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(3)} canManage onChange={() => {}} />)
+    const items = () => screen.getAllByRole("textbox", { name: "Item" }) as HTMLTextAreaElement[]
+    const costs = () => screen.getAllByRole("textbox", { name: "Cost" }) as HTMLInputElement[]
+    const paid = () => screen.getAllByRole("checkbox", { name: "Paid" }) as HTMLInputElement[]
+    items()[0].focus()
+    fireEvent.keyDown(items()[0], { key: "Enter" })
+    fireEvent.change(items()[0], { target: { value: "Line 0, revised" } })
+    expect(fireEvent.keyDown(items()[0], { key: "Tab" })).toBe(false)
+    expect(document.activeElement).toBe(costs()[0])
+    expect(patchRow.mock.calls).toEqual([["t", "r0", { item: "Line 0, revised" }]])
+    fireEvent.keyDown(costs()[0], { key: "Tab" })
+    expect(document.activeElement).toBe(paid()[0])
+    fireEvent.keyDown(paid()[0], { key: "Tab" })
+    expect(document.activeElement).toBe(items()[1])
+    fireEvent.keyDown(items()[1], { key: "Tab", shiftKey: true })
+    expect(document.activeElement).toBe(paid()[0])
+    expect(patchRow).toHaveBeenCalledTimes(1)
+  })
+
+  // V-1152: a link cell's chips are not a Tab's stop (Tab from the Task cell
+  // went into its own "Record the produ..." chip): Enter goes in to them,
+  // Escape comes back out to the cell, and Tab goes on to the next cell.
+  it("never stops a Tab in a link cell's chips, which Enter goes into and Escape comes back out of", () => {
+    const linked: TableField[] = [fields[0], { id: "task", table_id: "t", name: "Task", type: "relation", config: JSON.stringify({ relation_target: "task" }), position: 1 }, fields[1]]
+    const rows = rowsOf(2).map((r) => ({ ...r, values: JSON.stringify({ ...JSON.parse(r.values), task: [{ id: `k${r.id}`, type: "task", label: "Record the product video" }] }) }))
+    render(<DataTableGrid tableId="t" fields={linked} rows={rows} canManage onChange={() => {}} />)
+    const task = () => document.querySelector<HTMLElement>('tbody tr[data-row="r0"] [data-cell="0:1"]')!
+    const items = () => screen.getAllByRole("textbox", { name: "Item" }) as HTMLTextAreaElement[]
+    items()[0].focus()
+    fireEvent.keyDown(items()[0], { key: "Tab" })
+    expect(document.activeElement).toBe(task())
+    fireEvent.keyDown(task(), { key: "Enter" })
+    const chip = within(task()).getByRole("link", { name: "Record the product video" })
+    expect(document.activeElement).toBe(chip)
+    fireEvent.keyDown(chip, { key: "Escape" })
+    expect(document.activeElement).toBe(task())
+    fireEvent.keyDown(task(), { key: "Tab" })
+    expect(document.activeElement).toBe(screen.getAllByRole("textbox", { name: "Cost" })[0])
   })
 
   // A box at rest (a cell the keys reached) is read-only with all of it
@@ -495,14 +590,121 @@ describe("a grid's cells at rest", () => {
   const one = (values: Record<string, unknown>): TableRow[] => [
     { id: "r0", table_id: "t", position: 0, created_at: "", updated_at: "", values: JSON.stringify({ item: "Booth", ...values }) },
   ]
+  // The one date these tests write; neither reads it against today (app/testClock.test.ts counts a file's dates).
+  const dueDate = "2026-10-07"
 
   it("writes a date as the app does, from a button that opens the task panel's calendar", () => {
-    render(<DataTableGrid tableId="t" fields={typed} rows={one({ due: "2026-10-07" })} canManage onChange={() => {}} />)
+    render(<DataTableGrid tableId="t" fields={typed} rows={one({ due: dueDate })} canManage onChange={() => {}} />)
     expect(document.querySelector('input[type="date"]')).toBeNull()
     const due = screen.getByRole("button", { name: /^Due:/ })
     expect(due.textContent).toMatch(/^7 Oct( 2026)?$/)
     fireEvent.click(due)
     expect(screen.getByRole("grid")).toBeTruthy()
+  })
+
+  // V-1368: one Enter on a cell at rest that is itself a button opens its
+  // picker, the focus in it, with the mouse resting on the cell it clicked
+  // before the keys walked on. That cell went to rest as this one came to
+  // life, and a browser fires the pointer onto it again as it is drawn anew
+  // under the mouse: it came back to life over the cell whose picker had just
+  // opened (the picker's focus is in its popover, out of the rows, or nowhere
+  // while its trigger is drawn anew), which went to rest and lost its picker.
+  it.each([
+    ["Kind", "listbox"],
+    ["Tags", "listbox"],
+    ["Due", "grid"],
+  ] as const)("opens a %s cell at rest on one Enter, and keeps its picker open as the mouse rests on another cell", async (name, picker) => {
+    render(<DataTableGrid tableId="t" fields={typed} rows={one({ due: dueDate, kind: "Events", tags: ["Urgent"] })} canManage onChange={() => {}} />)
+    const item = () => screen.getByRole("textbox", { name: "Item" }) as HTMLInputElement
+    fireEvent.pointerOver(item())
+    expect(item().readOnly).toBe(false)
+    const cell = () => screen.getByRole("button", { name: new RegExp(`^${name}:`) })
+    expect(cell().hasAttribute("data-rest")).toBe(true)
+    cell().focus()
+    // A browser clicks a button on an Enter nothing took.
+    const left = fireEvent.keyDown(cell(), { key: "Enter" })
+    if (left) fireEvent.click(cell(), { detail: 0 })
+    // The mouse's cell, drawn anew at rest under it.
+    fireEvent.pointerOver(item())
+    const shown = () => {
+      const pane = document.getElementById(cell().getAttribute("aria-controls") ?? "")
+      return { taken: !left, rest: cell().hasAttribute("data-rest"), picker: !!pane?.querySelector(`[role="${picker}"]`), focusInPicker: !!pane?.contains(document.activeElement) }
+    }
+    await waitFor(() => expect(shown()).toEqual({ taken: true, rest: false, picker: true, focusInPicker: true }))
+    expect(item().readOnly).toBe(true)
+  })
+
+  // V-1368, a grouped grid (CR-532 F1): each open group's header draws its
+  // Collapse toggle (aria-expanded) in a cell among the same rows, so a hold
+  // read from any open control in the rows kept the mouse from bringing any
+  // cell of a grouped grid to life, its groups open, a picker open or not.
+  describe("in a grouped grid, its groups open", () => {
+    const levels: GroupRule[] = [{ field: "kind", dir: "asc" }]
+    const rows: TableRow[] = [
+      { id: "r0", table_id: "t", position: 0, created_at: "", updated_at: "", values: JSON.stringify({ item: "Booth", kind: "Events" }) },
+      { id: "r1", table_id: "t", position: 1, created_at: "", updated_at: "", values: JSON.stringify({ item: "Desk", kind: "Support" }) },
+    ]
+    const counts = [
+      { key: ["Events"], count: 1, from: 0 },
+      { key: ["Support"], count: 1, from: 1 },
+    ]
+    const grid = async () => {
+      await act(() => GroupPart.warm())
+      render(<DataTableGrid tableId="t" fields={typed} rows={rows} canManage onChange={() => {}} summary={{}} grouping={{ levels, counts, shut: [], onShut: vi.fn() }} />)
+      await act(async () => {})
+    }
+    const item = () => screen.getAllByRole("textbox", { name: "Item" })[0] as HTMLInputElement
+    const openGroups = () => document.querySelectorAll('tbody tr[data-group-header] [aria-expanded="true"]').length
+
+    it("brings the cell under the mouse to life, no picker open", async () => {
+      await grid()
+      fireEvent.pointerOver(item())
+      expect({ openGroups: openGroups(), live: !item().readOnly }).toEqual({ openGroups: 2, live: true })
+    })
+
+    it("keeps a Kind cell's picker open as the mouse rests on another cell", async () => {
+      await grid()
+      fireEvent.pointerOver(item())
+      expect(item().readOnly).toBe(false)
+      const kind = () => screen.getAllByRole("button", { name: /^Kind:/ })[0]
+      kind().focus()
+      // A browser clicks a button on an Enter nothing took.
+      const left = fireEvent.keyDown(kind(), { key: "Enter" })
+      if (left) fireEvent.click(kind(), { detail: 0 })
+      // The mouse's cell, drawn anew at rest under it.
+      fireEvent.pointerOver(item())
+      const shown = () => {
+        const pane = document.getElementById(kind().getAttribute("aria-controls") ?? "")
+        return { openGroups: openGroups(), rest: kind().hasAttribute("data-rest"), picker: !!pane?.querySelector('[role="listbox"]'), focusInPicker: !!pane?.contains(document.activeElement) }
+      }
+      await waitFor(() => expect(shown()).toEqual({ openGroups: 2, rest: false, picker: true, focusInPicker: true }))
+      expect(item().readOnly).toBe(true)
+    })
+  })
+
+  // V-1368, a reader: a select's, a multi-select's or a date's cell is drawn
+  // for a reader as plain text, not a button at rest (selectMarkup's and
+  // dateMarkup's readOnly), so the grid leaves its Enter alone: nothing opens
+  // and nothing is written, as before.
+  it.each(["kind", "tags", "due"])("leaves a reader's Enter on the %s cell alone: no button at rest, no picker, no write", async (id) => {
+    patchRow.mockClear()
+    render(
+      <TableEditProvider value={false}>
+        <DataTableGrid tableId="t" fields={typed} rows={one({ due: dueDate, kind: "Events", tags: ["Urgent"] })} canManage={false} onChange={() => {}} />
+      </TableEditProvider>,
+    )
+    const td = document.querySelector<HTMLElement>(`tbody td[data-field="${id}"]`)
+    const target = td?.querySelector<HTMLElement>("[data-cell]") ?? td
+    expect(target).not.toBeNull()
+    target!.focus()
+    const left = fireEvent.keyDown(target!, { key: "Enter" })
+    await new Promise((r) => setTimeout(r, 50))
+    expect({
+      atRest: !!td?.querySelector("button[data-rest]"),
+      taken: !left,
+      picker: !!document.querySelector('[role="listbox"], [aria-expanded="true"]'),
+      written: patchRow.mock.calls.length,
+    }).toEqual({ atRest: false, taken: false, picker: false, written: 0 })
   })
 
   it("groups a number at rest as the formula beside it does, and keeps the digits to type in", () => {
@@ -544,6 +746,25 @@ describe("a grid's cells at rest", () => {
     const urgent = chips.find((c) => c.textContent === "Urgent")!
     for (const cls of optionColorClass("berry", true).split(" ")) expect(events.className).toContain(cls)
     expect(urgent.className).not.toContain("bg-hue-tint")
+  })
+
+  // V-1152 (CODE-REVIEWER-498 F1): a date, a select and a multi-select at
+  // rest are buttons (their cell kind is "button") with no chips to go into,
+  // so Enter never goes down a row from one, with a row below or not. It is
+  // a click on the button (V-1368): the cell comes to life, and its calendar
+  // or its picker opens on one Enter, the focus in it.
+  it("takes Enter on a date, a select or a multi-select at rest as its button's click, opening its picker, never going down a row", () => {
+    const two = [...one({ due: dueDate, kind: "Events", tags: ["Urgent"] }), { ...one({})[0], id: "r1", position: 1 }]
+    render(<DataTableGrid tableId="t" fields={typed} rows={two} canManage onChange={() => {}} />)
+    const at = (id: string) => document.querySelector<HTMLElement>(`[data-cell="${id}"]`)!
+    for (const id of ["0:2", "0:3", "0:4"]) {
+      at(id).focus()
+      expect(at(id).hasAttribute("data-rest")).toBe(true)
+      const went = fireEvent.keyDown(at(id), { key: "Enter" })
+      const pane = document.getElementById(at(id).getAttribute("aria-controls") ?? "")
+      const focus = pane?.contains(document.activeElement) ? "its picker" : document.activeElement?.closest("[data-cell]")?.getAttribute("data-cell")
+      expect({ id, went, rest: at(id).hasAttribute("data-rest"), open: at(id).getAttribute("aria-expanded"), focus }).toEqual({ id, went: false, rest: false, open: "true", focus: "its picker" })
+    }
   })
 })
 
@@ -1035,6 +1256,28 @@ describe("a row with comments in the grid", () => {
   })
 })
 
+// A cell people are talking about carries a mark in its corner, as Sheets
+// marks one (gsheets-collab-02), from the same one read per page that counts
+// the row's: only the cells with open comments, and never the row's own.
+describe("a cell with comments in the grid", () => {
+  it("is marked in its corner, and says how many comments it holds", () => {
+    const rows = rowsOf(2)
+    const field = fields[0].id
+    rows[1] = { ...rows[1], comments: 3, cell_comments: { [field]: 2 } }
+    render(<DataTableGrid tableId="t" fields={fields} rows={rows} canManage onChange={() => {}} onOpenRow={() => {}} />)
+    const marked = document.querySelectorAll("td[data-comments]")
+    expect(marked).toHaveLength(1)
+    expect(marked[0].getAttribute("data-field")).toBe(field)
+    expect(marked[0].getAttribute("data-comments")).toBe("2")
+    // The count is the cell's own title, where a hover and a screen reader
+    // get it; the mark is drawn alone, takes no press and says nothing.
+    expect(marked[0].getAttribute("title")).toBe("2 comments")
+    const mark = marked[0].querySelector("[data-cell-comments]")
+    expect(mark?.getAttribute("aria-hidden")).toBe("true")
+    expect(mark?.hasAttribute("title")).toBe(false)
+  })
+})
+
 // A row with a page of its own carries a page mark, and its open button says
 // so (tables T2, rows as pages).
 describe("a row with a page in the grid", () => {
@@ -1188,6 +1431,33 @@ describe("a cell's edit the server asked to have again (V-583, V-640)", () => {
     await waitFor(() => expect(costCell().hasAttribute("data-unsaved")).toBe(true))
   }
 
+  it("asks for the mark's own chunk once the page is idle, before any write fails (gone offline, it couldn't then); a view-only grid never asks", () => {
+    const idle: (() => void)[] = []
+    vi.stubGlobal("requestIdleCallback", (run: () => void) => idle.push(run))
+    vi.stubGlobal("cancelIdleCallback", () => {})
+    const asked = vi.spyOn(UnsavedPart, "prefetch")
+    const runIdle = () => act(() => idle.splice(0).forEach((run) => run()))
+    try {
+      const viewer = render(
+        <TableEditProvider value={false}>
+          <DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage onChange={() => {}} />
+        </TableEditProvider>,
+      )
+      runIdle()
+      expect(asked).not.toHaveBeenCalled()
+      viewer.unmount()
+      render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage onChange={() => {}} />)
+      expect(asked).not.toHaveBeenCalled()
+      runIdle()
+      expect(asked).toHaveBeenCalledTimes(1)
+    } finally {
+      // Unmounted while the stubs stand: the grid's cleanup cancels its idle ask through them.
+      cleanup()
+      asked.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("marks the cell with a Retry button, reached by Tab, that sends the kept edit again, only when pressed", async () => {
     patchRow.mockRejectedValueOnce(retryLater()).mockResolvedValueOnce({})
     render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage onChange={() => {}} />)
@@ -1204,6 +1474,83 @@ describe("a cell's edit the server asked to have again (V-583, V-640)", () => {
     await waitFor(() => expect(costCell().hasAttribute("data-unsaved")).toBe(false))
     expect(within(costCell()).queryByRole("button", { name: /Retry saving/ })).toBeNull()
     expect((screen.getAllByRole("textbox", { name: "Cost" })[0] as HTMLInputElement).value).toBe("1207")
+  })
+
+  // V-1648: the grid's Tab, cell by cell (V-1152), passed the mark the browser's Tab had reached after its cell.
+  it("is reached by Tab from its cell and by Shift+Tab from the next, and its Tab goes on to the next cell and its Shift+Tab back", async () => {
+    patchRow.mockRejectedValueOnce(retryLater())
+    render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage onChange={() => {}} />)
+    await refused()
+    const mark = within(costCell()).getByRole("button", { name: "Retry saving Cost" })
+    const cost = () => costCell().querySelector<HTMLElement>('[data-cell="0:1"]')!
+    const paid = () => document.querySelector<HTMLElement>('[data-cell="0:2"]')!
+    cost().focus()
+    expect(fireEvent.keyDown(cost(), { key: "Tab" })).toBe(false)
+    expect(document.activeElement).toBe(mark)
+    expect(fireEvent.keyDown(mark, { key: "Tab", shiftKey: true })).toBe(false)
+    expect(document.activeElement).toBe(cost())
+    fireEvent.keyDown(cost(), { key: "Tab" })
+    expect(fireEvent.keyDown(mark, { key: "Tab" })).toBe(false)
+    expect(document.activeElement).toBe(paid())
+    expect(fireEvent.keyDown(paid(), { key: "Tab", shiftKey: true })).toBe(false)
+    expect(document.activeElement).toBe(mark)
+    // The mark's other keys stay its own: an arrow moves nothing from it.
+    expect(fireEvent.keyDown(mark, { key: "ArrowRight" })).toBe(true)
+    expect(document.activeElement).toBe(mark)
+    expect(patchRow).toHaveBeenCalledTimes(1)
+  })
+
+  // CR-695's F3: Tab from a cell typed in again while its mark showed stopped on the mark, the box's blur sent the
+  // new value, and the mark went with the focus in it: the focus fell to the page. The save takes the mark away, so
+  // Tab goes on to the next cell, as before the mark was a stop.
+  it("goes on to the next cell by Tab from a new value typed while the mark shows, and stays there once it's saved", async () => {
+    patchRow.mockRejectedValueOnce(retryLater()).mockResolvedValueOnce({})
+    render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage onChange={() => {}} />)
+    await refused()
+    const paid = () => document.querySelector<HTMLElement>('[data-cell="0:2"]')!
+    const cost = live(screen.getAllByRole("textbox", { name: "Cost" })[0]) as HTMLInputElement
+    cost.focus()
+    fireEvent.change(cost, { target: { value: "1300" } })
+    expect(within(costCell()).getByRole("button", { name: "Retry saving Cost" })).toBeTruthy()
+    await act(async () => void fireEvent.keyDown(cost, { key: "Tab" }))
+    expect(document.activeElement).toBe(paid())
+    expect(patchRow).toHaveBeenCalledTimes(2)
+    expect(patchRow).toHaveBeenLastCalledWith("t", "r0", { cost: 1300 })
+    await waitFor(() => expect(costCell().hasAttribute("data-unsaved")).toBe(false))
+    expect(document.activeElement).toBe(paid())
+  })
+
+  // The same value entered again is the mark's Retry (V-640), which nothing on the page tells from a cell only
+  // opened: Tab stops on the mark, the blur's Retry takes it away, and the mark hands its focus on as it goes.
+  it("keeps the focus in the cell when Tab from the same value entered again stops on the mark its Retry takes away", async () => {
+    patchRow.mockRejectedValueOnce(retryLater()).mockResolvedValueOnce({})
+    render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage onChange={() => {}} />)
+    await refused()
+    const cost = live(screen.getAllByRole("textbox", { name: "Cost" })[0]) as HTMLInputElement
+    cost.focus()
+    fireEvent.input(cost, { target: { value: "1207" } })
+    await act(async () => void fireEvent.keyDown(cost, { key: "Tab" }))
+    expect(patchRow).toHaveBeenCalledTimes(2)
+    expect(patchRow).toHaveBeenLastCalledWith("t", "r0", { cost: 1207 })
+    await waitFor(() => expect(costCell().hasAttribute("data-unsaved")).toBe(false))
+    expect(within(costCell()).queryByRole("button", { name: /Retry saving/ })).toBeNull()
+    expect(document.activeElement).toBe(costCell().querySelector('[data-cell="0:1"]'))
+  })
+
+  // A mark that goes with the whole grid (a page left) has no cell left to hand its focus to, and takes none.
+  it("moves no focus when the grid goes as a whole with the focus on a mark", async () => {
+    patchRow.mockRejectedValueOnce(retryLater())
+    const { unmount } = render(<DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage onChange={() => {}} />)
+    await refused()
+    within(costCell()).getByRole("button", { name: "Retry saving Cost" }).focus()
+    const focus = vi.spyOn(HTMLElement.prototype, "focus")
+    try {
+      await act(async () => unmount())
+      expect(focus).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(document.body)
+    } finally {
+      focus.mockRestore()
+    }
   })
 
   // DESIGN-BUILD-122's F3: Enter on the mark sent the edit and unmounted the mark with the focus in it, so the
@@ -1324,5 +1671,88 @@ describe("a cell's edit the server asked to have again (V-583, V-640)", () => {
     }
     render(<Grid />)
     expect(screen.queryByRole("button", { name: /Retry saving/ })).toBeNull()
+  })
+})
+
+// gsheets-collab-05: a table's edit rules, as a member they refuse meets them.
+// The page hands the grid the reader's lock (lib/tables/editLocks): a cell it
+// locks rests and is never brought to life, says why, and its column's header
+// shows the lock; every other cell edits as ever.
+describe("a table's edit rules, for a member they refuse (gsheets-collab-05)", () => {
+  const WHY = 'The "Cost" column is locked: only the people chosen for it edit it. The table\'s owner or an admin can change that.'
+  const ROW = "This row is locked: only the person who added it edits it. The table's owner or an admin can change that."
+  const lock = Object.assign((r: TableRow, f: string) => (f === "cost" ? WHY : r.id === "r1" ? ROW : null), { column: (f: string) => (f === "cost" ? WHY : null) })
+
+  it("rests the locked column and the locked row, saying why, and still edits the rest", () => {
+    render(
+      <TableEditProvider value lock={lock}>
+        <DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage={false} onChange={() => {}} />
+      </TableEditProvider>,
+    )
+    const cell = (row: string, field: string) => document.querySelector(`tbody tr[data-row="${row}"] td[data-field="${field}"]`) as HTMLElement
+    const costs = screen.getAllByRole("textbox", { name: "Cost" }) as HTMLInputElement[]
+    fireEvent.pointerOver(costs[0])
+    expect(costs.map((c) => c.readOnly)).toEqual([true, true])
+    expect([cell("r0", "cost").hasAttribute("data-locked"), cell("r0", "cost").title]).toEqual([true, WHY])
+    expect(cell("r1", "cost").title).toBe(WHY)
+    expect(cell("r1", "item").title).toBe(ROW)
+    expect(document.querySelector('tbody tr[data-row="r1"] [data-rest]')).toBeNull()
+    expect(cell("r0", "item").querySelector("[data-rest]")).not.toBeNull()
+    expect(cell("r0", "item").hasAttribute("data-locked")).toBe(false)
+    expect(document.querySelector('thead [data-column-locked="cost"]')).not.toBeNull()
+    expect(document.querySelector('thead [data-column-locked="item"]')).toBeNull()
+  })
+
+  // A warning, as the table's other refusals are: never the success check (CR-621 F3).
+  it("says why when a locked cell is double-clicked, as a warning", () => {
+    render(
+      <TableEditProvider value lock={lock}>
+        <DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage={false} onChange={() => {}} />
+      </TableEditProvider>,
+    )
+    const cell = (row: string, field: string) => document.querySelector(`tbody tr[data-row="${row}"] td[data-field="${field}"]`) as HTMLElement
+    fireEvent.doubleClick(cell("r0", "item"))
+    expect(toast).not.toHaveBeenCalled()
+    fireEvent.doubleClick(cell("r0", "cost"))
+    expect(toast.mock.calls).toEqual([[{ tone: "warning", title: "Locked", description: WHY }]])
+  })
+
+  it("locks nothing for a reader no rule refuses", () => {
+    render(
+      <TableEditProvider value lock={null}>
+        <DataTableGrid tableId="t" fields={fields} rows={rowsOf(2)} canManage={false} onChange={() => {}} />
+      </TableEditProvider>,
+    )
+    expect(document.querySelector("tbody [data-locked]")).toBeNull()
+    expect(document.querySelector('tbody tr[data-row="r1"] [data-rest]')).not.toBeNull()
+  })
+
+  // CR-617 L1: before the profile says who the reader is (me null), no row is
+  // known to be theirs: no cell shows a lock or why, and none edits. Once it's
+  // known, their own rows edit and the others' lock.
+  it("shows no lock and edits nothing until the reader is known, then locks only the others' rows", () => {
+    const rules: TableEditRules = { rows_by: "owner_or_assignee", columns: { cost: ["ana"] } }
+    const rows = rowsOf(2).map((r, i) => ({ ...r, created_by: i ? "ben" : "ana" }))
+    const grid = (me: string | null) => (
+      <TableEditProvider value lock={cellLock(rules, { me, manages: false }, fields)}>
+        <DataTableGrid tableId="t" fields={fields} rows={rows} canManage={false} onChange={() => {}} />
+      </TableEditProvider>
+    )
+    const { rerender } = render(grid(null))
+    const whys = () => [...document.querySelectorAll("tbody td[data-field]")].map((td) => td.getAttribute("title")).filter(Boolean)
+    expect(document.querySelector("tbody [data-locked]")).toBeNull()
+    expect(whys()).toEqual([])
+    expect(document.querySelector("thead [data-column-locked]")).toBeNull()
+    expect(document.querySelector("tbody [data-rest]")).toBeNull()
+    const costs = screen.getAllByRole("textbox", { name: "Cost" }) as HTMLInputElement[]
+    fireEvent.pointerOver(costs[0])
+    expect(costs.map((c) => c.readOnly)).toEqual([true, true])
+
+    rerender(grid("ana"))
+    const cell = (row: string, field: string) => document.querySelector(`tbody tr[data-row="${row}"] td[data-field="${field}"]`) as HTMLElement
+    expect(cell("r0", "item").querySelector("[data-rest]")).not.toBeNull()
+    expect(cell("r0", "item").hasAttribute("data-locked")).toBe(false)
+    expect(cell("r1", "item").hasAttribute("data-locked")).toBe(true)
+    expect(cell("r1", "item").title).toMatch(/^This row is locked/)
   })
 })

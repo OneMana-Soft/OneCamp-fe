@@ -9,7 +9,7 @@ export enum ProjectsGet {
     // A project's task statuses: /project/{id}/statuses (+ /reorder, /{statusId}, /{statusId}/delete)
     ProjectStatuses = "/project",
     UserListNotBelongToProjectButBelongsToTeam="user/usersListWhoDontBelongToTheProjectButBelongToTheTeam",
-    TeamListUserIsAdmin = "/team/teamListByAdminUID",
+    TeamsForNewProject = "/team/forNewProject",
     GetProjectMemberInfo = "/project/membersInfo",
     GetProjectAttachments = "/project/attachments",
     GetTaskRecurrence = "/task/recurrence",

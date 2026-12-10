@@ -5,7 +5,9 @@
 // sight. One picture, the one you'd look for (lib/calls/callPip's pipOrder),
 // and the controls you reach for then: microphone, camera, back to the call,
 // and leave. It's drawn into the window through a portal, so it keeps the
-// room's context and works the dock's own switches.
+// room's context and works the dock's own switches. While the call is
+// recorded the window says so, as the stage does: the call's tab is out of
+// sight, so the window is the one place left to see it.
 
 import * as React from "react"
 import { createPortal } from "react-dom"
@@ -21,12 +23,17 @@ import { CALL_SURFACE } from "./callSurface"
 import { CONTROL_LABELS, DOCK_BUTTON, DOCK_STATE_CLASS, type DockState } from "./DockButton"
 import { StageTile } from "./StageTile"
 import { PipGlyph } from "./pipGlyph"
+import { RecordingPill } from "./CallStage"
 
 export interface CallPipProps {
   /** The window to draw into (usePipWindow's). */
   win: Window
   micOn: boolean
   cameraOn: boolean
+  /** The call is being recorded (the dock's own): the window draws the stage's recording pill. */
+  isRecording?: boolean
+  /** When the recording began, for the pill's elapsed time. */
+  recordingSince?: number | null
   /** What the people running the call hold for you (meet-12): those controls stay, dimmed, and say why. */
   held?: ReadonlySet<CallHold>
   /** None for a companion (meet-04): no microphone or camera, so no control. */
@@ -43,14 +50,15 @@ const LEAVE_FILL = "rounded-[12px] bg-[#D1293D] text-white hover:bg-[color-mix(i
 /**
  * A control in the window: the dock's look and state, its name in the
  * browser's own tooltip (the dock's tooltips draw in the call's tab, which is
- * out of sight). Held, it stays dimmed and says why instead of acting.
+ * out of sight). Held, it stays dimmed and says why instead of acting. Its
+ * name says what a press does (Mute, Unmute), so it says no pressed state as
+ * well: "Mute, pressed" read as the opposite of the truth.
  */
-function PipButton({ label, state = "on", pressed, hint, icon, className, onClick }: { label: string; state?: DockState; pressed?: boolean; hint?: string; icon: React.ReactNode; className?: string; onClick: () => void }) {
+function PipButton({ label, state = "on", hint, icon, className, onClick }: { label: string; state?: DockState; hint?: string; icon: React.ReactNode; className?: string; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label={label}
-      aria-pressed={pressed}
       aria-disabled={hint ? true : undefined}
       title={hint ?? label}
       data-dock-state={state}
@@ -63,7 +71,7 @@ function PipButton({ label, state = "on", pressed, hint, icon, className, onClic
 }
 
 /** The call's window. Draws nothing in the call's own tab. */
-export function CallPip({ win, micOn, cameraOn, held, onToggleMic, onToggleCamera, onBack, onLeave }: CallPipProps) {
+export function CallPip({ win, micOn, cameraOn, isRecording, recordingSince, held, onToggleMic, onToggleCamera, onBack, onLeave }: CallPipProps) {
   const room = useRoomContext()
   const tracks = useTracks(
     [
@@ -83,16 +91,20 @@ export function CallPip({ win, micOn, cameraOn, held, onToggleMic, onToggleCamer
 
   return createPortal(
     <div data-call-pip="" className={cn(CALL_SURFACE, "flex h-dvh flex-col gap-2 bg-[#0B0C0E] p-2 text-[#EEEEF0]")}>
-      <div className="min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1">
         {/* A strip tile's picture: its plate names the person, and a face draws no name of its own (DESIGN-BUILD-57). */}
         {focus ? <StageTile key={first} trackRef={focus} size="sm" contain={focus.source === Track.Source.ScreenShare} /> : null}
+        {isRecording ? (
+          <div className="pointer-events-none absolute left-2 top-2 z-20" data-pip-recording="">
+            <RecordingPill by={null} since={recordingSince} />
+          </div>
+        ) : null}
       </div>
       <div role="toolbar" aria-label="Call controls" className="flex shrink-0 items-center justify-center gap-2">
         {onToggleMic ? (
           <PipButton
             label={micOn ? CONTROL_LABELS.mute : CONTROL_LABELS.unmute}
             state={micOn ? "on" : "off"}
-            pressed={micOn}
             hint={micHeld ? heldReason("microphone") : undefined}
             icon={micOn ? <Mic /> : <MicOff />}
             onClick={onToggleMic}
@@ -102,7 +114,6 @@ export function CallPip({ win, micOn, cameraOn, held, onToggleMic, onToggleCamer
           <PipButton
             label={cameraOn ? CONTROL_LABELS.cameraOff : CONTROL_LABELS.cameraOn}
             state={cameraOn ? "on" : "off"}
-            pressed={cameraOn}
             hint={cameraHeld ? heldReason("camera") : undefined}
             icon={cameraOn ? <Video /> : <VideoOff />}
             onClick={onToggleCamera}

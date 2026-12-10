@@ -108,10 +108,11 @@ export function liveRun({ byPlace, eachRowOnce, withCells }: RunKit) {
     let rows = run.rows.filter((r) => !heard.gone.has(r.id))
     if (total !== null) total -= run.rows.length - rows.length
     if (from > 0 && [...heard.gone].some((id) => !held.has(id))) whole = true
-    // a. Cells put in where their rows are held.
+    // a. Cells put in where their rows are held; a row held that was written since its copy was read (a higher
+    //    version) stays, as in the rows held (useTableRows putFresh; CODE-REVIEWER-858).
     rows = rows.map((r) => {
       const f = heard.fresh.get(r.id)
-      if (!f) return r
+      if (!f || (r.version ?? 0) > (f.version ?? 0)) return r
       if (heard.narrowed) return withCells(r, f)
       return f.values === r.values && f.updated_at === r.updated_at && f.version === r.version ? r : f
     })
@@ -282,8 +283,9 @@ export function placeHeld(host: PlaceHost, { mutate }: Held, fresh: { rows: Tabl
   if (placed.length)
     void mutate(
       (d) => {
-        const rows = d?.data?.rows
-        if (!d || !rows) return d
+        if (!d?.data) return d
+        // An empty table's rows come as null from a server before 24 Nov 2026 (V-1485).
+        const rows = d.data.rows ?? []
         const ins = placed.filter((r) => !rows.some((x) => x.id === r.id))
         return ins.length ? { ...d, data: { ...d.data, rows: [...rows, ...ins].sort(byPlace), ...(typeof d.data.row_count === "number" && { row_count: d.data.row_count + ins.length }) } } : d
       },

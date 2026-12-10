@@ -220,7 +220,7 @@ export function ProfileMenu({ children }: { children: React.ReactNode }) {
   const warm = () => void profileMenu.warm()
   // Settings opens from here, and its code came at the press (fluid-14): the
   // menu's body and Your profile's sections come once the first screen has
-  // settled. Their route's payload is the right panel's preload (PRELOAD_ROUTES).
+  // settled. Their routes' payload comes as the menu opens (WarmRoutes).
   useEffect(() => runWhenSettled([() => profileMenu.warm(), () => warmProfileSections()]), [])
   return (
     <DropdownMenu onOpenChange={(open) => open && setUsed(true)}>

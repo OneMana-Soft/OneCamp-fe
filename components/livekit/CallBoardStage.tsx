@@ -32,6 +32,7 @@ import {
 import { useCollaborationProvider } from "@/hooks/useCollaborationProvider"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
 import { ChevronDown, Pencil, Undo2 } from "@/lib/icons"
+import { lazyPart } from "@/lib/lazy/lazyPart"
 import type { BoardControls } from "@/lib/calls/control"
 import { displayNameOf } from "@/lib/personName"
 import { generateColorFromUUID } from "@/lib/utils/generateColorFromUUID"
@@ -53,6 +54,12 @@ interface GuestAuthor {
 
 /** How many guests the menu names before it counts the rest. */
 const NAMED_GUESTS = 3
+
+// A folded mind map node's hidden branch follows Excalidraw's own delete of it (V-1207), heard by a member who may
+// draw: a piece of its own (components/board/branchFollow), fetched once the canvas is up and only for one, so the stage
+// holds none of the drawing's mind map code and the drawing is cut once under it (V-1167). A chunk that can't come is
+// fetched again when the piece is next drawn or the browser is back online (lib/lazy/lazyPart).
+const branchFollow = lazyPart(() => import("@/components/board/branchFollow").then((m) => m.default))
 
 /** "Lee (guest) and Priya (guest)": the guests who drew, most recent first, each once, the rest counted. Pure. */
 function guestsWhoDrew(authors: Iterable<GuestAuthor>): string {
@@ -195,6 +202,7 @@ export default function CallBoardStage({
         )}
       </div>
       <div className="relative min-h-0 flex-1">{canvas}</div>
+      {api && !readOnly && provider?.document ? <branchFollow.Part api={openError ? null : api} doc={provider.document} /> : null}
     </div>
   )
 }

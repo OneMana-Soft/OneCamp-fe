@@ -16,6 +16,8 @@ import { boardDoc, boardDocName, boardFixtures, note } from "../scripts/fluidity
 const BOARD = "b0a4d000-0000-4000-8000-0000000000fa"
 const NAME = boardDocName(BOARD)
 const RACE = "Someone changed this link just now. Look at it again, then make your change."
+/** A guest invited by email to this board alone: GET /guest/links?kind=invite answers it, the plain list never does. */
+const INVITEE = "priya@partner.example"
 const EVE = { user_uuid: "5a7a1c11-0000-4000-8000-00000000000e", user_name: "eve", user_full_name: "Eve Stone", user_email_id: "eve@example.test", token: "eve" }
 const PEOPLE = { sam: USERS.sam, ann: USERS.ann, eve: EVE }
 type Who = keyof typeof PEOPLE
@@ -42,7 +44,8 @@ type Link = { id: string; capability: string; expires_at: string | null; created
 function theBoard() {
   const levels: Record<string, string> = { sam: "edit", ann: "full", eve: "edit" }
   const links: Link[] = []
-  return { uuid: BOARD, title: "Launch plan", levels, editorsShare: true, links, race: false, update: boardDoc([...note("n1", 100, 150, "Ship it")]), asked: [] as Array<{ method: string; path: string; body: Record<string, unknown> }>, lists: 0 }
+  const invites = [{ id: "i1", capability: "comment", expires_at: new Date(Date.now() + 14 * 24 * 3600_000).toISOString(), created_at: new Date().toISOString(), mine: true, has_password: false, invitee_email: INVITEE }]
+  return { uuid: BOARD, title: "Launch plan", levels, editorsShare: true, links, invites, race: false, update: boardDoc([...note("n1", 100, 150, "Ship it")]), asked: [] as Array<{ method: string; path: string; body: Record<string, unknown> }>, lists: 0 }
 }
 type Board = ReturnType<typeof theBoard>
 
@@ -62,9 +65,10 @@ function linkFixtures(board: Board, who: Who): [RegExp, unknown][] {
     ],
     [
       /\/guest\/links$/,
-      (_p: string, _u: URL, req: Req) => {
+      (_p: string, u: URL, req: Req) => {
         if (req.method() === "GET") {
           board.lists++
+          if (u.searchParams.get("kind") === "invite") return { msg: "ok", data: board.invites, max_days: 0 }
           return { msg: "ok", data: board.links.map((l) => ({ ...l, mine: who === "sam" })), max_days: 0 }
         }
         const body = req.postDataJSON() ?? {}
@@ -146,6 +150,23 @@ for (const [device, use] of Object.entries(DEVICES) as [Device, BrowserContextOp
     }
     const dialog = await shareDialog(sam.page, device)
     await expect(dialog.getByText("They can invite people, up to Can edit.", { exact: true })).toBeVisible()
+    if (device === "phone") {
+      // Every Guests target is a finger's 44 px at 390 with touch (pointer-coarse:h-11), GhostMenu's className included.
+      const guests = dialog.getByRole("region", { name: "Guests" })
+      const targets: [string, ReturnType<Page["getByRole"]>][] = [
+        ["Guest's email", guests.getByRole("textbox", { name: "Guest's email" })],
+        ["Guest permission", guests.getByRole("button", { name: /^Guest permission: / })],
+        ["Ends", guests.getByRole("button", { name: /^Ends: / })],
+        ["Invite guest", guests.getByRole("button", { name: "Invite guest" })],
+        ["Turn off", guests.getByRole("button", { name: `Turn off ${INVITEE}'s invite` })],
+        ["Change", guests.getByRole("button", { name: `Change ${INVITEE}'s invite` })],
+        ["Link history", guests.getByRole("button", { name: "Link history" })],
+      ]
+      for (const [name, target] of targets) {
+        await expect(target).toBeVisible()
+        await expect.poll(async () => (await target.boundingBox())?.height ?? 0, { message: `${name}'s height at 390 with touch` }).toBeGreaterThanOrEqual(44)
+      }
+    }
     const card = dialog.locator("[data-guest-link-card]")
     await press(device, card.getByRole("switch", { name: "Anyone with the link" }))
     const options = card.locator("[data-guest-link-options]")

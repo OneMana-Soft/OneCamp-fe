@@ -373,6 +373,29 @@ describe("a press on an event", () => {
     expect(onEventClick).not.toHaveBeenCalled()
   })
 
+  // V-1714: on a slow phone (CPU 6x) the hold's timer can run after the finger is lifted, so a still finger held
+  // 400 ms must still open the menu, not the sheet. Here the clock moves 400 ms and the timer doesn't run, as on that
+  // phone: jsdom stamps each event with Date.now(), which these rows fake. The release's click comes after.
+  it("opens the menu of a block a finger held 250 ms before the hold's timer runs, and swallows the release's click", () => {
+    const onEventMenu = vi.fn()
+    const onEventClick = vi.fn()
+    const heard = vi.fn()
+    window.addEventListener("click", heard)
+    try {
+      week({ onEventChange: vi.fn(), onEventClick, onEventMenu })
+      fireEvent.pointerDown(block(), { button: 0, pointerType: "touch", ...at9 })
+      vi.setSystemTime(Date.now() + 400)
+      fireEvent.pointerUp(grid(), { pointerType: "touch", ...at9 })
+      expect(onEventMenu, "the held finger's menu").toHaveBeenCalledWith("e1", block())
+      expect(onEventClick, "the hold is no tap").not.toHaveBeenCalled()
+      expect(fireEvent.click(block(), released), "the release's click is cancelled").toBe(false)
+      expect(heard, "the release's click").not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener("click", heard)
+      wait(2_500)
+    }
+  })
+
   it("leaves a finger that moves before its hold to scroll the grid: no drag, no click", () => {
     const onEventChange = vi.fn()
     const onEventClick = vi.fn()
@@ -413,6 +436,47 @@ describe("a press on an event", () => {
     fireEvent.pointerUp(window, { pointerType: "touch", clientX: 100, clientY: 100 })
     expect(onItemMenu).toHaveBeenCalledWith(expect.objectContaining({ event_uuid: "e1" }), bar())
     expect(onItemClick).toHaveBeenCalledTimes(1)
+  })
+
+  // V-1714 on the month view: the same slow phone, its hold's timer not yet run when the finger is lifted 400 ms on.
+  it("opens the menu of a month bar a finger held 250 ms before the hold's timer runs, and swallows the release's click", () => {
+    const onItemClick = vi.fn()
+    const onItemMenu = vi.fn()
+    const heard = vi.fn()
+    window.addEventListener("click", heard)
+    try {
+      month({ onMoveDays: vi.fn(), onItemClick, onItemMenu })
+      const bar = () => document.querySelector('[data-hue-block][data-event-uuid="e1"]') as HTMLElement
+      fireEvent.pointerDown(bar(), { button: 0, pointerType: "touch", clientX: 100, clientY: 100 })
+      vi.setSystemTime(Date.now() + 400)
+      fireEvent.pointerUp(window, { pointerType: "touch", clientX: 100, clientY: 100 })
+      expect(onItemMenu, "the held finger's menu").toHaveBeenCalledWith(expect.objectContaining({ event_uuid: "e1" }), bar())
+      expect(onItemClick, "the hold is no tap").not.toHaveBeenCalled()
+      expect(fireEvent.click(bar(), released), "the release's click is cancelled").toBe(false)
+      expect(heard, "the release's click").not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener("click", heard)
+      wait(2_500)
+    }
+  })
+
+  // The other side of V-1714: a finger lifted inside 250 ms is a tap, so it opens the event and its click is swallowed; a mouse's click is not.
+  it("opens a month bar tapped with a finger, and swallows the click that follows it, never a mouse's", () => {
+    const onItemClick = vi.fn()
+    const onItemMenu = vi.fn()
+    month({ onMoveDays: vi.fn(), onItemClick, onItemMenu })
+    const bar = () => document.querySelector('[data-hue-block][data-event-uuid="e1"]') as HTMLElement
+    fireEvent.pointerDown(bar(), { button: 0, pointerType: "touch", clientX: 100, clientY: 100 })
+    wait(120)
+    fireEvent.pointerUp(window, { pointerType: "touch", clientX: 100, clientY: 100 })
+    expect(onItemClick, "the finger's tap opens the event").toHaveBeenCalledWith(expect.objectContaining({ event_uuid: "e1" }), bar())
+    expect(onItemMenu, "a tap is no hold").not.toHaveBeenCalled()
+    expect(fireEvent.click(bar(), released), "the tap's click is cancelled").toBe(false)
+    wait(2_500)
+    fireEvent.pointerDown(bar(), { button: 0, clientX: 100, clientY: 100 })
+    fireEvent.pointerUp(window, { clientX: 100, clientY: 100 })
+    expect(onItemClick, "the mouse's press opens the event").toHaveBeenCalledTimes(2)
+    expect(fireEvent.click(bar(), released), "a mouse's click is not cancelled").toBe(true)
   })
 })
 

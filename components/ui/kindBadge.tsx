@@ -12,7 +12,7 @@
  */
 import type { ReactNode } from "react"
 
-import { AtSign, CheckCircle2, Clock, MessageSquare, Plug, Reply, Shield, UserPlus, Workflow } from "@/lib/icons"
+import { AtSign, CheckCircle2, Clock, MessageSquare, PhoneOff, Plug, Reply, Shield, UserPlus, Workflow } from "@/lib/icons"
 import { Spark } from "@/components/ui/graphics/motifs"
 import { cn } from "@/lib/utils/helpers/cn"
 
@@ -26,6 +26,7 @@ export type KindBadgeKind =
   | "agent"
   | "refused"
   | "invite"
+  | "call"
   | "app"
   | "rule"
 
@@ -40,6 +41,7 @@ export const KIND_BADGE_TONE: Record<KindBadgeKind, string> = {
   agent: "bg-agent-muted text-agent-ink",
   refused: "bg-agent-muted text-agent-ink",
   invite: "bg-camp-sun-tint text-camp-sun-ink",
+  call: "bg-camp-berry-tint text-camp-berry-ink",
   app: "bg-hover text-ink-2",
   // The project's Rules wear dusk (their empty state, ProjectRulesDialog).
   rule: "bg-camp-dusk-tint text-camp-dusk-ink",
@@ -54,6 +56,7 @@ const GLYPH: Record<Exclude<KindBadgeKind, "reaction">, ReactNode> = {
   agent: <Spark className="size-2.5" />,
   refused: <Shield />,
   invite: <UserPlus />,
+  call: <PhoneOff />,
   app: <Plug />,
   // The Rules tool's own glyph (ProjectToolButtons, "Rules that run work").
   rule: <Workflow />,

@@ -4,6 +4,7 @@ import { brokerFor } from "../scripts/fluidity/fakeBroker.mjs"
 import { SAM, SHOT_THEMES, appOrigin, reviewShot, stubBackend, withStatus } from "./stubbedApp"
 import { openKeyboard, paintKeyboard } from "./keyboard"
 import { expectToastClearsSheet } from "./toastClearsSheet"
+import { toast } from "./toasts"
 
 // The Offline Store (projects P7-1, lib/offline). A task changed while the
 // network is gone keeps the change on screen and on the device, and is sent
@@ -493,7 +494,7 @@ test.describe("on a phone, by touch", () => {
     expect((await kept(page)).task).toBe(false)
     expect(server.writes).toEqual([])
     // The toast (and its copy for screen readers).
-    await expect(page.getByText("You no longer have access to “Draft launch email”.").first()).toBeVisible()
+    await expect(toast(page, "You no longer have access to “Draft launch email”.").first()).toBeVisible()
   })
 })
 
@@ -824,7 +825,7 @@ for (const theme of SHOT_THEMES) {
           await page.context().setOffline(false)
           server.up = true
           await online(page)
-          const told = page.getByText("A change made offline wasn't sent", { exact: true })
+          const told = toast(page, "A change made offline wasn't sent")
           await expect(told).toBeVisible({ timeout: 30_000 })
           await expect(sheet).toBeVisible()
           // Never over the comment box, the sheet's foot.
@@ -838,7 +839,7 @@ for (const theme of SHOT_THEMES) {
             )
             .toBe(true)
           // The task's name is among what it was kept off (DESIGN-BUILD-45): its title editor.
-          expect(await expectToastClearsSheet(told)).toContain("Editable text input")
+          expect(await expectToastClearsSheet(told)).toContain("Task name")
           await reviewShot(page, "offline-sheet-refused", theme)
         })
 

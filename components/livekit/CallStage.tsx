@@ -15,7 +15,7 @@
 // call's client. A tile's pieces that read LiveKit live with it (TileBody).
 
 import { personHue } from "@/lib/utils/getAvatarColor"
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { AgentAvatar } from "@/components/ui/graphics/PrincipalAvatar"
@@ -361,13 +361,15 @@ export function LockedPill({ by }: { by?: string }) {
  * Says captions are on, who turned them on and where everyone's speech goes
  * (CALL-BUG-2), for as long as they are on: a pill beside the recording's
  * that opens the details, and a member's choices: to stop their own voice
- * being captioned, or to turn captions off for everyone.
+ * being captioned, or to turn captions off for everyone. A phone's is the
+ * popover's bottom sheet (app/overlay.css 8), the choices its last row.
  */
 export function CaptionsPill({
   transcription,
   captioningMe,
   onToggleMe,
   onTurnOff,
+  more,
 }: {
   transcription: CallTranscription
   /** Whether this person's own speech is being captioned; undefined where they have no choice (a guest). */
@@ -375,8 +377,11 @@ export function CaptionsPill({
   onToggleMe?: () => void
   /** Turns captions off for everyone; a member's choice, never a guest's. */
   onTurnOff?: () => void
+  /** What an edition adds to the details (lib/addOns/captions): the AI edition's Captions in. */
+  more?: ReactNode
 }) {
   const label = captionsLabel(transcription)
+  const titleId = useId()
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -390,20 +395,25 @@ export function CaptionsPill({
           <span className="hidden truncate @3xl:inline">{label}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="center" className={cn(CALL_SURFACE, "w-80 max-w-[calc(100vw-24px)] text-ui-sm")} data-captions-details="">
-        <p className="font-medium text-foreground">Captions are on</p>
-        {transcription.by ? <p className="text-meta text-ink-3">Turned on by {transcription.by}</p> : null}
-        <p className="mt-2 text-ink-2 text-pretty">{captionsWhereText(transcription)}</p>
-        {captioningMe === false ? <p className="mt-2 text-ink-2">Your own speech isn&apos;t being captioned.</p> : null}
+      <PopoverContent side="bottom" align="center" aria-labelledby={titleId} className={cn(CALL_SURFACE, "w-80 max-w-[calc(100vw-24px)] text-ui-sm")}>
+        <div data-captions-details="">
+          <p id={titleId} className="font-medium text-foreground">
+            Captions are on
+          </p>
+          {transcription.by ? <p className="text-meta text-ink-3">Turned on by {transcription.by}</p> : null}
+          <p className="mt-2 text-ink-2 text-pretty">{captionsWhereText(transcription)}</p>
+          {captioningMe === false ? <p className="mt-2 text-ink-2">Your own speech isn&apos;t being captioned.</p> : null}
+          {more}
+        </div>
         {onToggleMe || onTurnOff ? (
-          <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <div className="mt-3 flex flex-wrap justify-end gap-2" data-captions-choices="">
             {onToggleMe ? (
-              <Button size="sm" variant="ghost" onClick={onToggleMe}>
+              <Button size="sm" variant="ghost" onClick={onToggleMe} className="max-md:h-11 max-md:flex-1">
                 {captioningMe === false ? "Caption me again" : "Stop captioning me"}
               </Button>
             ) : null}
             {onTurnOff ? (
-              <Button size="sm" variant="secondary" onClick={onTurnOff}>
+              <Button size="sm" variant="secondary" onClick={onTurnOff} className="max-md:h-11 max-md:flex-1">
                 Turn off for everyone
               </Button>
             ) : null}
@@ -416,65 +426,6 @@ export function CaptionsPill({
 
 /** The Live pill lives beside the dot (no LiveKit in the sidebar's bundle); re-exported for the stage. */
 export { LivePill } from "@/components/callIndicator/CallActiveIndicator"
-
-export interface CaptionEntry {
-  identity: string
-  name: string
-  text: string
-}
-
-/** Over the dock as drawn (its top + 12 px from the page's foot), from the stage's foot. */
-export const CAPTIONS_BOTTOM = "calc(var(--call-dock-floor, 84px) - var(--call-stage-foot, 0px))"
-/** A bar over the dock lifts the captions by its room, by transform. Pure. */
-export const captionsLift = (lift: number) => (lift > 0 ? `translateY(${-Math.round(lift)}px)` : undefined)
-
-/**
- * Live captions (C9): one dark block above the dock, each speaker's name in
- * their own colour over 18/26 text, two speakers and three lines at most.
- * Read out as they change. Never under the dock or a bar over it (`lift`).
- */
-export function CaptionsOverlay({
-  entries,
-  idleMessage,
-  lift = 0,
-  boxRef,
-  hueOf = (identity, name) => personHue(name || identity),
-}: {
-  entries: CaptionEntry[]
-  idleMessage: string
-  lift?: number
-  boxRef?: Ref<HTMLDivElement>
-  /** Each speaker's colour in the call (useCallHues), so a caption's name matches their tile. */
-  hueOf?: (identity: string, name: string) => CampHue
-}) {
-  const shown = entries.slice(-2)
-  return (
-    <div aria-live="polite" style={{ bottom: CAPTIONS_BOTTOM }} className="pointer-events-none absolute left-1/2 z-[var(--z-fixed)] w-full max-w-[720px] -translate-x-1/2 px-4">
-      <div
-        ref={boxRef}
-        style={{ transform: captionsLift(lift) }}
-        className="rounded-[12px] bg-[rgb(11_12_14/0.84)] px-3.5 py-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"
-        data-captions=""
-      >
-        {shown.length === 0 ? (
-          <p className="text-ui text-ink-2">{idleMessage}</p>
-        ) : (
-          shown.map((e) => {
-            const hue = hueOf(e.identity, e.name)
-            return (
-              <div key={e.identity} className="py-0.5">
-                <span className={cn(HUE_CLASS[hue], "block text-meta font-semibold text-hue-ink")}>{e.name}</span>
-                <span className="line-clamp-3 text-lg leading-[26px] text-[#EEEEF0]">
-                  <TypingText text={e.text} />
-                </span>
-              </div>
-            )
-          })
-        )}
-      </div>
-    </div>
-  )
-}
 
 /**
  * New words type in quickly, so a caption grows as it is spoken; with reduced

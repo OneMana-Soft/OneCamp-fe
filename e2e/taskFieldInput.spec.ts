@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Request, type TestInfo } from "@playwright/test"
 
 import { SAM, SHOT_THEMES, reviewShot, stubBackend, type Answers } from "./stubbedApp"
+import { toast } from "./toasts"
 
 // A task's own fields, typed in the panel's More fields: what's typed is read by lib/tasks/fieldInput, which the
 // panel fetches as a field's box takes the focus rather than with the task page (app/firstLoad.test.ts), and is
@@ -99,7 +100,7 @@ test("at 1280, a task's number and link fields save what's typed, as read", asyn
   await points.click()
   await points.fill("lots")
   await points.press("Enter")
-  await expect(page.getByText("Points wasn't changed").first()).toBeVisible()
+  await expect(toast(page, "Points wasn't changed").first()).toBeVisible()
   await expect(page.getByText(/Points takes a number/).first()).toBeVisible()
   expect(sent).toHaveLength(before)
 })
@@ -142,8 +143,8 @@ for (const theme of SHOT_THEMES) {
         await press(points)
         await points.fill("13")
         await points.press("Enter")
-        await expect(page.getByText("Points wasn't changed").first()).toBeVisible()
-        await expect(page.getByText("Check your connection and try again.").first()).toBeVisible()
+        await expect(toast(page, "Points wasn't changed").first()).toBeVisible()
+        await expect(toast(page, "Check your connection and try again.").first()).toBeVisible()
         await expect(points).toHaveText("8")
         expect(sent).toHaveLength(0)
         await reviewShot(page, "taskField-offline", theme)

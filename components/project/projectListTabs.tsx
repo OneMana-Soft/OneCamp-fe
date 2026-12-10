@@ -101,8 +101,11 @@ export function ProjectListTabs({ projectId }: { projectId: string }) {
         // 86px and the project's tools vanished.
         <div className="flex h-full flex-col">
             <div className="grid shrink-0 grid-cols-[minmax(0,1fr)] gap-1.5 px-4 pt-3">
-                <div className="flex items-center gap-1">
-                    <ProjectGlanceLine projectId={projectId} className="min-w-0 flex-1 overflow-hidden" />
+                {/* 44px on a touch screen, from the first paint: the line's buttons
+                    answer a thumb over 44px (V-1337), all of it inside this row,
+                    clear of the chips' own reach below. */}
+                <div className="flex items-center gap-1 pointer-coarse:min-h-11">
+                    <ProjectGlanceLine projectId={projectId} className="min-w-0 flex-1" triage={{ count: triage.count, onOpen: () => setSelectedTab("triage") }} />
                     <ProjectActionsMenu compact projectId={projectId} projectName={info?.project_name} isAdmin={!!info?.project_is_admin} isMember={!!info?.project_is_member} access={access} archived={!isZeroEpoch(info?.project_deleted_at || "")} notifications={{ level: notification.level, onChoose: notification.choose }} extra={extra} />
                 </div>
                 {/* Each piece loads on its own, so each has its place from the

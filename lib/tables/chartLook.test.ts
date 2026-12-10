@@ -26,12 +26,13 @@ const Q4: ViewRules = { sort: [{ field: "item", dir: "asc" }], filters: [{ field
 
 describe("the look a view keeps for its chart", () => {
   it("groups by the first choice, person or date, counting rows, until one is chosen", () => {
-    expect(readChartLook(null, FIELDS)).toEqual({ type: "bar", groupBy: "stage", op: "count", valueField: "amount" })
+    // The four choices every look has, as before gsheets-views-03; its new kinds' choices are chartKinds.test.ts's.
+    expect(readChartLook(null, FIELDS)).toMatchObject({ type: "bar", groupBy: "stage", op: "count", valueField: "amount" })
   })
 
   it("keeps a chosen look, and lets go of a field the table no longer has", () => {
-    expect(readChartLook({ type: "pie", groupBy: "owner", op: "sum", valueField: "amount" }, FIELDS)).toEqual({ type: "pie", groupBy: "owner", op: "sum", valueField: "amount" })
-    expect(readChartLook({ type: "donut", groupBy: "gone", op: "median", valueField: "item" }, FIELDS)).toEqual({ type: "bar", groupBy: "stage", op: "count", valueField: "amount" })
+    expect(readChartLook({ type: "pie", groupBy: "owner", op: "sum", valueField: "amount" }, FIELDS)).toMatchObject({ type: "pie", groupBy: "owner", op: "sum", valueField: "amount" })
+    expect(readChartLook({ type: "donut", groupBy: "gone", op: "median", valueField: "item" }, FIELDS)).toMatchObject({ type: "bar", groupBy: "stage", op: "count", valueField: "amount" })
   })
 })
 
@@ -53,14 +54,14 @@ describe("the chart's query", () => {
 
   it("asks each group's sum, average, least or most of the value field", () => {
     for (const [op, fn] of [["sum", "sum"], ["avg", "average"], ["min", "min"], ["max", "max"]] as const) {
-      const spec = chartSpec(USING, Q4, { type: "bar", groupBy: "stage", op, valueField: "amount" }, FIELDS, INDEXED)
+      const spec = chartSpec(USING, Q4, readChartLook({ type: "bar", groupBy: "stage", op, valueField: "amount" }, FIELDS), FIELDS, INDEXED)
       expect(spec?.summaries).toEqual([{ field: "field:amount", fns: [fn] }])
     }
   })
 
   it("is none when the server can't answer it: a table it hasn't indexed, or a field it can't group by", () => {
     expect(chartSpec(USING, Q4, readChartLook(null, FIELDS), FIELDS, { indexed: false, sorts_text: false })).toBeNull()
-    expect(chartSpec(USING, Q4, { type: "bar", groupBy: "owner", op: "count", valueField: "amount" }, FIELDS, INDEXED)).toBeNull()
+    expect(chartSpec(USING, Q4, readChartLook({ type: "bar", groupBy: "owner", op: "count", valueField: "amount" }, FIELDS), FIELDS, INDEXED)).toBeNull()
   })
 })
 

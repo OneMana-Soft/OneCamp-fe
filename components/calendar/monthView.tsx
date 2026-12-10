@@ -8,11 +8,13 @@ import { HueBlock, dragPlaceholderClasses, hueBlock, hueBlockClasses, hueMark } 
 import { DayOverflow, dayMoreButton } from "@/components/calendar/dayOverflowPopover";
 import { useProjectHues } from "@/lib/projectHue";
 import { onDragCancel } from "@/lib/ui/dragCancel";
-import { PRESS_LIFT, holdLifted, pressBecomes } from "@/lib/ui/pressLift";
+import { PRESS_LIFT, heldAtRelease, holdLifted, pressBecomes } from "@/lib/ui/pressLift";
+import { swallowReleaseClick } from "@/lib/ui/releaseClick";
 import { kindOf } from "@/components/calendar/calendarTones";
 import { dayKey, dayListTime, lastDayOf, layoutWeek, placeItems, type DatedItem, type Placed, type WeekBar } from "@/components/calendar/calendarLayout";
 import type { CalendarDraft } from "@/components/calendar/weekView";
 import { clockTime } from "@/lib/utils/date/clock";
+import { useFirstReveal } from "@/lib/calendar/firstReveal";
 
 /**
  * The month (content.md C05, C06): hairlines between days only, weekends on
@@ -73,6 +75,8 @@ type MonthDrag<T> =
       pressY: number;
       touch: boolean;
       held: boolean;
+      /** The press's event time: the release judges the hold by it too (heldAtRelease). */
+      pressedAt: number;
       /** Strayed past PRESS_LIFT.slop since the press: let go, it isn't a still hold. */
       moved: boolean;
       el: HTMLElement;
@@ -143,11 +147,8 @@ export function MonthView<T extends MonthItem>({
   const [drag, setDrag] = useState<MonthDrag<T> | null>(null);
   const dragRef = useRef<MonthDrag<T> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [revealing, setRevealing] = useState(true);
-  useEffect(() => {
-    const t = setTimeout(() => setRevealing(false), 600);
-    return () => clearTimeout(t);
-  }, []);
+  const host = useRef<HTMLDivElement>(null);
+  useFirstReveal(host);
   // The day whose "+N more" was pressed, and its one list (fluid-10: each
   // busy day drew a component of its own).
   const [more, setMore] = useState<{ day: Date; open: boolean } | null>(null);
@@ -184,7 +185,7 @@ export function MonthView<T extends MonthItem>({
       const moved = d.moved || Math.hypot(e.clientX - d.pressX, e.clientY - d.pressY) > PRESS_LIFT.slop;
       if (!d.active || moved !== d.moved || (day && !isSameDay(day, d.over))) set({ ...d, active: true, moved, over: day ?? d.over });
     };
-    const up = () => {
+    const up = (e: PointerEvent) => {
       clearTimeout(timer.current);
       const d = dragRef.current;
       set(null);
@@ -204,8 +205,14 @@ export function MonthView<T extends MonthItem>({
         return;
       }
       // Nothing moved: a click opens the event (CA-09: held or not), and a
-      // finger held still opens its menu (D16).
-      if (d.touch && d.held && !d.moved && onItemMenu) onItemMenu(d.item, d.el);
+      // finger held still opens its menu (D16). The click a finger's release
+      // is followed by lands on what this opens, the sheet or the menu (on a
+      // slow phone it shut the menu, V-872): swallowed.
+      if (d.touch) swallowReleaseClick();
+      // Held by the timer or by the two events' own times: on a slow phone the
+      // hold's timer can run after the release, and the hold is still a hold
+      // (V-1714).
+      if (d.touch && heldAtRelease(d, d.pressedAt, e.timeStamp) && !d.moved && onItemMenu) onItemMenu(d.item, d.el);
       else onItemClick(d.item, d.el);
     };
     window.addEventListener("pointermove", move);
@@ -239,7 +246,7 @@ export function MonthView<T extends MonthItem>({
   const dropOn = (day: Date) => drag?.kind === "move" && drag.active && isSameDay(day, drag.over);
 
   return (
-    <div className="relative flex h-full min-w-0 flex-col @container/month" data-month-grid="">
+    <div ref={host} className="group/month relative flex h-full min-w-0 flex-col @container/month" data-month-grid="" data-reveal="">
       {blank && (
         // The same quiet note a free week and a free day get, in the middle of
         // the grid; the days under it still take a click.
@@ -405,7 +412,7 @@ export function MonthView<T extends MonthItem>({
                           const el = e.currentTarget as HTMLElement;
                           // A mouse lifts the bar after 5 px of travel, a finger after a 250 ms hold.
                           const touch = e.pointerType === "touch";
-                          set({ kind: "move", item, from, over: from, active: false, pressX: e.clientX, pressY: e.clientY, touch, held: false, moved: false, el });
+                          set({ kind: "move", item, from, over: from, active: false, pressX: e.clientX, pressY: e.clientY, touch, held: false, pressedAt: e.timeStamp, moved: false, el });
                           clearTimeout(timer.current);
                           if (touch) {
                             timer.current = setTimeout(() => {
@@ -435,7 +442,7 @@ export function MonthView<T extends MonthItem>({
                           !bar.startsHere && "rounded-l-none",
                           !bar.endsHere && "rounded-r-none",
                           outside && "opacity-55",
-                          revealing && "content-event-in",
+                          "group-data-[reveal]/month:content-event-in",
                           movable && "cursor-grab",
                           // Where it was, while it moves: the placeholder (CA-09).
                           drag?.kind === "move" && drag.active && drag.item.event_uuid === item.event_uuid && dragPlaceholderClasses(item),
