@@ -32,6 +32,9 @@ vi.mock("@/hooks/useFetch", () => ({
 vi.mock("@/lib/utils/timeZone", () => ({ browserTZ: () => "Asia/Kolkata", localDay: () => "2026-10-08" }))
 
 const { CycleBurndown } = await import("@/components/task/cycleBurndownDialog")
+// The burndown draws through components/charts/svgChartPart, a lazy part: its code is in before a test draws it,
+// as the dialog's loader has it in beside its own (V-1320).
+await (await import("@/components/charts/svgChartPart")).warmSvgChart()
 
 afterEach(() => {
   cleanup()

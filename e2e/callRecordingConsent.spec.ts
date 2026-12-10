@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Request, type TestInfo } from "@playwright/test"
 import { fakeCallServer, type FakePerson } from "./fakeCallServer"
 import { AI_READS, reviewShot, SAM, SHOT_THEMES, stubBackend } from "./stubbedApp"
+import { toast } from "./toasts"
 
 // A recording asks first and tells everyone (UX-CALLS-H1, CALLS-07). Record
 // started at one press, and everyone else learnt of it from a pill at the top
@@ -464,8 +465,8 @@ for (const [label, viewport, touch] of [
       for (const control of await devices(page).all()) await expect(control).toHaveAttribute("aria-disabled", "true")
       const mic = devices(page).first()
       await (touch ? mic.tap({ force: true }) : mic.click({ force: true }))
-      await expect(page.getByText("Press OK on the notice first", { exact: true })).toBeVisible()
-      await expect(page.getByText("Your microphone and camera stay off until you do.", { exact: true })).toBeVisible()
+      await expect(toast(page, "Press OK on the notice first")).toBeVisible()
+      await expect(toast(page, "Your microphone and camera stay off until you do.")).toBeVisible()
       await page.waitForTimeout(400)
       expect(server.published().filter((t) => !t.muted), "nothing of the guest's is sent").toEqual([])
       expect(consents).toEqual([])

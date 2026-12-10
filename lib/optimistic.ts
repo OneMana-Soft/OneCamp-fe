@@ -39,6 +39,12 @@ export interface OptimisticWrite<T> {
   revert: () => void
   /** The thing written ("task:<id>:status"), for writes to it in quick succession. */
   key?: string
+  /**
+   * With a key: this write's request waits for the one before it to that
+   * thing to answer, so the server gets them in the order they were made (a
+   * list's tick on a task, then its untick). Shown at once either way.
+   */
+  inTurn?: boolean
 }
 
 type Pending = { revert: () => void; state: "pending" | "ok" | "failed" }
@@ -46,7 +52,26 @@ type Pending = { revert: () => void; state: "pending" | "ok" | "failed" }
 /** The writes to each key not yet all answered, in the order they were made. */
 const runs = new Map<string, Pending[]>()
 
-export async function optimistic<T>({ apply, commit, revert, key }: OptimisticWrite<T>): Promise<OptimisticResult<T>> {
+/** For writes made in turn: each key's last request, answered or not. */
+const turns = new Map<string, Promise<unknown>>()
+
+/** commit, once the last request in turn for key has answered (well or not). */
+function inTurnFor<T>(key: string, commit: () => Promise<T>): () => Promise<T> {
+  const before = turns.get(key) ?? Promise.resolve()
+  const mine = before.then(commit, commit)
+  const settled = mine.then(
+    () => undefined,
+    () => undefined,
+  )
+  turns.set(key, settled)
+  void settled.then(() => {
+    if (turns.get(key) === settled) turns.delete(key)
+  })
+  return () => mine
+}
+
+export async function optimistic<T>({ apply, commit: send, revert, key, inTurn }: OptimisticWrite<T>): Promise<OptimisticResult<T>> {
+  const commit = inTurn && key !== undefined ? inTurnFor(key, send) : send
   const me: Pending = { revert, state: "pending" }
   let run: Pending[] | undefined
   if (key !== undefined) {

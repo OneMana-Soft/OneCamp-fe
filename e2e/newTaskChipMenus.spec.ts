@@ -26,7 +26,7 @@ const type = (builtin: string, name: string) => ({ id: `type-${builtin}`, builti
 
 async function stub(page: Page, testInfo: TestInfo) {
   await stubBackend(page, testInfo, {
-    "/project/projectListByAdminUID": { msg: "ok", data: [project] },
+    "/project/forNewTask": { msg: "ok", data: [project] },
     [`/project/taskList/${P}`]: { msg: "ok", data: { ...project, project_task_count: 0, project_tasks: [] }, pageCount: 1 },
     [`/project/info/${P}`]: { msg: "ok", data: project },
     [`/project/membersInfo/${P}`]: { msg: "ok", data: project },

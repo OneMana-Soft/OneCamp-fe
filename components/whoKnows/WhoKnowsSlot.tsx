@@ -6,9 +6,28 @@ import { SkeletonRows } from "@/components/ui/skeletonRows"
 import { UserRoundSearch } from "@/lib/icons"
 import { whoKnowsKey } from "@/lib/whoKnows/key"
 import { lazyPiece } from "@/lib/lazy/lazyPiece"
+import { useDebounce } from "@/hooks/useDebounce"
+import { useFreeWords } from "@/hooks/useFreeWords"
 
 /** How many people the strip shows; the panel shows the rest with their items. */
 export const STRIP_PEOPLE = 3
+
+/**
+ * How long the words stay as they are before Who knows asks about them
+ * (fluid-13): once per settled text, not for each text the search sends on
+ * the way while typing goes on, nor for the next one an answer landing sends.
+ */
+export const WHO_KNOWS_SETTLE_MS = 400
+
+/**
+ * How long the search box stays as it is, a space typed included, before the
+ * place comes in while somebody types (fluid-13, MAIN's final ruling 5 Dec):
+ * LIVE's moment, when the search page mounted the slot with the text its
+ * search sent, 150 ms after the last key. Drawn from the first word worth
+ * asking about instead, the frame came in at the second key and its heading
+ * changed with each key after, work the phone did between keys.
+ */
+export const WHO_KNOWS_FRAME_MS = 150
 
 // The strip's code loads after the page's (DG9's weight stays off first load).
 const Strip = lazyPiece(() => import("./WhoKnowsStrip").then((m) => ({ default: m.WhoKnowsStrip })))
@@ -25,19 +44,48 @@ const Strip = lazyPiece(() => import("./WhoKnowsStrip").then((m) => ({ default: 
  * Until the code arrives the space is already the strip loading, never a
  * blank card: a blank box reads as broken. Words too short to ask about hold
  * nothing: the strip would never fill that space, and it would close under
- * results already drawn.
+ * results already drawn. The page keeps the slot mounted while it shows no
+ * words, so typing from an empty box waits for its words to settle too; the
+ * words it mounts with (a search opened by its address) are asked at once.
+ * While somebody types in the page's box (`typed`, its text, filters and
+ * all), the place itself waits for the keys to rest (WHO_KNOWS_FRAME_MS): it
+ * comes in headed with the words they rested on, or with the first rows the
+ * page draws under it (`rowsBelow`), so those rows never move for it either,
+ * headed then with the words typed, which it keeps until the keys rest.
+ * Given no box, it frames the words at once.
  */
-export function WhoKnowsSlot({ words }: { words: string }) {
-  if (!whoKnowsKey(words, STRIP_PEOPLE)) return null
+export function WhoKnowsSlot({ words, typed, rowsBelow = false }: { words: string; typed?: string; rowsBelow?: boolean }) {
+  const worth = whoKnowsKey(words, STRIP_PEOPLE) ? words : ""
+  // The settled words: those it mounted with, then each a moment after the
+  // last change; nothing to ask goes at once.
+  const asked = useDebounce(worth, worth ? WHO_KNOWS_SETTLE_MS : 0)
+  // The box as the keys left it, a moment after the last (a space too, as
+  // LIVE's page debounced it); a box cleared lets go at once. The slot's own
+  // render: the page draws nothing for it.
+  const restedText = useDebounce(typed ?? "", typed?.trim() ? WHO_KNOWS_FRAME_MS : 0)
+  const restedWords = useFreeWords(restedText) ?? ""
+  const rested = typed === undefined ? words : restedWords
+  // What the frame says: the words the keys rested on, or the words typed
+  // when rows come in under it first.
+  const restedOn = whoKnowsKey(rested, STRIP_PEOPLE) ? rested : ""
+  // Those typed when the rows came in stay its heading until the keys rest
+  // (kept from the render they came in, React's "information from previous
+  // renders"): it followed each key after, a heading a key (CODE-REVIEWER-832,
+  // a quick server). Let go at the rest, or when the frame goes.
+  const [cameIn, setCameIn] = React.useState("")
+  const early = !restedOn && rowsBelow && worth ? cameIn || worth : ""
+  if (early !== cameIn) setCameIn(early)
+  const framed = restedOn || early
+  if (!worth || !framed) return null
+  const loading = (
+    <WhoKnowsFrame words={framed}>
+      <StripLoading />
+    </WhoKnowsFrame>
+  )
+  if (!asked) return loading
   return (
-    <React.Suspense
-      fallback={
-        <WhoKnowsFrame words={words}>
-          <StripLoading />
-        </WhoKnowsFrame>
-      }
-    >
-      <Strip words={words} />
+    <React.Suspense fallback={loading}>
+      <Strip words={asked} />
     </React.Suspense>
   )
 }

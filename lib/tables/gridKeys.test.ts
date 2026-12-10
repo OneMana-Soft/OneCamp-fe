@@ -50,6 +50,34 @@ describe("moving around a table's grid", () => {
   })
 })
 
+// V-1152: Tab walks a row cell by cell, as Airtable's and a sheet's do, from any cell
+// of any kind (whatever its caret or lines), wrapping to the next row's first cell;
+// Shift+Tab walks back. From the grid's last cell (its first, going back) there is no
+// cell to go to: the grid lets the focus out (gridMoves' gridKeyDown).
+describe("Tab across a table's grid", () => {
+  const KINDS = ["text", "number", "date", "select", "checkbox", "button", "computed"] as const
+  it("goes to the next cell on Tab and the one before on Shift+Tab, from any cell", () => {
+    for (const kind of KINDS)
+      for (const cell of [{ kind }, { kind, atStart: false, atEnd: false }, { kind, lines: { first: false, last: false } }]) {
+        expect(nextCell({ key: "Tab" }, mid, size, cell)).toEqual({ row: 2, col: 2 })
+        expect(nextCell({ key: "Tab", shiftKey: true }, mid, size, cell)).toEqual({ row: 2, col: 0 })
+      }
+  })
+
+  it("wraps from a row's end to the next row's first cell, and back", () => {
+    expect(nextCell({ key: "Tab" }, { row: 2, col: 3 }, size, { kind: "text" })).toEqual({ row: 3, col: 0 })
+    expect(nextCell({ key: "Tab", shiftKey: true }, { row: 3, col: 0 }, size, { kind: "text" })).toEqual({ row: 2, col: 3 })
+    expect(nextCell({ key: "Tab" }, { row: 0, col: 0 }, { rows: 3, cols: 1 }, { kind: "text" })).toEqual({ row: 1, col: 0 })
+  })
+
+  it("has nowhere to go from the grid's last cell on Tab, nor its first on Shift+Tab, and leaves modified Tabs alone", () => {
+    expect(nextCell({ key: "Tab" }, { row: 4, col: 3 }, size, { kind: "button" })).toBeNull()
+    expect(nextCell({ key: "Tab", shiftKey: true }, { row: 0, col: 0 }, size, { kind: "text" })).toBeNull()
+    for (const mod of ["altKey", "ctrlKey", "metaKey"] as const) expect(nextCell({ key: "Tab", [mod]: true }, mid, size, { kind: "text" })).toBeNull()
+    expect(swallowsAtEdge({ key: "Tab" }, "select")).toBe(false)
+  })
+})
+
 // TAB-BUG-7: a text cell is a text area, whose lines its keys move through.
 describe("moving around from a text area's lines", () => {
   const lines = (first: boolean, last: boolean) => ({ kind: "text" as const, lines: { first, last } })

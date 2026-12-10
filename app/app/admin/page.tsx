@@ -20,6 +20,7 @@ import { FEATURE_AI, FEATURE_CALLS, useFeatureState } from "@/hooks/useClientCon
 import { useImportReviewPlace } from "@/lib/importReviews"
 import { usePlanRegistryEdits } from "@/hooks/usePlanRegistryEdits"
 import axiosInstance from "@/lib/axiosInstance"
+import { railJumps, type Jump } from "@/lib/adminRail"
 
 // The people tabs wait in their own frame's shape (header, toolbar, six rows),
 // so nothing moves when the card's code arrives and again when its data does;
@@ -59,6 +60,7 @@ const GuestAccessCard = dynamic(() => import("@/components/admin/GuestAccessCard
 const SensitivityLabelsCard = dynamic(() => import("@/components/admin/SensitivityLabelsCard"), { loading: AdminCardSkeleton })
 const ReadReceiptsPolicyCard = dynamic(() => import("@/components/admin/ReadReceiptsPolicyCard"), { loading: AdminCardSkeleton })
 const DefaultChannelsCard = dynamic(() => import("@/components/admin/DefaultChannelsCard"), { loading: AdminCardSkeleton })
+const IdleChannelsCard = dynamic(() => import("@/components/admin/IdleChannelsCard"), { loading: AdminCardSkeleton })
 const ScimProvisioningCard = dynamic(() => import("@/components/admin/ScimProvisioningCard"), { loading: AdminCardSkeleton })
 const PermissionsCard = dynamic(() => import("@/components/admin/PermissionsCard"), { loading: AdminCardSkeleton })
 const ProjectsPermissionsCard = dynamic(() => import("@/components/admin/ProjectsPermissionsCard"), { loading: AdminCardSkeleton })
@@ -69,6 +71,8 @@ const CalendarPermissionsCard = dynamic(() => import("@/components/admin/Calenda
 // The Resource Directory (gcal-6): a lazy chunk with no shared core, so it takes the page's client.
 const RoomsCard = dynamic(() => import("@/components/admin/RoomsCard"), { loading: AdminCardSkeleton })
 const CalendarFeedsCard = dynamic(() => import("@/components/admin/CalendarFeedsCard"), { loading: AdminCardSkeleton })
+// The calendar sync ledger (gcal-8 H1w): no shared core, so it takes the page's client; it rides the feeds card's lazy entry.
+const CalendarSyncCard = dynamic(() => import("@/components/admin/CalendarFeedsCard").then((m) => m.CalendarSyncCard), { loading: AdminCardSkeleton })
 const DocPoliciesCard = dynamic(() => import("@/components/admin/DocPoliciesCard"), { loading: AdminCardSkeleton })
 const TranscriptionSettingsCard = dynamic(() => import("@/components/admin/TranscriptionSettingsCard"), { loading: AdminCardSkeleton })
 const WorkflowsCard = dynamic(() => import("@/components/admin/WorkflowsCard"), { loading: AdminCardSkeleton })
@@ -115,18 +119,12 @@ const TABS: TabDef[] = TAB_GROUPS.flatMap((g) => g.tabs)
 // AI & agents has sub-pages under a tab bar in place of an on-this-page rail
 // (components/admin/ai/aiTabs, where its old jump ids map to them).
 
-/** The jumps of a long section: its cards, from the settings map, once each. */
-function jumpsFor(tab: string): { id: string; label: string }[] | null {
+/** The jumps of a long section: its cards, from the settings map, once each (lib/adminRail). */
+function jumpsFor(tab: string): Jump[] | null {
   // The tab bar under AI & agents' header is its navigation.
   if (tab === "ai-models") return null
   if (tab !== "security" && tab !== "integrations" && tab !== "settings") return null
-  const seen = new Set<string>()
-  const out: { id: string; label: string }[] = []
-  for (const c of adminPlace(tab)?.cards ?? []) {
-    if (seen.has(c.id)) continue
-    seen.add(c.id)
-    out.push({ id: c.id, label: c.title })
-  }
+  const out = railJumps(adminPlace(tab)?.cards ?? [])
   return out.length >= 3 ? out : null
 }
 
@@ -267,6 +265,7 @@ const AdminPage = () => {
                 <div className={ADMIN_SECTION_STACK}>
                   <WorkspaceSettingsCard />
                   <DefaultChannelsCard />
+                  <IdleChannelsCard />
                   <ReadReceiptsPolicyCard />
                   <PushNotificationsCard />
                 </div>
@@ -311,6 +310,7 @@ const AdminPage = () => {
                   <TaskTemplatesCard http={axiosInstance} />
                   <CalendarPermissionsCard />
                   <CalendarFeedsCard />
+                  <CalendarSyncCard http={axiosInstance} />
                 </div>
               </TabsContent>
               <TabsContent value="rooms" className="mt-0">

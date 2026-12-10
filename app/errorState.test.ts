@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
 /**
  * On a list surface, the failure branch must be checked BEFORE the empty branch.
@@ -177,5 +177,116 @@ describe("failed list fetches are not shown as empty", () => {
           "enough on its own, because the empty block still renders after it.",
       ).toBe(true)
     }
+  })
+})
+
+/**
+ * The class, everywhere (UX review A27, 8 Dec): the named list above holds the
+ * order on the surfaces fixed by hand, and kept missing new ones ("No booking
+ * pages yet", "You don't have any tables yet", "Nothing in progress" all drew
+ * on a failed read). This sweep reads every screen: one that reads a list from
+ * the server and draws empty copy must also read the failure (isError) or draw
+ * an error state, and no failed read is stored as an empty list. It starts at
+ * no offenders and keeps no list of excused files: fix the screen.
+ *
+ * The first two rules read a file as a whole, so they passed a hook they don't
+ * name (useGoals, useTaskViews), a catch that stores [] another way
+ * (`catch { setSessions([]) }`, `.catch(() => live && setCustomers([]))`), and
+ * empty copy they don't know ("No earlier chats", "No open goals")
+ * (CODE-REVIEWER-888 item 6). Two more rules, each on a stated principle:
+ * - A: a hook's answer the screen waits for (its destructure names isLoading or
+ *   loading) is a read, whatever the hook's name. If the component that holds
+ *   it draws empty copy, the same destructure names the read's failure
+ *   (isError, error, failed, loadFailed or status). A hook that answers no
+ *   failure starts answering it (useTaskViews, useProjectStatuses).
+ * - B: a catch (`.catch(…)` or `catch {…}`, matched to its closing bracket)
+ *   that stores an empty list (set…([])) in a file that draws empty copy also
+ *   sets a failed flag (set…Error|Failed|Failure|Problem) in the same body.
+ * Empty copy, for both: the empty primitives, a quoted or JSX-text "No …" or
+ * "Nothing …" (not an aria-label), "No … yet", "You don't have any".
+ */
+describe("every list says a failed read, not 'nothing here'", () => {
+  const files: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(resolve(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) walk(rel)
+      else if (/\.tsx$/.test(entry.name) && !/\.(test|spec)\.tsx$/.test(entry.name)) files.push(rel)
+    }
+  }
+  walk("app")
+  walk("components")
+  const read = (rel: string) => stripComments(readFileSync(resolve(root, rel), "utf8"))
+
+  // A list read from the server: a fetch hook whose answer is waited for (isLoading) or stood in for by an empty list.
+  const FETCH = /\buse(Fetch|FetchOnlyOnce|SWR)\s*[<(]/
+  const LIST = /\bisLoading\b|\bdata\??\.[\w?.]*\s*(\|\||\?\?)\s*\[\]/
+  // Empty copy: the empty primitives, or the words that say there is nothing.
+  const EMPTY = /<(EmptyState|ResourceListEmpty|StatePlaceholder)\b|\bNo [a-z][^"'`<>{}\n]{0,40} yet\b|You don.t have any|\bNothing (in progress|here|yet)\b/
+  // The failure, read: SWR's isError, or one of the shared error states. A screen may also hand its read's failure
+  // (error={…}) to the shared rules dialog, which draws ErrorState with Try again first (the next test holds it to that).
+  const FAILURE = /\bisError\b|<(ErrorState|ErrorRow|LoadFailureState|LoadFailedRow|HubError|PublicGone)\b|<RulesDialog\b[^<]*?\berror=\{/
+
+  it("a screen that reads a list and draws empty copy reads the failure too", () => {
+    const offenders = files.filter((rel) => {
+      const src = read(rel)
+      return FETCH.test(src) && LIST.test(src) && EMPTY.test(src) && !FAILURE.test(src)
+    })
+    expect(offenders, "read isError and draw ErrorState (ErrorRow in a one-row slot) with Try again before the empty copy").toEqual([])
+  })
+
+  it("the shared rules dialog a screen hands its failure to draws ErrorState before anything else, its empty copy included", () => {
+    const src = read("components/work/rules/RulesDialog.tsx")
+    const failed = src.search(/\bif\s*\(\s*error\s*\)\s*\{\s*body\s*=\s*<ErrorState\b[^\n]*onRetry=/)
+    expect(failed, "if (error) { body = <ErrorState … onRetry=… /> } heads the body's chain").toBeGreaterThan(-1)
+    expect(failed).toBeLessThan(src.search(/<EmptyState\b/))
+  })
+
+  it("no failed read is stored as an empty list", () => {
+    const offenders = files.filter((rel) => /\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*set\w+\(\s*\[\s*\]\s*\)\s*\)/.test(read(rel)))
+    expect(offenders, "keep the failure (a failed flag) and draw ErrorState with Try again; [] says there is nothing").toEqual([])
+  })
+
+  // The wider empty copy rules A and B look for: the primitives, any quoted or JSX-text "No …" / "Nothing …" that isn't
+  // an aria-label, "No … yet", "You don't have any".
+  const EMPTY_ANY = /<(EmptyState|ResourceListEmpty|StatePlaceholder)\b|(?<!aria-label=)["'`>]\s*(No|Nothing) [a-z][^"'`<>{}\n]{0,60}["'`<]|\bNo [a-z][^"'`<>{}\n]{0,40} yet\b|You don.t have any/
+
+  it("a hook read the screen waits for names its failure where the component draws empty copy (rule A)", () => {
+    const offenders: string[] = []
+    for (const rel of files) {
+      const src = read(rel)
+      if (!EMPTY_ANY.test(src)) continue
+      for (const m of src.matchAll(/const\s*\{([^}]*)\}\s*=\s*(use[A-Z]\w*)\s*[<(]/g)) {
+        if (!/\bisLoading\b|\bloading\b/.test(m[1]) || /\b(isError|error|failed|loadFailed|status)\b/.test(m[1])) continue
+        // The component that holds the read: up to the file's next top-level function or Component.
+        const rest = src.slice(m.index)
+        const end = rest.slice(1).search(/\n(export\s+)?(default\s+)?(function\s|const\s+[A-Z]\w*\s*[:=])/)
+        if (EMPTY_ANY.test(end < 0 ? rest : rest.slice(0, end + 1))) offenders.push(`${rel} ${m[2]}`)
+      }
+    }
+    expect(offenders, "name the read's failure (the hook answers isError) and draw ErrorState/ErrorRow with Try again before the empty copy").toEqual([])
+  })
+
+  it("a catch that stores an empty list sets a failed flag in the same body (rule B)", () => {
+    // The body from its opening bracket to the one that closes it.
+    const body = (src: string, at: number, open: string, close: string) => {
+      let depth = 0
+      for (let j = at; j < src.length; j++) {
+        if (src[j] === open) depth++
+        else if (src[j] === close && --depth === 0) return src.slice(at, j + 1)
+      }
+      return src.slice(at)
+    }
+    const offenders: string[] = []
+    for (const rel of files) {
+      const src = read(rel)
+      if (!EMPTY_ANY.test(src)) continue
+      const bodies = [
+        ...[...src.matchAll(/\.catch\s*\(/g)].map((m) => body(src, m.index + m[0].length - 1, "(", ")")),
+        ...[...src.matchAll(/\bcatch\s*(\([^)]*\))?\s*\{/g)].map((m) => body(src, m.index + m[0].length - 1, "{", "}")),
+      ]
+      if (bodies.some((b) => /\bset[A-Z]\w*\(\s*\[\s*\]\s*\)/.test(b) && !/\bset\w*(Error|Failed|Failure|Problem)\s*\(/.test(b))) offenders.push(rel)
+    }
+    expect(offenders, "keep the failure in a failed flag beside the [] and draw ErrorState/ErrorRow with Try again").toEqual([])
   })
 })

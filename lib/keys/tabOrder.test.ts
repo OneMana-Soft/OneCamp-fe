@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { pressTab, tabStop } from "@/lib/keys/tabOrder"
+import { pressTab, tabStop, tabStopsIn } from "@/lib/keys/tabOrder"
 
 /** A page of the given markup; `byId` reads its elements. */
 function page(html: string) {
@@ -79,6 +79,27 @@ describe("pressTab", () => {
     const area = at("area") as HTMLTextAreaElement
     area.focus()
     expect(pressTab(area)).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+// V-1152: a table's grid walks a cell's chips by their own stops, and leaves its last cell as a whole.
+describe("tabStopsIn, and a Tab read from elsewhere", () => {
+  it("lists the stops inside an element as the page reads them, never one a Tab passes by", () => {
+    const at = page(
+      '<div id="cell" tabindex="-1"><a id="link" href="/t/1">Film</a><a id="bare">no href</a><button id="x">x</button><button id="off" disabled>o</button><button id="minus" tabindex="-1">m</button><span style="display: none"><button id="gone">g</button></span><button id="add">+</button></div>',
+    )
+    expect(tabStopsIn(at("cell")).map((el) => el.id)).toEqual(["link", "x", "add"])
+    expect(tabStopsIn(at("x"))).toEqual([])
+  })
+
+  it("moves as a Tab from `at` would, past what `from`'s cell holds, and blurs `from` when there's nowhere to go", () => {
+    const at = page('<button id="a">a</button><div id="cell"><input id="box"><button id="chip">c</button></div><button id="b">b</button>')
+    at("box").focus()
+    expect(pressTab(at("box"), false, at("chip"))).toBe(at("b"))
+    expect(pressTab(at("b"), true, at("cell"))).toBe(at("a"))
+    at("box").focus()
+    expect(pressTab(at("box"), false, at("b"))).toBeNull()
     expect(document.activeElement).toBe(document.body)
   })
 })

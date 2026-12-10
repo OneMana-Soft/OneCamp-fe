@@ -55,8 +55,8 @@ import { addChannelUploadedFiles, setChannelReplyTarget, updateChannelInputText 
 import { createOrUpdateChatBody, setChatReplyTarget } from "@/store/slice/chatSlice"
 import { createOrUpdateGroupChatBody, setGroupChatReplyTarget } from "@/store/slice/groupChatSlice"
 import { ChannelConversation as ChannelView } from "@/components/conversation/ChannelConversation"
-import { ChatView } from "./ChatView"
-import { GroupChatView } from "./GroupChatView"
+import { DmConversation } from "@/components/conversation/DmConversation"
+import { GroupConversation } from "@/components/conversation/GroupConversation"
 import { NOT_SENT_TOAST } from "@/lib/chat/unsentMessage"
 
 const MESSAGE = "<p>Ship it on <strong>Friday</strong></p>"
@@ -99,7 +99,7 @@ const surfaces: Surface[] = [
   },
   {
     name: "a DM",
-    open: () => render(<Provider store={store}><ChatView chatId="maya" /></Provider>),
+    open: () => render(<Provider store={store}><DmConversation chatId="maya" /></Provider>),
     type: (html) => {
       store.dispatch(createOrUpdateChatBody({ chatUUID: "maya", body: html }))
       store.dispatch(setChatReplyTarget({ chatUUID: "maya", uuid: "p1", authorName: "Maya", text: "When?" }))
@@ -116,7 +116,7 @@ const surfaces: Surface[] = [
   },
   {
     name: "a group chat",
-    open: () => render(<Provider store={store}><GroupChatView grpId="g1" /></Provider>),
+    open: () => render(<Provider store={store}><GroupConversation grpId="g1" /></Provider>),
     type: (html) => {
       store.dispatch(createOrUpdateGroupChatBody({ grpID: "g1", body: html }))
       store.dispatch(setGroupChatReplyTarget({ grpId: "g1", uuid: "p1", authorName: "Maya", text: "When?" }))

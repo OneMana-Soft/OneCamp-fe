@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { usePathname, useSearchParams } from "next/navigation"
-import { useAppRouter } from "@/lib/navigation/appRouter"
+import { fromAway, useAppRouter } from "@/lib/navigation/appRouter"
 import { ChevronLeft, Lock, Search } from "@/lib/icons"
 import { IntentLink } from "@/components/navigationBar/desktop/IntentLink"
 import { useCapabilities } from "@/hooks/useCapabilities"
@@ -38,6 +38,14 @@ export function lastAppRoute(): string {
   } catch {
     return "/app"
   }
+}
+
+// Read as the nav draws (a mount-time set drew it twice before paint); only
+// written outside settings, so nothing to subscribe to. "/app" to hydrate.
+const noChange = () => () => {}
+const beforeHydration = () => "/app"
+function useLastAppRoute(): string {
+  return useSyncExternalStore(noChange, lastAppRoute, beforeHydration)
 }
 
 const GROUP_ORDER: SettingsGroupKey[] = ["you", "workspace", "ai", "connections", "records", "system"]
@@ -95,15 +103,11 @@ export function SettingsNav({ isAdmin }: { isAdmin: boolean }) {
   const current = placeForLocation(pathname, params?.get("tab") ?? null)
   const places = useSettingsPlaces(isAdmin, current?.key)
   const [query, setQuery] = useState("")
-  const [back, setBack] = useState("/app")
+  const back = useLastAppRoute()
   const searchRef = useRef<HTMLInputElement>(null)
   const rowsRef = useRef<HTMLDivElement>(null)
   const chipRef = useRef<HTMLDivElement>(null)
-  const [chipReady, setChipReady] = useState(false)
-  const placed = useRef(false)
   const mod = useModKey()
-
-  useEffect(() => setBack(lastAppRoute()), [])
 
   // Fields come with the first letter typed (lib/settingsFields).
   const [fields, setFields] = useState<typeof import("@/lib/settingsFields") | null>(null)
@@ -138,7 +142,8 @@ export function SettingsNav({ isAdmin }: { isAdmin: boolean }) {
     }
   }, [router])
 
-  // The chip: measured to the current row, moved by transform.
+  // The chip, moved by transform to the current row: placed by the rows'
+  // ResizeObserver (laid out, unpainted); until then the row draws its own.
   useLayoutEffect(() => {
     const rows = rowsRef.current
     const chip = chipRef.current
@@ -149,22 +154,23 @@ export function SettingsNav({ isAdmin }: { isAdmin: boolean }) {
         chip.style.opacity = "0"
         return
       }
-      chip.dataset.instant = placed.current ? "false" : "true"
+      // Unplaced: at its row; placed: slides.
+      chip.dataset.instant = chip.style.transform ? "false" : "true"
       chip.style.opacity = "1"
       chip.style.transform = `translateY(${row.offsetTop}px)`
-      placed.current = true
-      setChipReady(true)
+      rows.dataset.chip = ""
     }
-    place()
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place)
-    ro?.observe(rows)
-    return () => ro?.disconnect()
+    if (typeof ResizeObserver === "undefined") return place()
+    const ro = new ResizeObserver(place)
+    ro.observe(rows)
+    return () => ro.disconnect()
   }, [current?.key, query, places])
 
   const openHit = (hit: SettingsHit) => {
     const href = hit.field ? hit.field.href : hit.card ? `${hit.place.href}#${hit.card.id}` : hit.place.href
     setQuery("")
-    router.push(href)
+    // A jump, as the rows' links beside it are: it asks before it leaves unsaved work, as their press does.
+    fromAway(() => router.push(href))
     fields?.seekHit(href)
   }
 
@@ -237,7 +243,7 @@ export function SettingsNav({ isAdmin }: { isAdmin: boolean }) {
             )}
           </nav>
         ) : (
-          <nav aria-label="Settings" ref={rowsRef} className="snav-rows" data-chip={chipReady ? "" : undefined}>
+          <nav aria-label="Settings" ref={rowsRef} className="snav-rows">
             <div ref={chipRef} className="snav-chip" aria-hidden="true" style={{ opacity: 0 }} />
             {GROUP_ORDER.map((group) => {
               const rows = places.filter((p) => p.place.group === group)
@@ -302,8 +308,7 @@ export function SettingsRailItems({ isAdmin }: { isAdmin: boolean }) {
   const params = useSearchParams()
   const current = placeForLocation(pathname, params?.get("tab") ?? null)
   const places = useSettingsPlaces(isAdmin, current?.key)
-  const [back, setBack] = useState("/app")
-  useEffect(() => setBack(lastAppRoute()), [])
+  const back = useLastAppRoute()
   return (
     <>
       <RailItem href={back} title="Back to app">

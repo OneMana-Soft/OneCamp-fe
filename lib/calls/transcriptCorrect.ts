@@ -47,8 +47,8 @@ export function mayCorrectLine(r: CorrectRight): boolean {
 }
 
 /** The panel's own read, asked for a file (the server names it). */
-export function exportUrl(source: string, format: TranscriptFormat): string {
-  return `${source}${source.includes("?") ? "&" : "?"}format=${format}`
+export function exportUrl(source: string, format: TranscriptFormat, lang?: string | null): string {
+  return `${source}${source.includes("?") ? "&" : "?"}format=${format}${lang ? `&lang=${encodeURIComponent(lang)}` : ""}`
 }
 
 /** A failed export: one sentence, with Try again only where a retry can work (a refusal can't). */

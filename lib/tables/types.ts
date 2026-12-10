@@ -8,8 +8,8 @@
 
 import type { TableRows } from "@/lib/tables/useTableRows"
 
-/** How a change was made: by a person, or by something acting for one. */
-export type ActorKind = "person" | "agent" | "automation" | "import" | "api" | "form" | "system"
+/** How a change was made: by a person, or by something acting for one ("ai": OneCamp's AI for the person who asked). */
+export type ActorKind = "person" | "ai" | "agent" | "automation" | "import" | "api" | "form" | "system"
 
 /** What kind of write a change set is. */
 export type ChangeKind =

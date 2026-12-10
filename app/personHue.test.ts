@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
 import { avatarHueClass } from "@/components/ui/graphics/hues"
+import { IdentityMark } from "@/components/ui/graphics/IdentityMark"
+import { AvatarMark } from "@/components/table/trash/versionFaces"
 import { hueFor } from "@/lib/campHue"
 import { displayNameOf } from "@/lib/personName"
 import { avatarSeed, getAvatarFallbackClass, personHue } from "@/lib/utils/getAvatarColor"
@@ -37,6 +39,7 @@ const NON_PERSON_HUE = new Set([
   "components/board/tagHues.ts", // a board's tags, a hue picked for one or its name's (miro-07 5)
   "components/table/layouts/TableTimeline.tsx", // a table: its own hue on bars its view leaves uncoloured (B4)
   "components/ui/graphics/IdentityMark.tsx", // the mark, keyed by its caller
+  "components/table/trash/versionFaces.tsx", // the trash chunk's lazy copy of IdentityMark, keyed by its caller (MAIN 03:0x; parity test)
   "components/ui/chip.tsx", // option and tag chips
   "components/colorIcon/colorIcon.tsx", // projects, channels
   "components/guest/guestUi.tsx", // the workspace's own hue
@@ -110,11 +113,23 @@ describe("one colour per person", () => {
     expect(sources.length).toBeGreaterThan(500)
   })
 
-  it("keys every IdentityMark avatar by avatarSeed", () => {
+  // Every mark that draws a person's avatar, by the name it is exported under: IdentityMark, and the trash chunk's
+  // lazy copy of its avatar (components/table/trash/versionFaces, MAIN 03:0x). Imported, not written out, so a
+  // rename of either is a rename of what this scans: a copy can't slip past it under a new name.
+  const AVATAR_MARKS = [IdentityMark.name, AvatarMark.name]
+  const marks = (src: string) => src.matchAll(new RegExp(`<(?:${AVATAR_MARKS.join("|")})\\b[\\s\\S]*?\\/>`, "g"))
+
+  it("scans the avatar's lazy copy as it scans IdentityMark", () => {
+    for (const name of AVATAR_MARKS) expect(name).toMatch(/^[A-Z]\w+$/)
+    const copy = code(readFileSync("components/table/trash/versionFaces.tsx", "utf8"))
+    expect([...marks(copy)].filter((m) => /variant="avatar"/.test(m[0]))).toHaveLength(1)
+  })
+
+  it("keys every IdentityMark avatar, and its copy's, by avatarSeed", () => {
     const offenders: string[] = []
     for (const f of sources) {
       const src = code(readFileSync(f, "utf8"))
-      for (const m of src.matchAll(/<IdentityMark\b[\s\S]*?\/>/g)) {
+      for (const m of marks(src)) {
         const el = m[0]
         if (!/variant="avatar"/.test(el)) continue
         if (!/\bid=\{avatarSeed\(/.test(el)) offenders.push(`${f}: ${el.replace(/\s+/g, " ").slice(0, 140)}`)

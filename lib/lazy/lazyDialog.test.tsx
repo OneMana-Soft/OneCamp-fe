@@ -155,3 +155,78 @@ describe("a dialog warmed before its first open", () => {
     warn.mockRestore()
   })
 })
+
+/** An older dialog's props (the shell's New channel, New task): dialogOpenState and setOpenState. */
+function Older({ dialogOpenState }: { dialogOpenState: boolean; setOpenState: (open: boolean) => void }) {
+  return dialogOpenState ? <div role="dialog">New channel</div> : null
+}
+
+describe("a dialog whose open props have the app's older names (UX review A33)", () => {
+  it("fetches nothing while dialogOpenState is false, and draws it once it's true", async () => {
+    const load = vi.fn(() => Promise.resolve(Older))
+    const Lazy = lazyDialog(load, "the new channel form")
+    const { rerender } = render(<Lazy dialogOpenState={false} setOpenState={() => {}} />)
+    await act(async () => {})
+    expect(load).not.toHaveBeenCalled()
+    rerender(<Lazy dialogOpenState setOpenState={() => {}} />)
+    await act(async () => {})
+    expect(screen.getByRole("dialog").textContent).toBe("New channel")
+  })
+
+  it("says so and closes through setOpenState(false) when its code can't come", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const setOpenState = vi.fn()
+    const Lazy = lazyDialog(() => Promise.reject(new Error("offline")), "the new channel form")
+    render(<Lazy dialogOpenState setOpenState={setOpenState} />)
+    await act(async () => {})
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't open the new channel form" }))
+    expect(setOpenState).toHaveBeenCalledWith(false)
+    warn.mockRestore()
+  })
+})
+
+/**
+ * Every pair of open and close props the shell's overlays are given (components/ui/UnifiedUIManager:
+ * open/onOpenChange, dialogOpenState/setOpenState, drawerOpenState/setOpenState, isOpen/onOpenChange, the emoji
+ * drawer's reactionDrawerOpenState/setReactionDrawerOpenState, and onClose alone for one drawn only while open).
+ * A close name lazyDialog doesn't read leaves the slot open after a failed fetch: the toast shows once, and the
+ * next open says nothing (CR-887 m2).
+ */
+const PAIRS = [
+  ["open", "onOpenChange"],
+  ["dialogOpenState", "setOpenState"],
+  ["drawerOpenState", "setOpenState"],
+  ["isOpen", "onOpenChange"],
+  ["reactionDrawerOpenState", "setReactionDrawerOpenState"],
+  [null, "onClose"],
+] as const
+
+describe("each pair of open and close props the shell passes", () => {
+  for (const [openName, closeName] of PAIRS) {
+    const pair = openName ? `${openName} and ${closeName}` : `${closeName} alone`
+    const props = (open: boolean, close: () => void) => (openName ? { [openName]: open, [closeName]: close } : { [closeName]: close })
+    type Loose = FC<Record<string, unknown>>
+
+    it(`${pair}: fetches nothing while closed, draws once open, and closes through ${closeName} when its code can't come`, async () => {
+      const Shown = (p: Record<string, unknown>) => (!openName || p[openName] ? <div role="dialog">{pair}</div> : null)
+      const load = vi.fn(() => Promise.resolve(Shown))
+      const Lazy = lazyDialog(load as never, `the ${pair} overlay`) as unknown as Loose
+      const { rerender, unmount } = render(openName ? <Lazy {...props(false, () => {})} /> : <main />)
+      await act(async () => {})
+      expect(load).not.toHaveBeenCalled()
+      rerender(<Lazy {...props(true, () => {})} />)
+      await act(async () => {})
+      expect(screen.getByRole("dialog").textContent).toBe(pair)
+      unmount()
+
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const close = vi.fn()
+      const Failing = lazyDialog(() => Promise.reject(new Error("offline")), `the failing ${pair} overlay`) as unknown as Loose
+      render(<Failing {...props(true, close)} />)
+      await act(async () => {})
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: `Couldn't open the failing ${pair} overlay` }))
+      expect(close).toHaveBeenCalledTimes(1)
+      warn.mockRestore()
+    })
+  }
+})

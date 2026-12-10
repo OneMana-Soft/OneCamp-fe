@@ -14,7 +14,7 @@ import type { CampHue } from "@/lib/campHue"
 import { HUE_CLASS } from "@/components/ui/graphics/hues"
 import { personHue } from "@/lib/utils/getAvatarColor"
 import { fakeCallRoom } from "@/lib/testing/callRoom"
-import { CaptionsOverlay } from "./CallStage"
+import { CaptionsOverlay } from "./callCaptions"
 import { useCallHues } from "./callHues"
 import { CameraOffFace } from "./TileBody"
 

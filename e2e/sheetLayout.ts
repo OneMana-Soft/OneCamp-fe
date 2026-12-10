@@ -55,11 +55,34 @@ export interface SheetLayout {
 }
 
 /**
+ * How soon a long press must fire, from finger-down: holdUntil's `within` for
+ * the specs that press. useLongPress fires at 500 ms, and a timer that runs
+ * late on a busy page waits a frame and a task more, so 1 s is left for that.
+ * The bound is on the press, not on the sheet: a sheet whose code is still
+ * loading on a loaded machine came into the page up to 2 s after the finger
+ * went down (followThreadPhone, 20 busy loops), and that is not the press.
+ * A press slower than this fails, as the old fixed 900 ms hold made it fail.
+ * Since V-1824 useLongPress also reads a lift `threshold` or more after the
+ * landing, within 20px, as the hold (by the touches' own timeStamps), so the
+ * lift at this bound fires a press whose timer is running late: what the
+ * bound holds the hook to is its threshold. A press that needs longer than
+ * this to fire (a 2 s threshold) still lifts here as a tap, and fails.
+ */
+export const LONG_PRESS_WITHIN_MS = 1_500
+
+/**
  * A phone's long press on `target` (hooks/useLongPress), by real touch: a
  * finger held 20px in from its left edge, at its middle, until `shown` is up,
  * then lifted. No fixed wait: the hold lasts as long as the sheet takes.
+ * With `within`, the press must have fired by then: if nothing is up when
+ * `within` ms have passed, the finger lifts there. A press that fired keeps
+ * its sheet coming and its release is swallowed; one that had not is a tap,
+ * and the sheet never comes. The lift at `within` is past useLongPress's
+ * threshold and where the finger landed, so since V-1824 a press whose timer
+ * had not run yet fires at that lift and its sheet comes too, its release
+ * swallowed: only a press whose threshold is longer than `within` is a tap.
  */
-export async function holdUntil(page: Page, target: Locator, shown: Locator): Promise<void> {
+export async function holdUntil(page: Page, target: Locator, shown: Locator, opts: { within?: number } = {}): Promise<void> {
   // A press that a scroll ends (useLongPress: a list still settling scrolls
   // under a held finger) is let go with touchcancel, never a tap, and made
   // again where the target rests now; each miss logs the scrolls it saw.
@@ -98,13 +121,26 @@ export async function holdUntil(page: Page, target: Locator, shown: Locator): Pr
       w.__holdScrolls = 0
       window.addEventListener("scroll", () => void w.__holdScrolls++, { capture: true, passive: true })
     })
+    const scrollsSoFar = () => page.evaluate(() => (window as unknown as { __holdScrolls: number }).__holdScrolls)
+    const isUp = (ms: number) => shown.waitFor({ state: "visible", timeout: ms }).then(() => true, () => false)
     const cdp = await page.context().newCDPSession(page)
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] })
-    const up = await shown.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false)
+    let up = await isUp(opts.within ?? 5_000)
+    if (!up && opts.within !== undefined) {
+      if ((await scrollsSoFar()) === 0) {
+        // `within` has passed with nothing up and nothing scrolled: lift, and the press shows whether it fired.
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+        await cdp.detach()
+        if (await isUp(30_000)) return
+        throw new Error(`holdUntil: the finger lifted ${opts.within} ms after it went down and no sheet came: the long press had not fired by then`)
+      }
+      // Something scrolled, which may have ended the press: as without `within`, wait it out and press again.
+      up = await isUp(Math.max(1, 5_000 - opts.within))
+    }
     await cdp.send("Input.dispatchTouchEvent", { type: up ? "touchEnd" : "touchCancel", touchPoints: [] })
     await cdp.detach()
     if (up) return
-    const scrolls = await page.evaluate(() => (window as unknown as { __holdScrolls: number }).__holdScrolls)
+    const scrolls = await scrollsSoFar()
     console.log(`holdUntil: press ${attempt} at ${at.x},${at.y} opened nothing; ${scrolls} scroll events while held`)
     if (attempt === 3) throw new Error(`holdUntil: three presses opened nothing (last saw ${scrolls} scroll events)`)
   }

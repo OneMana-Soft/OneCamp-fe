@@ -72,6 +72,8 @@ export interface ThreadCardProps {
     placeOf?: (thread: ThreadView) => string | undefined
     /** Whether a reply can attach files (a doc's can; a table row's can't yet). */
     uploads?: boolean
+    /** A table row's table, for the link a task made from its thread carries (threadLink); absent for a doc. */
+    tableId?: string
 }
 
 /** How long an unread thread is in view before it counts as read. */
@@ -138,7 +140,7 @@ function IconAction({ label, onClick, children, busy }: { label: string; onClick
     )
 }
 
-export const ThreadCard = React.memo(function ThreadCard({ docId, thread, actions: t, place, matches = 0, page, placeOf, uploads = true }: ThreadCardProps) {
+export const ThreadCard = React.memo(function ThreadCard({ docId, thread, actions: t, place, matches = 0, page, placeOf, uploads = true, tableId }: ThreadCardProps) {
     const { toast } = useToast()
     const card = React.useRef<HTMLElement>(null)
     const id = thread.id
@@ -207,6 +209,10 @@ export const ThreadCard = React.memo(function ThreadCard({ docId, thread, action
     const anchored = !where && !onPage(thread)
     const quote = quoteLine(thread.anchor.quote)
     const open = thread.status === "open"
+    // A task made from a doc's thread or a table row's links back to it
+    // (ThreadTaskAction builds the link off the first load, and draws no
+    // "Make a task" where the link can't be made).
+    const tasks = thread.resource_kind === "doc" || thread.resource_kind === "table_row"
     const { shown, hidden, at } = foldComments(thread.comments, unfolded || !!page)
     const mediaUrl = `${GetEndpointUrl.GetDocMedia}/${docId}`
 
@@ -323,8 +329,8 @@ export const ThreadCard = React.memo(function ThreadCard({ docId, thread, action
                 ) : (
                     <span className="mt-1.5 min-w-0 flex-1 truncate text-meta text-ink-3">{where ?? "On the page"}</span>
                 )}
-                {thread.task_uuid || (thread.can_resolve && open && thread.resource_kind === "doc") ? (
-                    <ThreadTaskAction thread={thread} docId={docId} onLinked={() => void t.refresh()}>
+                {thread.task_uuid || (thread.can_resolve && open && tasks) ? (
+                    <ThreadTaskAction thread={thread} tableId={tableId} onLinked={() => void t.refresh()}>
                         {(start) => (
                             <span className="flex shrink-0">
                                 <IconAction label="Make a task" onClick={start}>

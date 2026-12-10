@@ -43,7 +43,7 @@ export function ChannelRows(props: ConversationRowsProps<PostsRes>) {
             continued,
             arrived,
         }
-        return isMobile ? <ChannelMessageMobile {...row} channelId={channelId} /> : <ChannelMessage {...row} />
+        return isMobile ? <ChannelMessageMobile {...row} channelId={channelId} /> : <ChannelMessage {...row} channelId={channelId} />
     }, [isMobile, isAdmin, channelId, act])
 
     // The unread banner's Mark as read (chat B27): read, here and everywhere.

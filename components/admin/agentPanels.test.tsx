@@ -70,3 +70,15 @@ describe("agent work in progress", () => {
     expect(row.querySelector("[data-agent-avatar]")).toBeTruthy()
   })
 })
+
+describe("agent work in progress, when it can't be read", () => {
+  // UX review A27: a failed read set no work, so the panel hid itself as if no agent were busy.
+  it("says it couldn't load, with Try again that reads it again", async () => {
+    vi.mocked(listActiveAgentWork).mockRejectedValueOnce(new Error("Network Error"))
+    render(<AgentActiveWorkPanel title="Working now" />)
+    expect(await screen.findByText("Couldn't load the agents at work now")).toBeTruthy()
+    vi.mocked(listActiveAgentWork).mockResolvedValueOnce([{ task_id: "t1", agent_name: "Release Captain", title: "Draft the notes", state: "working" }] as never)
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }))
+    expect(await screen.findByText("Draft the notes")).toBeTruthy()
+  })
+})

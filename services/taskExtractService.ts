@@ -9,9 +9,20 @@
  */
 
 import axiosInstance from "@/lib/axiosInstance"
+import { browserTZ } from "@/lib/utils/timeZone"
 import { ProjectsPost } from "@/services/endpoints/projects"
 
-export type ExtractSourceType = "channel" | "dm" | "group" | "meeting" | "text"
+export type ExtractSourceType = "channel" | "dm" | "group" | "meeting" | "text" | "board"
+
+/** What opens the approve list (UnifiedUIManager's extractTasks): its source, and for a board's themes their words. */
+export interface ExtractTasksOpen {
+  sourceType: ExtractSourceType
+  sourceId?: string
+  /** The words to draft from, when the opener has them already (a board's themes, as they may leave its tab): drafted as it opens. */
+  text?: string
+  /** Group the drafts by person and set each one's owner and date before making them (a board's themes). */
+  owners?: boolean
+}
 
 export interface ProposedTask {
   title: string
@@ -38,9 +49,12 @@ interface ExtractTasksInput {
   text?: string
 }
 
-// quiet: for a suggestion nobody asked for, a failure shows nothing.
+// quiet: for a suggestion nobody asked for, a failure shows nothing. Asked in
+// the reader's zone (?tz=), so "tomorrow" in the text is their tomorrow (V-1688).
+// browserTZ comes from timeZone.ts, which every page already loads: readerZone
+// would join this lazy chunk and re-cut the task panel's chunks (V-1688 cut).
 export async function extractTasks(input: ExtractTasksInput, opts?: { quiet?: boolean }): Promise<ExtractTasksResult> {
-  const res = await axiosInstance.post(ProjectsPost.AIExtractTasks, input, opts?.quiet ? ({ suppressErrorToast: true } as never) : undefined)
+  const res = await axiosInstance.post(ProjectsPost.AIExtractTasks, input, { ...(opts?.quiet ? { suppressErrorToast: true } : {}), params: { tz: browserTZ() } })
   return res.data?.data ?? { enabled: false, tasks: [] }
 }
 
@@ -52,10 +66,12 @@ interface CreateTasksResult {
 export async function createTasksFromExtraction(
   projectUUID: string,
   tasks: ProposedTask[],
+  opts?: { quiet?: boolean },
 ): Promise<CreateTasksResult> {
-  const res = await axiosInstance.post(ProjectsPost.AIExtractTasksCreate, {
-    project_uuid: projectUUID,
-    tasks,
-  })
+  const res = await axiosInstance.post(
+    ProjectsPost.AIExtractTasksCreate,
+    { project_uuid: projectUUID, tasks },
+    opts?.quiet ? ({ suppressErrorToast: true } as never) : undefined,
+  )
   return res.data?.data ?? { created: 0, failed: 0 }
 }

@@ -56,6 +56,20 @@ describe("a board's dot voting", () => {
     expect(toast).toHaveBeenLastCalledWith({ title: "You've used all 2 votes", description: "Take one back to vote for something else.", tone: "info" })
   })
 
+  it("says the votes are used up as a person counts them: your vote, or all 3 votes", () => {
+    for (const [each, said] of [
+      [1, "You've used your vote"],
+      [3, "You've used all 3 votes"],
+    ] as const) {
+      const sam = onBoard(new Y.Doc())
+      act(() => sam.result.current.startVoting(each))
+      act(() => sam.result.current.vote(["a", "b", "c"].slice(0, each)))
+      act(() => sam.result.current.vote(["d"]))
+      expect(sam.result.current.myVotes).toHaveLength(each)
+      expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: said }))
+    }
+  })
+
   it("lets no one vote once the round has ended, or who can only view the board", () => {
     const doc = new Y.Doc()
     const sam = onBoard(doc)

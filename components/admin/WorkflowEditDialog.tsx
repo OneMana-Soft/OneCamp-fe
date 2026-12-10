@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/select";
 import { useFetch } from "@/hooks/useFetch";
 import { useEveryChannel } from "@/components/admin/useEveryChannel"
-import { GetEndpointUrl } from "@/services/endPoints";
+import { AdminGet } from "@/services/endpoints/admin";
 import { useToast } from "@/hooks/use-toast";
 import {
     Plus,
@@ -163,7 +163,7 @@ export function WorkflowEditDialog({ open, workflow, onClose, onSaved }: Props) 
     // Every channel, not the list's first page of 20 (useEveryChannel).
     const { channels } = useEveryChannel();
 
-    const { data: projectData } = useFetch<{ data: ProjectInfoInterface[] }>(GetEndpointUrl.projectListByAdminUID);
+    const { data: projectData } = useFetch<{ data: ProjectInfoInterface[] }>(AdminGet.projectListByAdminUID);
     const projects: ProjectInfoInterface[] = (projectData?.data || []).filter(
         (p) => isZeroEpoch(p.project_deleted_at || ""),
     );

@@ -207,7 +207,7 @@ describe("useThreadFollow", () => {
 describe.each(sheets)("$name long-press sheet", ({ sheet }) => {
   it("offers Follow thread, whether the message has replies yet or not, and closes as it follows", async () => {
     const closed = vi.fn()
-    render(sheet(closed))
+    render(<Provider store={store}>{sheet(closed)}</Provider>)
     const follow = screen.getByRole("button", { name: "Follow thread" })
     await tap(follow)
     expect(put).toHaveBeenCalledWith(FOLLOW, { follow: "on" }, QUIET)
@@ -217,7 +217,7 @@ describe.each(sheets)("$name long-press sheet", ({ sheet }) => {
   it("is busy while the standing loads: it says so, keeps its spinner, takes no tap, then settles to Follow thread", async () => {
     setStanding(undefined)
     const closed = vi.fn()
-    render(sheet(closed))
+    render(<Provider store={store}>{sheet(closed)}</Provider>)
     const row = screen.getByRole("button", { name: "Follow thread" })
     expect(row.getAttribute("aria-busy")).toBe("true")
     expect(row.querySelector(".animate-spin")).not.toBeNull()
@@ -235,7 +235,7 @@ describe.each(sheets)("$name long-press sheet", ({ sheet }) => {
 
   it("offers Unfollow thread for a thread you follow, and unfollows it", async () => {
     setStanding({ root: A, following: true, follow: "on" })
-    render(sheet(() => {}))
+    render(<Provider store={store}>{sheet(() => {})}</Provider>)
     expect(screen.queryByRole("button", { name: "Follow thread" })).toBeNull()
     await tap(screen.getByRole("button", { name: "Unfollow thread" }))
     expect(put).toHaveBeenCalledWith(FOLLOW, { follow: "off" }, QUIET)

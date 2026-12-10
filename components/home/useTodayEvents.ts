@@ -13,6 +13,13 @@ import type { CalendarEventInterface, GetEventsResponse } from "@/types/calendar
 import { classifyEvent, isAllDay, todayRange } from "@/components/home/homeTime"
 import { placeAllByDates } from "@/lib/calendar/allDay"
 
+// lib/calendar/liveEvent's CALENDAR_CHANGED_EVENT: the event panel's save or the calendar options drawer's import or
+// move. Written here so Home holds none of the calendar's cache code (MAIN size ruling, gcal-10; liveEvent.test.ts
+// holds the two equal, eventListsGuard.test.ts the import out).
+const CALENDAR_CHANGED = "onecamp:calendar-changed"
+// Each change once, however many readers of today a page has (the dashboard's glance and its agenda): one read.
+const heard = new WeakSet<Event>()
+
 /** The current time, ticking each minute on the minute. */
 export function useMinute(): Date {
   const [now, setNow] = useState(() => new Date())
@@ -38,6 +45,13 @@ export function useTodayEvents() {
     undefined,
     { refreshInterval: 60_000 },
   )
+  // Events changed outside the calendar (a save in the event panel on Home): today is read again.
+  const { mutate } = res
+  useEffect(() => {
+    const changed = (e: Event) => void (heard.has(e) || (heard.add(e), mutate()))
+    window.addEventListener(CALENDAR_CHANGED, changed)
+    return () => window.removeEventListener(CALENDAR_CHANGED, changed)
+  }, [mutate])
   const events = useMemo<CalendarEventInterface[]>(
     () =>
       // A Google all-day event by its dates (CAL-BUG-2): read as instants it

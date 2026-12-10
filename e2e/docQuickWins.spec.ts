@@ -2,6 +2,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import { docInfo, stubBackend, withStatus } from "./stubbedApp"
 import { CollabRelay } from "./docs/collabRelay"
+import { toast } from "./toasts"
 
 // The docs quick wins (PROGRAM A0, small-details.md §3) in a real browser, on
 // the real doc editor. An empty doc opens its live editor at once (there's no
@@ -116,7 +117,7 @@ test("a deleted doc says so, with Restore for whom the server says may", async (
   await page.getByRole("button", { name: "Restore" }).click()
   expect((await restored).postDataJSON()).toEqual({ doc_uuid: GONE })
   // The toast, and its words read out by the live region: either will do.
-  await expect(page.getByText("Doc restored").first()).toBeVisible()
+  await expect(toast(page, "Doc restored").first()).toBeVisible()
 })
 
 test("a deleted doc offers no Restore to someone who can't, and 404 and a failed network stay what they were", async ({ page }, testInfo) => {

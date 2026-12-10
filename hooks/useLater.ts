@@ -44,9 +44,10 @@ export function useLaterActions() {
   )
 
   const save = useCallback(
-    async (input: SaveLaterInput) => {
+    async (input: SaveLaterInput, how?: { quiet?: boolean }) => {
       const item = await saveLater(input)
       await refresh()
+      if (how?.quiet) return item
       const when = item.remind_at ? reminderLabel(new Date(item.remind_at), new Date()).text : ""
       toast({
         title: "Saved for later",
@@ -58,10 +59,10 @@ export function useLaterActions() {
   )
 
   const remind = useCallback(
-    async (id: string, at: Date | null) => {
+    async (id: string, at: Date | null, how?: { quiet?: boolean }) => {
       await setLaterReminder(id, at)
       await refresh()
-      toast({ title: at ? `Reminder set: ${reminderLabel(at, new Date()).text}` : "Reminder removed" })
+      if (!how?.quiet) toast({ title: at ? `Reminder set: ${reminderLabel(at, new Date()).text}` : "Reminder removed" })
     },
     [refresh, toast],
   )

@@ -97,6 +97,15 @@ export function MovePicker({
           {picker.trouble ? <p className="mb-2 text-ui-sm text-ink-2">{retryingText[picker.trouble]}</p> : null}
           <Skeleton className="h-64 w-full rounded-xl" />
         </div>
+      ) : picker.state === "error" ? (
+        // A refused read, not a closed page: said as one, with Try again (it read "isn't taking bookings now"). In
+        // words and a button: the app's error state, with its drawing, cost a guest's page 19 KB of source.
+        <div role="alert" className="flex flex-col items-start gap-2 px-5 pb-6 pt-4 sm:px-6">
+          <p className="text-ui-sm text-ink-2">Couldn&apos;t load the times.</p>
+          <Button variant="outline" size="sm" className="max-sm:h-11" onClick={picker.reload}>
+            Try again
+          </Button>
+        </div>
       ) : (
         <p className="px-5 pb-6 pt-4 text-ui-sm text-ink-2 sm:px-6">This page isn&apos;t taking bookings now.</p>
       )}

@@ -7,8 +7,8 @@ const cleared: { channel: [string, number][]; chat: [string, number][]; inbox: n
 vi.mock("@/services/unreadCache", () => ({
   clearChannelUnread: (id: string, n: number) => void cleared.channel.push([id, n]),
   clearChatUnread: (id: string, n: number) => void cleared.chat.push([id, n]),
-  recountInbox: () => void cleared.inbox++,
 }))
+vi.mock("@/lib/activity/inboxRecount", () => ({ recountInbox: () => void cleared.inbox++ }))
 const mutated: string[] = []
 vi.mock("@/lib/swrMutate", () => ({ appMutate: (key: string) => void mutated.push(key) }))
 

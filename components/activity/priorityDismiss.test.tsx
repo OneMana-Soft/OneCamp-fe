@@ -81,7 +81,7 @@ vi.mock("next/navigation", () => ({
 }))
 // The Inbox reads the right panel (the reading pane): closed here.
 vi.mock("react-redux", () => ({ useDispatch: () => () => {}, useSelector: () => undefined }))
-vi.mock("@/services/unreadCache", () => ({ recountInbox: () => {} }))
+vi.mock("@/lib/activity/inboxRecount", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/activity/inboxRecount")>()), recountInbox: () => {} }))
 vi.mock("@/components/ai/InboxNudges", () => ({ default: () => null }))
 vi.mock("@/hooks/reactions/useEmojiMartData", () => ({ useEmojiMartData: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))

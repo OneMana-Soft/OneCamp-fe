@@ -93,9 +93,11 @@ const OWN_KEY: Partial<Record<SliceBy, (p: InsightPoint) => string | undefined>>
 const doneOf = (s: InsightSlice) => s.done ?? s.lead.n
 const openOf = (s: InsightSlice) => s.open ?? s.age.n
 
-/** The slices one way, the busiest first: most done, then most open, then by name. */
+/** The slices one way in the server's rank where it sends one (SLA by urgency, V-1180), then the busiest first: most done, then most open, then by name. */
 export function slicesBy(slices: InsightSlice[], by: SliceBy): InsightSlice[] {
-  return slices.filter((s) => s.by === by).sort((a, b) => doneOf(b) - doneOf(a) || openOf(b) - openOf(a) || sliceName(a).localeCompare(sliceName(b)))
+  return slices
+    .filter((s) => s.by === by)
+    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0) || doneOf(b) - doneOf(a) || openOf(b) - openOf(a) || sliceName(a).localeCompare(sliceName(b)))
 }
 
 const SPREAD_HEAD = ["Tasks", "25th percentile (hours)", "Median (hours)", "85th percentile (hours)", "95th percentile (hours)"]

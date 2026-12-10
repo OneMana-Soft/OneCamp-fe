@@ -88,32 +88,32 @@
     "inboxOpenMs": {
       "scenario": "shell",
       "owner": "PL2",
-      "source": "The inbox through the sidebar until its first mention row (its 210 KB of code arrives as the pointer rests on the link). Beta 482460c3d on fixtures, 20 Oct 2026, P-cores, median of 5: 213 at 1x on a computer (load 10 to 19), 624 at 4x on a phone (load 19 to 38). Times above load 16 are inflated: provisional until a quiet rerun. Target: Instant: an open or switch from cache within 100 ms on a computer (the brief's bar; Nielsen's 0.1 s limit for 'instantaneous'; RAIL's 100 ms response), and 300 ms on the 4x phone profile (the chat programme's later 4x target, perf-mobile.md)",
+      "source": "The inbox through the sidebar until its first mention row (its 210 KB of code arrives as the pointer rests on the link). Beta 482460c3d on fixtures, 20 Oct 2026, P-cores, median of 5: 213 at 1x on a computer (load 10 to 19), 624 at 4x on a phone (load 19 to 38). Times above load 16 are inflated: provisional until a quiet rerun. Target: Instant: an open or switch from cache within 100 ms on a computer (the brief's bar; Nielsen's 0.1 s limit for 'instantaneous'; RAIL's 100 ms response), and 300 ms on the 4x phone profile (the chat programme's later 4x target, perf-mobile.md). fluid-02 (6 Dec 2026, its first page read on intent, rows drawn once; median of 3 on a busy host): 76 at 1x on a computer (load 27 to 34; 99, worst 127, at load 26 to 32), 430 at 4x on a phone (load 28 to 32; 738, worst 790, at load 29 to 45)",
       "cpu1": {
-        "max": 280,
+        "max": 140,
         "target": 100,
-        "measured": 213
+        "measured": 76
       },
       "cpu4": {
-        "max": 820,
+        "max": 800,
         "target": 300,
-        "measured": 624
+        "measured": 430
       },
       "enforce": false
     },
     "inboxOpenRenders": {
       "scenario": "shell",
       "owner": "PL2",
-      "source": "Renders to open the inbox (a Radix Tooltip in every row). Beta 482460c3d on fixtures, 20 Oct 2026, P-cores, median of 5: 4072 at 1x on a computer (load 10 to 19), 3502 at 4x on a phone (load 19 to 38). Target: render only what changed (the fluidity method: rows memoised on id-only props, a window of the rows on screen)",
+      "source": "Renders to open the inbox (a Radix Tooltip in every row). Beta 482460c3d on fixtures, 20 Oct 2026, P-cores, median of 5: 4072 at 1x on a computer (load 10 to 19), 3502 at 4x on a phone (load 19 to 38). Target: render only what changed (the fluidity method: rows memoised on id-only props, a window of the rows on screen). fluid-02 (6 Dec 2026, rows memoised and drawn once, Save for later's menu on demand, no emoji catalogue for rows without a reaction): 1665 at 1x on a computer, 858 at 4x on a phone (median of 3)",
       "cpu1": {
-        "max": 4280,
+        "max": 1750,
         "target": 800,
-        "measured": 4072
+        "measured": 1665
       },
       "cpu4": {
-        "max": 3680,
+        "max": 905,
         "target": 800,
-        "measured": 3502
+        "measured": 858
       },
       "enforce": true
     },
@@ -131,27 +131,27 @@
     "searchResultsMs": {
       "scenario": "shell",
       "owner": "DOCS",
-      "source": "Search typed in the palette (a phone's search page): from the last key until a task it found shows (the server answers; a 150 ms round trip on fixtures). Beta 482460c3d on fixtures, 20 Oct 2026, P-cores, median of 5: 321 at 1x on a computer (load 10 to 19), 426 at 4x on a phone (load 19 to 38). Times above load 16 are inflated: provisional until a quiet rerun. Target: Search: results within 100 ms of the last key on a computer, 300 ms on the 4x phone (projects-budgets.proposed.json's command bar; Linear answers from its local store)",
+      "source": "Search typed in the palette (a phone's search page): from the last key until a task it found shows (the server answers; a 150 ms round trip on fixtures). Beta 482460c3d on fixtures, 20 Oct 2026, P-cores, median of 5: 321 at 1x on a computer (load 10 to 19), 426 at 4x on a phone (load 19 to 38). Times above load 16 are inflated: provisional until a quiet rerun. Target: Search: results within 100 ms of the last key on a computer, 300 ms on the 4x phone (projects-budgets.proposed.json's command bar; Linear answers from its local store) Re-measured 6 Dec 2026 (FLUID-SEARCH-2, logs/fluid-search/sum2.txt) with a corrected yardstick: Playwright's keyboard.type held every key down for its delay, the last one too, so the step started looking only after that hold and the key-up (90 + ~12 ms on a computer); the found task was on screen ~810 ms before the last key. The harness now lets the last key go at once (typeAsPerson, a472226ab; main's 10:3x ruling), so the step runs from the last key going down. Quiet (load < 4), web b1eb2460c's build, median of 5: 14 at 1x on a computer (worst 15), 268 at 4x on a phone (worst 305); LIVE wZ40m's build on the same harness 13 and 267. Maxes lowered to what holds: 420 -> 100 at 1x, 560 -> 360 at 4x.",
       "cpu1": {
-        "max": 420,
+        "max": 100,
         "target": 100,
-        "measured": 321
+        "measured": 14
       },
       "cpu4": {
-        "max": 560,
+        "max": 360,
         "target": 300,
-        "measured": 426
+        "measured": 268
       },
       "enforce": false
     },
     "settingsOpenMs": {
       "scenario": "shell",
       "owner": "PL2",
-      "source": "Settings in the app until its first heading (its code loads at the press). Beta 482460c3d on fixtures, 20 Oct 2026, P-cores, median of 5: 373 at 1x on a computer (load 10 to 19), 261 at 4x on a phone (load 19 to 38). Times above load 16 are inflated: provisional until a quiet rerun. Target: Instant: an open or switch from cache within 100 ms on a computer (the brief's bar; Nielsen's 0.1 s limit for 'instantaneous'; RAIL's 100 ms response), and 300 ms on the 4x phone profile (the chat programme's later 4x target, perf-mobile.md)",
+      "source": "Settings in the app until its first heading (its code loads at the press). Beta 482460c3d on fixtures, 20 Oct 2026, P-cores, median of 5: 373 at 1x on a computer (load 10 to 19), 261 at 4x on a phone (load 19 to 38). Times above load 16 are inflated: provisional until a quiet rerun. Target: Instant: an open or switch from cache within 100 ms on a computer (the brief's bar; Nielsen's 0.1 s limit for 'instantaneous'; RAIL's 100 ms response), and 300 ms on the 4x phone profile (the chat programme's later 4x target, perf-mobile.md) Lowered at fluid-14's head cdd0763fa: cpu1 max 490 -> 100 (the target), measured 84, the median of 79-89 on a computer at 1x against LIVE wZ40m (100195584) 109 (103-121) in the same window (FLUID-SETTINGS-2, 6 Dec 2026; one window, load 6-7, load < 4 not reached in 20 min held; heavy.sh --pcore, 5 runs per arm).",
       "cpu1": {
-        "max": 490,
+        "max": 100,
         "target": 100,
-        "measured": 373
+        "measured": 84
       },
       "cpu4": {
         "max": 300,
@@ -226,17 +226,97 @@
     "settingsOpenKB": {
       "scenario": "shell",
       "owner": "PL2",
-      "source": "Script fetched from the press until Settings is useful: about 0 once its page module is warmed ahead (fluid-14; a route prefetch brings only the RSC payload). Median of 5 quiet P-core runs on beta 354028322, 21 Oct 2026, load 0.1-2.7 (FLUIDITY-LEAD-2).",
+      "source": "Script fetched from the press until Settings is useful: about 0 once its page module is warmed ahead (fluid-14; a route prefetch brings only the RSC payload). Median of 5 quiet P-core runs on beta 354028322, 21 Oct 2026, load 0.1-2.7 (FLUIDITY-LEAD-2). Lowered at fluid-14's head cdd0763fa: cpu1 max 90 -> 10 (the target), measured 0 (0 in all 5 runs) on a computer at 1x against LIVE wZ40m (100195584) 0-4 (median 4) in the same window (FLUID-SETTINGS-2, 6 Dec 2026; one window, load 6-7, load < 4 not reached in 20 min held; heavy.sh --pcore, 5 runs per arm).",
       "cpu1": {
-        "max": 90,
+        "max": 10,
         "target": 10,
-        "measured": 85
+        "measured": 0
       },
       "cpu4": {
         "max": 10,
         "target": 10,
         "measured": 9
       }
+    },
+    "settingsOpenRenders": {
+      "scenario": "shell",
+      "owner": "PL2",
+      "source": "Renders to open Settings from the profile menu until its first heading (fluid-14). Web LIVE wZ40jr 92286da69 (tree bt35, BUILD_ID mx7qjn56-o1s7mr) on fixtures, 5 Dec 2026, untimed lab runs (FLUIDITY-66-B88): 1049 and 1051 at 1x on a computer, 136 and 136 at 4x on a phone (1047 and 1045 on a computer at 4x). Max is the base's count, a guard that it never grows; target = max until a package owns its renders: the row's bar is time (settingsOpenMs). Lowered at fluid-14's head cdd0763fa: cpu1 max 1051 -> 964, measured 962 (962 in all 5 runs) on a computer at 1x against LIVE wZ40m (100195584) 959 (FLUID-SETTINGS-2, 6 Dec 2026; one window, load 6-7, load < 4 not reached in 20 min held; heavy.sh --pcore, 5 runs per arm); 964 is the most any run of the head reached (960-964 in untimed lab runs at load 30-38), so the guard holds under load.",
+      "cpu1": {
+        "max": 964,
+        "target": 964,
+        "measured": 962
+      },
+      "cpu4": {
+        "max": 136,
+        "target": 136,
+        "measured": 136
+      },
+      "enforce": false
+    },
+    "rendersPerSearchKey": {
+      "scenario": "shell",
+      "owner": "FL",
+      "source": "React fibers rendered per typed key while 'launch email' is typed: the palette at 90 ms a key at 1x, the phone's /app/search page at 120 ms a key at 4x (searchType step renders / 12). Web bf539d7b4 (fluid-13's base) on fixtures, 26 Nov 2026, surfaces.mjs --only shell, deterministic counts (5 runs equal; l64/conf/num-<arm>-<cpu>x and b81/arms/a0-bt29-1x): 134.6 at 1x, 128.8 at 4x. Searching while typing (fluid-13) may not cost a key more than its base did.",
+      "cpu1": {
+        "max": 134.6,
+        "target": 134.6,
+        "measured": 134.6
+      },
+      "cpu4": {
+        "max": 128.8,
+        "target": 128.8,
+        "measured": 128.8
+      },
+      "enforce": true
+    },
+    "searchCommits": {
+      "scenario": "shell",
+      "owner": "FL",
+      "source": "React commits in the searchType step (12 keys typed, the answer landing; at 4x the page's own load too). Web bf539d7b4 (fluid-13's base) on fixtures, 26 Nov 2026, surfaces.mjs --only shell, deterministic counts (5 runs equal; l64/conf/num-<arm>-<cpu>x and b81/arms/a0-bt29-1x): 42 at 1x, 51 at 4x. 6 Dec 2026 (FLUID-SEARCH-2, V-1828, logs/fluid-search/sum2.txt, quiet, 5 runs): the phone's search page drew an empty commit after every key (Radix ScrollArea's Root re-attached its ref on each render); with web b1eb2460c's fix 44 at 4x on a phone (runs 43-44; 43 at 1x, worst 45), LIVE wZ40m's build 59 (57-59). The computer's 31 is unchanged. 4x lowered 51 -> 46.",
+      "cpu1": {
+        "max": 42,
+        "target": 42,
+        "measured": 42
+      },
+      "cpu4": {
+        "max": 46,
+        "target": 44,
+        "measured": 44
+      },
+      "enforce": true
+    },
+    "searchRequestsPerText": {
+      "scenario": "shell",
+      "owner": "FL",
+      "source": "Requests in the searchType step over the texts its search sent (lib.mjs searchText): a CORS preflight per text, or a second surface asked per text, shows here. Web bf539d7b4 (fluid-13's base) on fixtures, 26 Nov 2026, surfaces.mjs --only shell, deterministic counts (5 runs equal; l64/conf/num-<arm>-<cpu>x and b81/arms/a0-bt29-1x): 4 requests for 1 text at 1x (unifiedSearch GET + its preflight, /ai/search + its preflight), 17 for 1 text at 4x (with the page's load).",
+      "cpu1": {
+        "max": 4,
+        "target": 4,
+        "measured": 4
+      },
+      "cpu4": {
+        "max": 17,
+        "target": 17,
+        "measured": 17
+      },
+      "enforce": true
+    },
+    "searchKeyP95Ms": {
+      "scenario": "shell",
+      "owner": "FL",
+      "source": "Input to next paint per typed key in the searchType step, p95. Web bf539d7b4 (fluid-13's base) on fixtures, 26 Nov 2026, surfaces.mjs --only shell, timed (l64/conf/num-<arm>-<cpu>x and b81/arms/a0-bt29-1x): 32 at 1x, 56 at 4x (MAIN 26 Nov: tip 96 at 4x is a regression). A time: printed against its max until it holds on a quiet P-core slot.",
+      "cpu1": {
+        "max": 32,
+        "target": 32,
+        "measured": 32
+      },
+      "cpu4": {
+        "max": 56,
+        "target": 56,
+        "measured": 48
+      },
+      "enforce": false
     }
   }
 }

@@ -100,3 +100,24 @@ describe("the filters at the top of a text", () => {
   })
 })
 
+// linear-31 and asana-13: OR groups as one chip, and a compare written after the colon.
+describe("OR groups and compares in chips", () => {
+  it("lists each OR group at the top with its choices and the one field they share", async () => {
+    const { topGroupList, topModifierList } = await import("@/lib/search/query")
+    const [g] = topGroupList("bug (status:done OR -status:canceled) from:me")
+    expect(g.span).toEqual([4, 37])
+    expect(g.members.map((m) => m.text)).toEqual(["status:done", "-status:canceled"])
+    // A negated choice isn't the same filter: no one field.
+    expect(g.field).toBeUndefined()
+    expect(topGroupList("(from:@a OR from:@b)")[0].field).toBe("from")
+    expect(topGroupList("bug from:me")).toEqual([])
+    expect(topModifierList("priority:>=high")[0]).toMatchObject({ field: "priority", op: ">=", values: ["high"] })
+  })
+
+  it("adds a choice inside a group's brackets, or brackets one that had none", async () => {
+    const { addToGroup, setModifier } = await import("@/lib/search/query")
+    expect(addToGroup("bug (status:done OR status:todo) x", [4, 32], "status", "in_review")).toBe("bug (status:done OR status:todo OR status:in_review) x")
+    expect(addToGroup("from:@a OR from:@b", [0, 18], "from", "@c")).toBe("(from:@a OR from:@b OR from:@c)")
+    expect(setModifier("launch priority:low", "priority", "high", ">=")).toBe("launch priority:>=high")
+  })
+})

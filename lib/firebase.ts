@@ -57,12 +57,10 @@ export const getFCMToken = async (): Promise<string | null> => {
   if (!messaging) return null;
 
   try {
-    // 1. Request notification permission explicitly (required on mobile PWA)
-    const permission = await Notification.requestPermission();
-    if (permission !== 'granted') {
-      console.warn('[FCM] Notification permission denied');
-      return null;
-    }
+    // 1. Only once a person has allowed push, from a press (lib/push/askPush): asked
+    // here, on every load and tab return, Safari and Firefox refused it, and an
+    // iPhone never got push (UX review 7 Dec, A14).
+    if (Notification.permission !== 'granted') return null;
 
     // 2. The app's one worker (lib/pwa/serviceWorker): push and the pages kept
     // offline share its scope and its address, so registering it at the root

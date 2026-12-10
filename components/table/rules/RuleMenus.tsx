@@ -417,7 +417,7 @@ function FilterRow({ fields, rule, onChange, onRemove, others }: { fields: Table
                     aria-label="Me, whoever opens the view"
                     data-touch-target=""
                     onClick={() => set(ME)}
-                    className="absolute inset-y-1 right-1 rounded-md px-1.5 text-ui-xs font-medium text-brand-text hover:bg-hover"
+                    className="absolute inset-y-1 right-1 rounded-md px-1.5 text-meta font-medium text-brand-text hover:bg-hover"
                   >
                     Me
                   </button>

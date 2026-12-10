@@ -17,6 +17,7 @@
 import React, { useState, useEffect, useCallback } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { useToast } from "@/hooks/use-toast"
+import { useConfirm } from "@/hooks/useConfirm"
 import { CalendarClock, Loader2, Check, Users, AlertTriangle } from "@/lib/icons"
 import {
   proposeReschedule,
@@ -75,7 +76,24 @@ const RescheduleDialog: React.FC<{
     }
   }, [open, eventUUID, load])
 
-  const pick = async (c: ScheduleCandidate) => {
+  const confirm = useConfirm()
+  // A slot moves the meeting for everyone invited and in a linked Google
+  // Calendar, so a tap asks first, saying how many are told (UX review A13);
+  // the header's promise, "nothing changes until confirm", is kept. The
+  // dialog lists their names; the confirm counts them, so this lazy dialog
+  // takes no copy of nameList (size rule: no module gains a copy).
+  const pick = (c: ScheduleCandidate) => {
+    const n = result?.participants.length ?? 0
+    confirm({
+      title: "Move this meeting for everyone?",
+      description: `It moves to ${formatSlot(c.start, c.end)}${n ? `, and ${n === 1 ? "the person on it sees" : `all ${n} people on it see`} the new time` : ""}. A linked Google Calendar moves too.`,
+      confirmText: "Move meeting",
+      cancelText: "Keep the time",
+      onConfirm: () => move(c),
+    })
+  }
+
+  const move = async (c: ScheduleCandidate) => {
     setConfirming(c.start)
     try {
       await confirmReschedule({

@@ -1,6 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { pinTestClock } from "@/lib/testing/testClock"
+
+// The widgets' chart code (V-1320), held until code.come() in the first test: a dashboard whose figures land before it
+// keeps its loading look, and no chart shows its room first. The tests after it have the code in.
+const code = vi.hoisted(() => {
+  let come!: () => void
+  const held = new Promise<void>((resolve) => (come = resolve))
+  return { held, come }
+})
+vi.mock("@/components/charts/SvgChart", async (real) => {
+  await code.held
+  return real()
+})
 
 // The dashboards page's states and a keeper's changes (B9-b3, CR-B4 M3), with
 // its reads mocked: a list or a dashboard that can't be read offers Try again;
@@ -32,6 +44,7 @@ const widgetDialog = vi.fn()
 vi.mock("@/components/dashboards/WidgetDialog", () => ({ WidgetDialog: (p: unknown) => (widgetDialog(p), null) }))
 
 import { DashboardsPage } from "@/components/dashboards/DashboardsPage"
+import { warmSvgChart } from "@/components/charts/svgChartPart"
 
 pinTestClock()
 
@@ -86,7 +99,62 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+describe("a dashboard's charts", () => {
+  const T = "a0000000-0000-4000-8000-000000000003"
+  /** A dashboard of one throughput chart, its figures already in. */
+  function withThroughput() {
+    const throughput = { id: T, kind: "throughput", title: "", query: { weeks: 2 }, x: 0, y: 0, w: 6, h: 4 }
+    const weekly = { weeks: ["2026-10-26", "2026-11-02"], done: [3, 5], added: [4, 2] }
+    lists.mockReturnValue(listAnswer())
+    one.mockReturnValue(oneAnswer({ widgets: [throughput], results: [{ id: T, kind: "throughput", data: weekly }] }))
+  }
+
+  it("keep the grid's loading look until their code is in, beside figures that came first: no chart shows its room", async () => {
+    withThroughput()
+    const { container } = render(<DashboardsPage />)
+    const grid = container.querySelector("[data-dashboard-grid]")
+    expect(container.querySelector("[data-chart-room]")).toBeNull()
+    expect(grid?.getAttribute("aria-busy")).toBe("true")
+    code.come()
+    await waitFor(() => expect(container.querySelector(`[data-widget-id="${T}"] figure[data-svg-chart]`)).not.toBeNull())
+    expect(container.querySelector("[data-chart-room]")).toBeNull()
+    expect(grid?.hasAttribute("aria-busy")).toBe(false)
+  })
+
+  it("stop the grid's loading look when their code can't come: the chart says so, and Try again draws it", async () => {
+    // A fresh page, so the chart's code isn't in yet, and the chart's import fails till it's allowed again (V-1320, CR-511
+    // F1). A chart drawn after a failure asks once more as it mounts, so the import keeps failing till Try again.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    let fail = true
+    vi.resetModules()
+    vi.doMock("@/components/charts/SvgChart", async (real) => {
+      if (fail) throw new TypeError("Failed to fetch dynamically imported module")
+      return real()
+    })
+    const fresh = await import("@/components/dashboards/DashboardsPage")
+    expect(fresh.DashboardsPage).not.toBe(DashboardsPage)
+    withThroughput()
+    const { container } = render(<fresh.DashboardsPage />)
+    const grid = container.querySelector("[data-dashboard-grid]")
+    expect(grid?.getAttribute("aria-busy")).toBe("true")
+    await waitFor(() => expect(grid?.hasAttribute("aria-busy")).toBe(false))
+    const widget = container.querySelector(`[data-widget-id="${T}"]`) as HTMLElement
+    const again = await within(widget).findByRole("button", { name: "Try again" })
+    expect(widget.querySelector("[data-chart-failed]")?.textContent).toContain("Couldn't load this chart")
+    fail = false
+    fireEvent.click(again)
+    await waitFor(() => expect(widget.querySelector("figure[data-svg-chart]")).not.toBeNull())
+    expect(widget.querySelector("[data-chart-failed], [data-chart-room]")).toBeNull()
+    warn.mockRestore()
+  })
+})
+
 describe("the dashboards page", () => {
+  beforeAll(async () => {
+    code.come()
+    await warmSvgChart()
+  })
+
   it("offers Try again when the list can't be read, and reads it again", () => {
     const l = listAnswer({ lists: undefined, isError: true })
     lists.mockReturnValue(l)

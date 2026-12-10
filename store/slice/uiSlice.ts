@@ -1,8 +1,11 @@
 import type { AttachmentSource } from "@/lib/addOns/core";
+import type { ExtractTasksOpen } from "@/services/taskExtractService";
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { AttachmentMediaReq } from "@/types/attachment";
 import type { TaskDraft, TaskSource } from "@/lib/task/messageToTask";
+import type { AddRequestData } from "@/components/customers/AddRequestDialog";
 import type { RecordingPlayerInterface } from "@/types/recordingPlayer";
+import type { ForwardSource } from "@/lib/chat/forwardSource";
 
 // Re-using types from fragmented slices
 
@@ -38,7 +41,9 @@ interface RootUIState {
   docShare: DocShareUIState;
   docUpdateTitle: SingleUIState;
   createChatMessage: SingleUIState;
-  forwardMessage: SingleUIState;
+  forwardMessage: SingleUIState<ForwardSource | null>;
+  // "Add as a request" (linear-25): the quote, where it was said, and the task when the entry point knows it.
+  customerRequest: SingleUIState<AddRequestData | null>;
   attachmentLightbox: SingleUIState;
   confirmAlert: SingleUIState;
   recordingPlayer: SingleUIState;
@@ -52,8 +57,8 @@ interface RootUIState {
   boardShare: SingleUIState<{ boardId: string }>;
   boardViewers: SingleUIState<{ boardId: string }>;
   docViewers: SingleUIState<{ docId: string }>;
-  extractTasks: SingleUIState<{ sourceType: "channel" | "dm" | "group" | "meeting" | "text"; sourceId?: string }>;
-  
+  extractTasks: SingleUIState<ExtractTasksOpen>;
+
   // Admin card dialogs
   webhookCreate: SingleUIState;
   webhookEdit: SingleUIState<{ id: string; name: string; description?: string; type: "incoming" | "outgoing"; target_url?: string; bot_name: string; events?: string; is_active: boolean }>;
@@ -67,7 +72,7 @@ interface RootUIState {
   askApproval: SingleUIState<{ taskId: string }>;
   githubBulkLinkTask: SingleUIState<{ taskIds: string[] }>;
   createBranch: SingleUIState<{ taskId: string; taskName: string }>;
-  
+
   // Drawers/Sheets
   orgProfileDrawer: SingleUIState;
   userProfileDrawer: SingleUIState;
@@ -120,7 +125,8 @@ const initialState: RootUIState = {
   docShare: { isOpen: false, docId: "" },
   docUpdateTitle: { isOpen: false, data: { title: "", docId: "" } },
   createChatMessage: { isOpen: false, data: null },
-  forwardMessage: { isOpen: false, data: { chatUUID: "", chatMessageID: "", groupChatMsgID: "", channelUUID: "", postUUID: "" } },
+  forwardMessage: { isOpen: false, data: null },
+  customerRequest: { isOpen: false, data: null },
   attachmentLightbox: { isOpen: false, data: { allMedia: [] as AttachmentMediaReq[], mediaGetUrl: "", media: {} as AttachmentMediaReq, source: undefined as undefined | AttachmentSource } },
   confirmAlert: { isOpen: false, data: { title: "", description: "", confirmText: "Confirm", onConfirm: () => {} } },
   recordingPlayer: { isOpen: false, data: null as RecordingPlayerInterface | null },
@@ -149,7 +155,7 @@ const initialState: RootUIState = {
   askApproval: { isOpen: false, data: { taskId: "" } },
   githubBulkLinkTask: { isOpen: false, data: { taskIds: [] as string[] } },
   createBranch: { isOpen: false, data: { taskId: "", taskName: "" } },
-  
+
   // Drawers/Sheets
   orgProfileDrawer: { isOpen: false, data: null },
   userProfileDrawer: { isOpen: false, data: null },

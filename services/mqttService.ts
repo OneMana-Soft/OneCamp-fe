@@ -353,6 +353,8 @@ interface msgChatComment {
     message_id: string
     chat_grp_id: string
     created_at: string
+    /** When an update is an edit, the server's time of it; absent for a change that is no edit (a link preview taken off, chat P4). */
+    updated_at?: string
     body_text: string
     comment_uuid: string
     user_uuid: string
@@ -367,6 +369,8 @@ interface msgPostCommentInterface {
     post_id: string
     channel_id: string
     created_at: string
+    /** When an update is an edit, the server's time of it; absent for a change that is no edit (a link preview taken off, chat P4). */
+    updated_at?: string
     body_text: string
     comment_uuid: string
     user_uuid: string

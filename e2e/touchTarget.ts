@@ -40,16 +40,25 @@ export type TouchProbe = { name: string; width: number; height: number; hits: nu
  * probed at its centre and `reach` px out on all four sides: a probe counts when what's met there is the control or
  * what it holds. A control a finger fully meets scores 5. With `scroll`, each control is first scrolled into view
  * (as a finger would scroll a sheet to it), so a long sheet's controls below its fold are held to a finger too.
+ * A parent clips only what it holds, as the browser does: a fixed box is held by the screen (or by a parent with a
+ * transform, filter or containment), an absolute one by its nearest positioned parent. So a sheet drawn out of a
+ * clipping parent, the board's Library out of Excalidraw's canvas box, is probed whole: its header too (V-1296).
  */
 export type ProbeOptions = { reach?: number; scroll?: boolean }
 export function probeTouch(scope: Locator, selector: string, { reach = REACH, scroll = false }: ProbeOptions = {}): Promise<TouchProbe[]> {
   return scope.evaluate(
     (root, [sel, r, scroll]) => {
+      const holdsFixed = (s: CSSStyleDeclaration) =>
+        s.transform !== "none" || s.perspective !== "none" || s.filter !== "none" || s.backdropFilter !== "none" ||
+        /paint|layout|strict|content/.test(s.contain) || /transform|perspective|filter/.test(s.willChange)
       const inView = (el: Element) => {
         const b = el.getBoundingClientRect()
         if (!b.width || !b.height || getComputedStyle(el).visibility === "hidden") return false
+        let position = getComputedStyle(el).position
         for (let p = el.parentElement; p; p = p.parentElement) {
           const s = getComputedStyle(p)
+          if (position === "fixed" ? !holdsFixed(s) : position === "absolute" && s.position === "static" && !holdsFixed(s)) continue
+          position = s.position
           if (s.overflowX === "visible" && s.overflowY === "visible") continue
           const c = p.getBoundingClientRect()
           if (b.left < c.left - 1 || b.right > c.right + 1 || b.top < c.top - 1 || b.bottom > c.bottom + 1) return false

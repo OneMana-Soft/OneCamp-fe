@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { useListMoving } from "@/lib/ui/scrollState"
 import { SeparatorPill } from "@/components/separator/separatorPill"
 import { debounceUtil } from "@/lib/utils/helpers/debounce"
@@ -17,7 +18,8 @@ import { listKeyAction } from "@/components/message/listKeys";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { ix } from "@/lib/ui/interactive"
 import { ErrorState } from "@/components/ui/error-state";
-import { highlightMessage } from "@/lib/utils/scrollToMessage";
+import { highlightMessage, messageDomId, registerMessageJumper } from "@/lib/utils/scrollToMessage";
+import { useMountedRows } from "@/components/message/mountedRows";
 import { clockTime } from "@/lib/utils/date/clock";
 
 interface MessageRowProps<T> extends RowMeta {
@@ -38,6 +40,27 @@ function MessageRowImpl<T>({ data, priority, isLast, continued, arrived, renderI
 }
 const MemoizedMessageItem = React.memo(MessageRowImpl) as typeof MessageRowImpl
 
+
+/** The rows drawn either side of the screen, as the reader nears them: about half a screen of messages. */
+const OVERSCAN = 6
+
+/** The rows a screen can hold at most (a tall screen of one-line messages): a conversation you come back to mounts them at once. */
+const SCREEN_ROWS = 24
+
+/**
+ * Lights a message up once it is drawn, trying for a few frames (a jump's row mounts as the list gets there).
+ * Only this list goes to a message it holds but hasn't drawn, so this lives beside it (6 Dec 2026), not in
+ * lib/utils/scrollToMessage, which every page that links to a message ships (the doc comment, task and
+ * message pages mount no message list).
+ */
+function highlightWhenDrawn(uuid: string, frames = 20): void {
+    if (typeof document === "undefined") return
+    const step = (left: number) => {
+        if (document.getElementById(messageDomId(uuid))) highlightMessage(uuid)
+        else if (left > 0) requestAnimationFrame(() => step(left - 1))
+    }
+    requestAnimationFrame(() => step(frames))
+}
 
 /** The gap between the pill and the composer on a phone (the pill's bottom-3 elsewhere). */
 const PILL_GAP = 12
@@ -115,11 +138,13 @@ export const MessageListVirtua = <T,>({
                                           label,
                                           rowLabel,
                                           isOwn,
+                                          upEdits,
                                           retryOlder,
                                           anchor,
                                           timeOf,
                                           onMarkRead,
                                           unreadKnown = true,
+                                          idOf,
                                       }: Omit<VirtualizedListProps<T>, 'onScroll'> & {
                                           initialTopMostItemIndex?: number,
                                           initialScrollOffsetFromTop?: number,
@@ -148,6 +173,13 @@ export const MessageListVirtua = <T,>({
                                           /** Whether the reader sent it: their own sends are never announced. */
                                           isOwn?: (item: T) => boolean,
                                           /**
+                                           * Whether Up in the empty composer edits it (messageFocusKeys: the
+                                           * reader's newest message row, never a system line written from them
+                                           * or a send that failed): the newest such row is kept mounted. Falls
+                                           * back to isOwn.
+                                           */
+                                          upEdits?: (item: T) => boolean,
+                                          /**
                                            * Set when the older page failed: the list says so with Try again where the
                                            * conversation's start would be, and asks for no more (SD-BUG-1).
                                            */
@@ -165,6 +197,12 @@ export const MessageListVirtua = <T,>({
                                           onMarkRead?: () => void,
                                           /** Whether the unread count is known. */
                                           unreadKnown?: boolean,
+                                          /**
+                                           * A message's own id, which a quoted reply names: a jump to one
+                                           * the list holds but hasn't drawn goes through the list
+                                           * (lib/utils/scrollToMessage's jumpers).
+                                           */
+                                          idOf?: (item: T) => string | undefined,
                                       }) => {
     const scrollerRef = useRef<HTMLDivElement>(null)
     useListMoving(scrollerRef)
@@ -202,9 +240,43 @@ export const MessageListVirtua = <T,>({
     // Each message's summary, worked out once per message (an edited one is
     // a new object): the list renders on every scroll.
     const labels = useMemo(() => new WeakMap<object, string>(), [rowLabel])
-    // Every row, kept mounted (below).
-    const everyRow = useMemo(() => Array.from({ length: items.length }, (_, i) => i), [items.length])
-    const labelOf = (data: T | undefined): string | undefined => {
+    // The rows kept mounted (below): every row seen, a link's message, and
+    // your newest, which Up in the empty composer edits (messageFocusKeys).
+    // Up edits your newest message row, so a system line the server wrote
+    // from you (a pin, a rename) or a send that failed is passed over: kept
+    // instead, it left the message Up edits unmounted, and Up did nothing or
+    // opened the oldest loaded message (6 Dec 2026).
+    const lastOwnKey = useMemo(() => {
+        const edits = upEdits ?? isOwn
+        if (!edits) return undefined
+        for (let i = items.length - 1; i >= 0; i--) {
+            const item = items[i]
+            if (item.type === "item" && item.data !== undefined && edits(item.data)) return item.key
+        }
+        return undefined
+    }, [items, isOwn, upEdits])
+    // A conversation you come back to opens where you left it (restoring,
+    // below), and the rows of that screen mount together, in the list's first
+    // draw (6 Dec 2026). The browser measures rows it is given together; one
+    // the virtualiser asks for while it takes those measures waits for the
+    // next frame, so the screen was painted with some rows at a guessed
+    // height and the rows under them moved when they measured: the newest
+    // message dropped 207 px on coming back to a channel (layout shift 0.014;
+    // 0 when every row was kept mounted). The rows from the one you left at
+    // the top, a screenful at most, to the end.
+    // Opening at the end, the same for the last screenful (6 Dec 2026), and
+    // a screenful near the end when you left it there: measured in the first
+    // draw, these tell the virtualiser how tall rows are before it scrolls,
+    // so it lands on the end in one go. On its estimate (40 px a row) it went
+    // there by the rows it drew on the way and then kept, 18 above the screen
+    // of 60 px rows (rowsStayMounted.test). Not for a link's message.
+    const openKeys = useMemo(() => {
+        if (anchor) return []
+        const from = Math.max(0, Math.min(restoring ? initialTopMostItemIndex! : items.length, items.length - SCREEN_ROWS))
+        return items.slice(from, from + SCREEN_ROWS).map((i) => i.key)
+    }, [anchor, restoring, items, initialTopMostItemIndex])
+    const rows = useMountedRows(items, [anchor, lastOwnKey, ...openKeys])
+    const labelOf = useCallback((data: T | undefined): string | undefined => {
         if (!rowLabel || data === undefined) return undefined
         const key = data as unknown as object
         let said = labels.get(key)
@@ -213,7 +285,7 @@ export const MessageListVirtua = <T,>({
             labels.set(key, said)
         }
         return said
-    }
+    }, [labels, rowLabel])
     // What a screen reader is told of messages arriving live, wherever the
     // reader is in the list (SD-54): a backlog, a page and your own sends say
     // nothing (arrivedKeys). The zero-width mark makes a repeat a change.
@@ -268,11 +340,17 @@ export const MessageListVirtua = <T,>({
     // The conversation's beginning heads it once nothing older is left to load;
     // an older page that failed says so in its place, with Try again, never
     // that the conversation begins there (SD-BUG-1).
-    const startNode = retryOlder && !olderMessageLoading && items.length > 0
-        ? <div data-older-failed=""><ErrorState compact subject="older messages" onRetry={retryOlder} /></div>
+    // Made once for what it shows, as the rows are (rowElements, below).
+    const heading = retryOlder && !olderMessageLoading && items.length > 0
+        ? "failed"
         : start && !hasOldMessage && !olderMessageLoading && items.length > 0
-            ? <div data-conversation-start="">{start}</div>
+            ? "start"
             : null
+    const startNode = useMemo(() => heading === "failed"
+        ? <div data-older-failed=""><ErrorState compact subject="older messages" onRetry={retryOlder} /></div>
+        : heading === "start"
+            ? <div data-conversation-start="">{start}</div>
+            : null, [heading, retryOlder, start])
 
     const toBottom = useCallback(() => {
         if (!ref.current || items.length === 0) return
@@ -333,13 +411,46 @@ export const MessageListVirtua = <T,>({
     }, [items, ref, hasOldMessage, hasNewMessage, olderMessageLoading, newMessageLoading, fetchOlderMessage, fetchNewMessage]);
 
     // Coming back to a conversation: where the reader left it, once it is there.
-    const [hasRestored, setHasRestored] = useState(false)
-    useEffect(() => {
-        if (!hasRestored && restoring && ref.current && items.length > 0) {
-            ref.current.scrollToIndex(initialTopMostItemIndex!, { align: "start", offset: initialScrollOffsetFromTop || 0 })
-            setHasRestored(true)
+    // WHERE THE LIST FIRST DRAWS (fluid-03, 6 Dec 2026). The virtualiser draws
+    // its first rows at the top of what is loaded (offset 0), before it has
+    // measured anything, and it has no option to start elsewhere (virtua
+    // 0.41: the range is worked out in its render, from the scroll offset its
+    // scroll events report, and the overscan is fixed when it is made). The
+    // list went to its end later, on the content's ResizeObserver, and to
+    // where you left it in an effect after paint, so every open also mounted
+    // the top of the page and kept it: rows 0 to 17 of a channel's 50, about
+    // half of a switch's renders, rows nobody saw. Now the list goes to its
+    // place as it first draws with rows (here, in a layout effect), and until
+    // the virtualiser has scrolled there (its first scroll event) a row it
+    // draws that isn't kept is an empty stand-in (rowElements): the top rows
+    // of that first draw never mount. A list that fits its screen, or one
+    // placed at its top, doesn't move, so its first draw is its place; a frame
+    // later the list counts as placed whatever happened, before it paints.
+    const [placed, setPlaced] = useState(() => !!anchor)
+    const placedRef = useRef(placed)
+    const place = useCallback(() => {
+        if (placedRef.current) return
+        placedRef.current = true
+        flushSync(() => setPlaced(true))
+    }, [])
+    useLayoutEffect(() => {
+        const v = ref.current
+        const scroller = scrollerRef.current
+        // Once placed, never again; until then, what is loaded changing places
+        // it again (the end it went to moved), as cheap as the first time.
+        if (placedRef.current || !v || !scroller || items.length === 0) return
+        // A link's message: its own effect (below) takes the list there.
+        if (anchor) return
+        const offset = restoring ? v.getItemOffset(initialTopMostItemIndex!) + (initialScrollOffsetFromTop || 0) : Infinity
+        if (restoring) v.scrollToIndex(initialTopMostItemIndex!, { align: "start", offset: initialScrollOffsetFromTop || 0 })
+        else toBottom()
+        if (scroller.scrollHeight <= scroller.clientHeight || offset <= 0) {
+            placedRef.current = true
+            setPlaced(true)
+            return
         }
-    }, [restoring, initialTopMostItemIndex, initialScrollOffsetFromTop, hasRestored, items.length, ref])
+        requestAnimationFrame(place)
+    }, [restoring, initialTopMostItemIndex, initialScrollOffsetFromTop, items.length, ref, anchor, toBottom, place])
 
     // A link's message: once its row is in the list, the list goes to it and it
     // lights up. Until the reader takes the list (a wheel, a touch, a key),
@@ -359,6 +470,24 @@ export const MessageListVirtua = <T,>({
         ref.current.scrollToIndex(index, { align: "center" })
         if (first) requestAnimationFrame(() => highlightMessage(anchor))
     }, [anchor, items, ref])
+
+    // A quoted message the list holds but hasn't drawn (useMountedRows): the
+    // list goes to it, its row kept mounted from the jump on, and lights it
+    // once it is drawn. An instant jump, as a far one to the newest is (C17).
+    // The list draws again so the virtualiser sees the row kept, wherever the jump lands.
+    const [, setJumpedTo] = useState<string>()
+    const revealRow = rows.reveal
+    useEffect(() => registerMessageJumper((uuid) => {
+        const v = ref.current
+        if (!v) return false
+        const item = items.find((i) => i.type === "item" && (i.key === uuid || (i.data !== undefined && idOf?.(i.data) === uuid)))
+        const at = item ? revealRow(item.key) : -1
+        if (at < 0) return false
+        setJumpedTo(uuid)
+        v.scrollToIndex(at, { align: "center" })
+        highlightWhenDrawn(uuid)
+        return true
+    }), [items, idOf, ref, revealRow])
 
     // Messages added at the end: followed when at the bottom, counted when not.
     const lastKey = items.length ? items[items.length - 1].key : undefined
@@ -490,6 +619,60 @@ export const MessageListVirtua = <T,>({
         }
     }, [])
 
+    // THE ROWS' ELEMENTS (fluid-04, 6 Dec 2026), made again only when what
+    // they show changes. The list draws again as the reader scrolls (the jump
+    // pill, the floating day, the banner) and as a panel opens beside it, and
+    // each draw made every row's element anew, which re-rendered every one of
+    // the virtualiser's items: 356 renders as a thread opened beside a
+    // channel read back by six pages, the list's own scroll state their
+    // origin. The unread line reads the scroll state, so it is made on each
+    // draw (null here; the Virtualizer's children, below).
+    const rowElements = useMemo(() => items.map((item, index) => {
+        // Until the list is placed, a row that isn't kept is an empty stand-in
+        // with its key (where the list first draws, above): the virtualiser's
+        // first draw is at the top of the page, which the list is leaving.
+        if (!placed && !rows.keeps.has(index)) return <div key={item.key} data-row-key={item.key} />
+        // The beginning rides on the first row (a virtual item of its
+        // own would shift every index the list scrolls by).
+        // Each row is a list item; the beginning (or the failed page)
+        // is one of its own above the first.
+        const head = index === 0 && startNode ? <div role="listitem">{startNode}</div> : null
+        if (item.type === "separator") {
+            return (
+                <div key={item.key} ref={rows.mountRef} data-row-key={item.key}>
+                    {head}
+                    <div role="listitem"><SeparatorPill>{getDateHeading(item.date!)}</SeparatorPill></div>
+                </div>
+            )
+        }
+        if (item.type === "unread") return null
+        if (item.type === "shared") {
+            return (
+                <div key={item.key} ref={rows.mountRef} data-row-key={item.key}>
+                    {head}
+                    <div role="listitem"><SharedHistoryHeading /></div>
+                </div>
+            )
+        }
+        const meta = rowMeta(index, items.length, item.continued, arrived.has(item.key))
+        return (
+            <div key={item.key} ref={rows.mountRef} data-row-key={item.key}>
+                {head}
+                <div role="listitem" aria-label={labelOf(item.data)}>
+                    <MemoizedMessageItem
+                        data={item.data!}
+                        priority={meta.priority}
+                        isLast={meta.isLast}
+                        continued={meta.continued}
+                        arrived={meta.arrived}
+                        renderItem={renderItem}
+                        raw={rawText?.(item.data!)}
+                    />
+                </div>
+            </div>
+        )
+    }), [items, startNode, getDateHeading, rows.mountRef, rows.keeps, placed, arrived, labelOf, renderItem, rawText])
+
     // Page Up and Down, Home and End on the viewport (listKeys): the keyboard's
     // way through the history, without tabbing through every message.
     const onViewportKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -595,17 +778,26 @@ export const MessageListVirtua = <T,>({
                 ref={ref}
                 scrollRef={scrollerRef}
                 shift={shift}
-                // Every message stays mounted: a jump to a quoted message
-                // finds it in the page, and a message's own height never has
+                // Every message stayed mounted: a jump to a quoted message
+                // found it in the page, and a message's own height never had
                 // to be guessed. Overscan alone didn't keep them: the
                 // virtualiser keeps it only ahead of a scroll, so scrolling
                 // down took out every row above the screen and they all
                 // mounted afresh when it stopped (opening a thread at the foot
                 // of a channel read back by six pages remounted 341 rows,
-                // 8,383 components: fluid-04, 20 Oct).
-                overscan={500}
-                keepMounted={everyRow}
+                // 8,383 components: fluid-04, 20 Oct). Since 6 Dec a row
+                // mounts when it first comes on screen and stays mounted
+                // (useMountedRows): no row behind a scroll mounts afresh, and
+                // opening a conversation mounts the rows on screen, not every
+                // row it loaded (fluid-03: 50 a channel, 60 a DM). A jump to
+                // a quoted message the list hasn't drawn goes through the
+                // list (registerMessageJumper, above). The overscan is half a
+                // screen of rows either side, drawn as the reader nears them.
+                overscan={OVERSCAN}
+                keepMounted={rows.kept}
                 onScroll={(offset) => {
+                    // The first scroll is the list reaching its place: its rows are drawn in full.
+                    if (!placedRef.current) place()
                     if (onScroll && ref.current) {
                         const index = ref.current.findStartIndex()
                         if (index !== -1 && items[index]) {
@@ -652,51 +844,15 @@ export const MessageListVirtua = <T,>({
                     if (fromBottom <= 200 && hasNewMessage && !newMessageLoading) fetchNewMessage()
                 }}
             >
-                {items.map((item, index) => {
-                    // The beginning rides on the first row (a virtual item of its
-                    // own would shift every index the list scrolls by).
-                    // Each row is a list item; the beginning (or the failed page)
-                    // is one of its own above the first.
+                {rowElements.map((row, index) => {
+                    if (row) return row
+                    // The unread line, made on every draw: it reads the scroll state.
+                    const item = items[index]
                     const head = index === 0 && startNode ? <div role="listitem">{startNode}</div> : null
-                    if (item.type === "separator") {
-                        return (
-                            <div key={item.key}>
-                                {head}
-                                <div role="listitem"><SeparatorPill>{getDateHeading(item.date!)}</SeparatorPill></div>
-                            </div>
-                        )
-                    }
-                    if (item.type === "unread") {
-                        return (
-                            <div key={item.key}>
-                                {head}
-                                {lineRead ? null : <div role="listitem"><UnreadDivider count={unreadCount} seen={isScrolledToBottom && !scrolling} /></div>}
-                            </div>
-                        )
-                    }
-                    if (item.type === "shared") {
-                        return (
-                            <div key={item.key}>
-                                {head}
-                                <div role="listitem"><SharedHistoryHeading /></div>
-                            </div>
-                        )
-                    }
-                    const meta = rowMeta(index, items.length, item.continued, arrived.has(item.key))
                     return (
-                        <div key={item.key}>
+                        <div key={item.key} ref={rows.mountRef} data-row-key={item.key}>
                             {head}
-                            <div role="listitem" aria-label={labelOf(item.data)}>
-                                <MemoizedMessageItem
-                                    data={item.data!}
-                                    priority={meta.priority}
-                                    isLast={meta.isLast}
-                                    continued={meta.continued}
-                                    arrived={meta.arrived}
-                                    renderItem={renderItem}
-                                    raw={rawText?.(item.data!)}
-                                />
-                            </div>
+                            {lineRead ? null : <div role="listitem"><UnreadDivider count={unreadCount} seen={isScrolledToBottom && !scrolling} /></div>}
                         </div>
                     )
                 })}

@@ -32,8 +32,13 @@ import { unanswered } from "@/lib/http/answered"
 import { AxiosError, type AxiosInstance, type AxiosResponse, type InternalAxiosRequestConfig } from "axios"
 import { offlineIdsIn as idsIn } from "@/lib/offline/offlineId"
 import { TASK_CREATES, TASK_WRITES } from "@/lib/offline/tasks"
-import { errorToastCopy, shownRecently } from "@/lib/utils/errorToast"
-import { toast } from "@/hooks/use-toast"
+import { refusedWriteCopy } from "@/lib/utils/errorToast"
+// Every failed write this says goes through the client's one arbiter (lib/http/writeFailure), never a toast of its own
+// (HOUSE-1). Taken from lib/axiosInstance, which core and this lazy chunk already share: imported from its own file, it
+// was a new module shared between them (lib/lazy/lazyStaticGuard, V-1571).
+import { tellWriteFailure } from "@/lib/axiosInstance"
+
+type WriteFailureCopy = Parameters<typeof tellWriteFailure>[1]
 
 const READS = /^\/(project\/taskList|project\/taskListForKanban|user\/assignedTaskList|user\/assignedTaskListForKanban|task\/info)(\/|\?|$)/
 
@@ -142,13 +147,19 @@ async function asMade(config: Quiet, ids: string[], hooks: OfflineHooks): Promis
   return ids.every((id) => made[id])
 }
 
-/** Answered on the device and never sent: a 2xx resolves, anything else is refused as the server would refuse it. */
-function answerHere(config: Quiet, status: number, data: unknown): Quiet {
+/**
+ * Answered on the device and never sent: a 2xx resolves, anything else is refused as the server would refuse it.
+ * A refusal with words to `say` says them as the client says a failed write (lib/http/writeFailure): a task later,
+ * unless the caller says it in place first (HOUSE-1, 9 Dec).
+ */
+function answerHere(config: Quiet, status: number, data: unknown, say?: WriteFailureCopy): Quiet {
   config.offlineAnswered = true
   config.adapter = async () => {
     const res = answered(config, data, status)
     if (status < 400) return res
-    throw new AxiosError(String((data as { msg?: unknown } | null)?.msg ?? "Refused"), AxiosError.ERR_BAD_REQUEST, config, undefined, res)
+    const refused = new AxiosError(String((data as { msg?: unknown } | null)?.msg ?? "Refused"), AxiosError.ERR_BAD_REQUEST, config, undefined, res)
+    if (say) tellWriteFailure(refused, say)
+    throw refused
   }
   return config
 }
@@ -179,14 +190,11 @@ async function waitingHere(config: Quiet, method: string, hooks: OfflineHooks): 
       : { result: endpoint ? await hooks.queueBehind(endpoint, config.url!, verb, body) : ("no" as const) }
     if (kept.result === "kept") return answerHere(config, 202, create ? keptCreate((kept as { data?: unknown }).data) : { queued: true })
     config.suppressErrorToast = true
-    if (!quiet) {
-      toast({ variant: "destructive", title: "Couldn't save that", description: kept.result === "full" ? FULL : STILL_WAITING })
-    }
-    return answerHere(config, 409, { msg: kept.result === "full" ? FULL : STILL_WAITING })
+    const why = kept.result === "full" ? FULL : STILL_WAITING
+    return answerHere(config, 409, { msg: why }, quiet ? undefined : { title: "Couldn't save that", description: why })
   }
   config.suppressErrorToast = true
-  if (!quiet) toast({ variant: "destructive", title: "Couldn't do that", description: STILL_WAITING })
-  return answerHere(config, 409, { msg: STILL_WAITING })
+  return answerHere(config, 409, { msg: STILL_WAITING }, quiet ? undefined : { title: "Couldn't do that", description: STILL_WAITING })
 }
 
 /** Put the interceptors on client; returns how to take them off. */
@@ -242,8 +250,7 @@ export function interceptRequests(client: AxiosInstance, hooks: OfflineHooks): (
           const result = kept.result
           if (result === "kept") return answered(config, create ? keptCreate((kept as { data?: unknown }).data) : { queued: true }, 202)
           if (config.offlineQuiet) {
-            toast({
-              variant: "destructive",
+            tellWriteFailure(error, {
               title: "Couldn't save that",
               description:
                 result === "full" ? FULL : "Your change wasn't saved. Check your connection and try again.",
@@ -252,11 +259,13 @@ export function interceptRequests(client: AxiosInstance, hooks: OfflineHooks): (
         }
         throw error
       }
-      // A refusal of a change this quieted: said as the client says it.
+      // A refusal of a change this quieted: said as the client says it, through lib/http/writeFailure, a task later
+      // and only if the caller doesn't say it in place (V-397's claim). Toasted here at once, it beat the claim: a
+      // refused description said "Not saved · Retry" under it and in a toast (HOUSE-1, DESIGN-FIX-1, 9 Dec).
+      // Titled by its caller's failureTitle when it gave one, as the client's own toast is (HOUSE-2).
       if (config.offlineQuiet && error.response && error.response.status !== 401) {
         const data = error.response.data as { msg?: unknown; code?: unknown } | undefined
-        const copy = errorToastCopy(error.response.status, data?.msg, data?.code)
-        if (!shownRecently(copy)) toast({ variant: "destructive", ...copy })
+        tellWriteFailure(error, refusedWriteCopy(error.response.status, data?.msg, data?.code, config.failureTitle))
       }
       throw error
     },

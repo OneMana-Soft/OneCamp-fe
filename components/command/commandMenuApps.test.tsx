@@ -11,8 +11,10 @@ import { Provider } from "react-redux"
 vi.mock("@/services/commandService", () => ({
   executeCommand: async () => ({}),
   fetchCommandCatalog: async () => ({ commands: [] }),
-  interactCommand: async () => ({}),
   newTriggerID: () => "trigger-1",
+}))
+vi.mock("@/services/cardPressService", () => ({
+  pressCard: async () => null,
 }))
 const BUILTINS = ["active", "apps", "ask", "away", "collapse", "dm", "dnd", "expand", "feedback", "me", "msg", "poll", "remind", "search", "shortcuts", "shrug", "status"]
 const CATALOG = [

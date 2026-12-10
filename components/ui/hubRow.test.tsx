@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -267,6 +267,72 @@ describe("a row's tools where nothing can hover", () => {
   // SH-29, SH-30: a row that opens through its stretched title is a row of
   // the interaction layer (it tints and presses), and a list's keyboard place
   // is an inset ring of its own, never the selected look.
+  // fluid-02: there the toolbar is out of sight, so a row draws its tools
+  // from its first focus or press on Actions, not with its list.
+  describe("on a screen that can't hover", () => {
+    const real = window.matchMedia
+    const hoverless = (none = true) => {
+      window.matchMedia = ((q: string) => ({ matches: q === (none ? "(hover: none)" : "(hover: hover)"), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+    }
+    afterEach(() => {
+      window.matchMedia = real
+    })
+    const row = (onFocus?: () => void) => (
+      <HubRow
+        density="two-line"
+        title="Launch notes"
+        onFocus={onFocus}
+        tools={
+          <>
+            <HubToolButton label="Mark done">
+              <svg />
+            </HubToolButton>
+            <HubToolButton label="Save for later">
+              <svg />
+            </HubToolButton>
+          </>
+        }
+      />
+    )
+    const bar = (c: HTMLElement) => c.querySelector(".hub-row-tools")!
+
+    it("draws no tool with its list, and a click on Actions with no pointer or focus first (a screen reader's) still lists them all", async () => {
+      hoverless()
+      const { container } = render(row())
+      expect(bar(container).children).toHaveLength(0)
+      fireEvent.click(screen.getByRole("button", { name: "Actions" }))
+      const menu = await screen.findByRole("menu")
+      expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Mark done", "Save for later"])
+      expect([...bar(container).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Mark done", "Save for later"])
+    })
+
+    it("draws them on a finger's press of Actions, before its click", () => {
+      hoverless()
+      const { container } = render(row())
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Actions" }))
+      expect(bar(container).querySelectorAll("button")).toHaveLength(2)
+    })
+
+    it("draws them when the focus comes into the row, so a key on Actions finds them there, and keeps the row's own focus handler", async () => {
+      hoverless()
+      const focused = vi.fn()
+      const { container } = render(row(focused))
+      const more = screen.getByRole("button", { name: "Actions" })
+      act(() => more.focus())
+      expect(focused).toHaveBeenCalledTimes(1)
+      expect(bar(container).querySelectorAll("button")).toHaveLength(2)
+      fireEvent.keyDown(more, { key: "Enter" })
+      const menu = await screen.findByRole("menu")
+      expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Mark done", "Save for later"])
+    })
+
+    it("draws them with the row where a pointer can hover", () => {
+      hoverless(false)
+      const { container } = render(row())
+      expect(bar(container).querySelectorAll("button")).toHaveLength(2)
+    })
+  })
+
   it("is a row of the layer when it opens through its title, and a quiet item when it doesn't", () => {
     const { container, rerender } = render(<HubRow density="two-line" opens title={<button type="button">Q4 launch plan</button>} />)
     expect(container.querySelector("[data-hub-row]")!.getAttribute("data-interactive")).toBe("row")

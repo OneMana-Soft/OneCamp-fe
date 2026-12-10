@@ -328,3 +328,19 @@
 [data-radix-popper-content-wrapper] ~ .v3-sheet {
   --z-modal: calc(var(--z-popover) + 1);
 }
+
+/* A closing dialog or sheet takes no press: its exit is drawn, not used, so a
+   double click on Delete can't confirm twice while it fades (UX review 7 Dec,
+   A33; the shell's overlays are kept through their exit, components/ui/keptOverlay).
+   !important: a modal Radix layer writes an inline pointer-events: auto on itself
+   until it unmounts (react-dismissable-layer), which a plain rule can't beat.
+   A closing sheet's scrim too (wZ40y, 9 Dec): vaul gives the page its presses back
+   as the sheet closes, but its overlay is Radix's, drawn with an inline
+   pointer-events: auto (DialogOverlay), so for the whole exit a tap on the page
+   fell on the scrim and did nothing (Cancel reply under a message's sheet).
+   The same !important beats that inline style. */
+[role="dialog"][data-state="closed"],
+[role="alertdialog"][data-state="closed"],
+[data-vaul-overlay][data-state="closed"] {
+  pointer-events: none !important;
+}

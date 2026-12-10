@@ -64,7 +64,7 @@ function taskInfo(i: number) {
 }
 
 /** The task page (its panel), opened on its own address. */
-async function openTask(page: Page, testInfo: TestInfo, i: number) {
+async function openTask(page: Page, testInfo: TestInfo, i: number, more: Record<string, unknown> = {}) {
   const answers: Record<string, unknown> = {
     ...TASK_PANEL_READS,
     [`/project/info/${P}`]: { msg: "ok", data: project },
@@ -86,6 +86,7 @@ async function openTask(page: Page, testInfo: TestInfo, i: number) {
     "/task/github-sync-status/": { msg: "ok", data: { status: "synced", attempts: 1 } },
     [`/task/info/${id(i)}`]: taskInfo(i),
     [`/task/${id(i)}/links`]: { links: [], count: 0 },
+    ...more,
   }
   await stubBackend(page, testInfo, answers)
   await page.addInitScript(() => {
@@ -149,6 +150,32 @@ for (const theme of SHOT_THEMES) {
         await expect(prRow.getByText("Checks running", { exact: true })).toBeVisible()
         await expect(prRow.getByText(/^(Approved|Changes requested|Reviewed)$/)).toHaveCount(0)
         await expectReadsInOrder(page, prRow, ["Open", "Checks running"])
+        await expectEveryCallAnswered(page)
+      })
+
+      // UX review A20: the card's Unlink took the task off GitHub, for everyone on it, at one tap. It asks first,
+      // saying what stays on GitHub; Cancel sends nothing, and the unlink goes only on Unlink from GitHub.
+      test("Unlink asks first, saying what stays on GitHub, and unlinks only on yes", async ({ page }, testInfo) => {
+        test.setTimeout(180_000)
+        const unlinks: string[] = []
+        const prRow = await openTask(page, testInfo, 0, { "/task/github-unlink/": (url: URL) => (unlinks.push(url.pathname), { msg: "ok" }) })
+        const press = (l: Locator) => (where === "at 1280" ? l.click() : l.tap())
+        const card = page.locator("[data-task-panel]").getByRole("region", { name: "Development" })
+        const unlink = card.getByRole("button", { name: "Unlink", exact: true })
+        await unlink.scrollIntoViewIfNeeded()
+        await press(unlink)
+        const ask = page.getByRole("alertdialog", { name: "Unlink this task from GitHub?" })
+        await expect(ask).toBeVisible()
+        await expect(ask).toContainText("Its issue, pull request and branch stay on GitHub.")
+        await shot(page, "unlink-ask", theme)
+        await press(ask.getByRole("button", { name: "Cancel" }))
+        await expect(ask).toHaveCount(0)
+        await expect(prRow).toBeVisible()
+        expect(unlinks).toEqual([])
+        await press(unlink)
+        await press(ask.getByRole("button", { name: "Unlink from GitHub" }))
+        await expect.poll(() => unlinks.length).toBe(1)
+        expect(unlinks[0]).toMatch(new RegExp(`/task/github-unlink/${id(0)}$`))
         await expectEveryCallAnswered(page)
       })
     })

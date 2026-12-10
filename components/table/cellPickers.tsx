@@ -426,7 +426,23 @@ export function PeopleCombobox({
       <ComboboxContent label={name} selected={one ? refs[0]?.id : undefined} sideOffset={2} data-people-picker="">
         <ComboboxInput placeholder="Find someone…" />
         <ComboboxList>
-          <ComboboxEmpty>{users.isLoading ? "Finding people…" : "Nobody by that name."}</ComboboxEmpty>
+          <ComboboxEmpty>
+            {users.isError && !users.data ? (
+              // A failed read of the people, said with Try again: "Nobody by that name." said there was no one. Said as
+              // this file's other lists say theirs: these pickers are lazy chunks that never reach the shared error state.
+              <span role="alert" className="flex flex-col items-center gap-2">
+                <SaysLoadFailure />
+                Couldn&apos;t load people
+                <Button type="button" size="sm" variant="outline" onClick={() => void users.mutate()}>
+                  Try again
+                </Button>
+              </span>
+            ) : users.isLoading ? (
+              "Finding people…"
+            ) : (
+              "Nobody by that name."
+            )}
+          </ComboboxEmpty>
           {people.map((u) => (
             <UserComboboxItem
               key={u.user_uuid}

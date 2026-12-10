@@ -18,6 +18,7 @@ vi.mock("@/services/agentService", () => ({
   setChannelAIBudget: setBudget,
 }))
 vi.mock("@/services/aiModelService", () => ({ getMyModels: async () => [] }))
+vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => (o: { onConfirm: () => unknown }) => o.onConfirm() }))
 
 const { default: ChannelAITeammates } = await import("./channelAITeammates")
 const { default: ChannelAIBudget } = await import("./channelAIBudget")

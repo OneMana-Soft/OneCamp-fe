@@ -9,15 +9,22 @@
 // "Who can make projects" (projects.create.who) is the server's too, but it
 // stays off this card until the new-project dialog offers the teams it allows
 // (it lists the teams the person runs).
+//
+// Below it, the workspace's own project roles (jira-14, WorkRolesCard): read
+// beside the policies, so the roles' card comes with this chunk and its data
+// with this card's, and the admin page carries neither.
 
 import { useState } from "react"
 import { SettingRow, SettingsCard, SettingsCardError, SettingsRowsSkeleton, SettingsSection } from "@/components/ui/settingsSection"
 import { SegmentedControl } from "@/components/ui/segmentedControl"
 import { useSaveStatus } from "@/components/ui/saveStatus"
 import { useFetch } from "@/hooks/useFetch"
-import { OWN_ERRORS } from "@/lib/axiosInstance"
+import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { appMutate } from "@/lib/swrMutate"
-import { ADMIN_POLICIES_KEY, EDIT_WHO, setWorkspacePolicy, type PolicyInfo } from "@/services/workAccessService"
+import { EDIT_WHO, type PolicyInfo } from "@/services/workAccessService"
+import { ADMIN_POLICIES_KEY, setWorkspacePolicy } from "@/components/admin/adminPolicies"
+import WorkRolesCard from "@/components/admin/WorkRolesCard"
+import { WORK_ROLES_KEY, type WorkRolesRead } from "@/lib/work/workRolesRead"
 
 /** Each row: its policy, its words and its choices, short enough for a segment. */
 const ROWS = [
@@ -67,6 +74,7 @@ function PolicyRow({ row, info }: { row: (typeof ROWS)[number]; info: PolicyInfo
 
 export default function ProjectsPermissionsCard() {
   const policies = useFetch<{ data: PolicyInfo[] }>(ADMIN_POLICIES_KEY, undefined, undefined, OWN_ERRORS)
+  const workRoles = useFetch<{ data?: WorkRolesRead }>(WORK_ROLES_KEY, undefined, { revalidateOnFocus: false }, OWN_ERRORS)
   const byKey = new Map((policies.data?.data ?? []).map((p) => [p.key, p]))
   const rows = ROWS.filter((r) => byKey.has(r.key))
 
@@ -94,8 +102,11 @@ export default function ProjectsPermissionsCard() {
   }
 
   return (
-    <SettingsSection title="Projects" description="The workspace's defaults. A project's admins choose who changes its tasks for that project.">
-      {body}
-    </SettingsSection>
+    <>
+      <SettingsSection title="Projects" description="The workspace's defaults. A project's admins choose who changes its tasks for that project.">
+        {body}
+      </SettingsSection>
+      <WorkRolesCard roles={workRoles} http={axiosInstance} />
+    </>
   )
 }

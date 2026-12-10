@@ -5,6 +5,7 @@ import { OWN_ERRORS } from "@/lib/axiosInstance"
 import { ArrowLeft, ArrowRightToLine, ChevronRight, Loader2 } from "@/lib/icons"
 import { Button } from "@/components/ui/button"
 import { SearchInput } from "@/components/ui/search-input"
+import { ErrorState } from "@/components/ui/error-state"
 import { ToastAction } from "@/components/ui/toast"
 import { NodeMark, markOfRow } from "@/components/docFiles/NodeMark"
 import { toast } from "@/hooks/use-toast"
@@ -450,6 +451,9 @@ function ChooseLevel({
         <div className="flex h-24 items-center justify-center text-ink-3">
           <Loader2 className="size-4 animate-spin" aria-label="Loading" />
         </div>
+      ) : level.isError && !level.data ? (
+        // A failed read of this level, said with Try again: "Nothing to move into here." said it was empty (UX review A27).
+        <ErrorState compact subject="the pages and folders here" onRetry={() => void level.mutate()} className="rounded-xl bg-sunken px-3" />
       ) : places.length === 0 ? (
         <p className="rounded-xl bg-sunken px-3 py-6 text-center text-ui-sm text-ink-3">Nothing to move into here.</p>
       ) : (

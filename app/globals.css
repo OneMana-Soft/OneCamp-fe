@@ -95,7 +95,10 @@
      words. --font-display stays as a name so h1 to h3 and font-display keep
      working; it is Inter now. */
   --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-mono), ui-monospace, monospace;
+  /* Code draws in the system's mono stack (no mono face is served). It read
+     var(--font-mono), itself: a cycle, so every code block fell back to
+     Inter (DESIGN-REVIEWER-11, 9 Dec; app/cssVarCycleGuard.test.ts). */
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   /* THE APP SCALE (design v3, "App scale"). Wave 1's 14px default stays.
      Every step carries its line-height AND its tracking, which follows
      Inter's own dynamic metrics: tracking(em) = -0.0223 + 0.185 *
@@ -2164,6 +2167,8 @@ html[data-media-collapsed="true"] [data-message-media] {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  /* A panel's size never transitions: open beside the page, it has its width in its first frame (V-1272). */
+  [data-panel] { transition-property: none !important; }
   /* Chat's reduced-motion pairs (chat.md §1.3): what moves becomes a short
      dissolve, which Apple's criteria allow in place of movement; status
      motion that carries information stays still and readable. A class beats
@@ -2443,9 +2448,12 @@ html[data-keyboard="open"] [data-app-viewport] nav[aria-label="Primary"] {
    ui-sm, meta, micro, body, heading): some fifty fields are set in those, the
    OneCamp AI bar and the alt text box among them, and each zoomed the page.
    Unlayered, to outrank the field's own utilities. The editors are in
-   components/minimal-tiptap/styles/index.css. */
+   components/minimal-tiptap/styles/index.css. A field whose text another
+   element draws (the formula editor's coloured copy under its transparent
+   box) marks that copy data-field-mirror, and it is raised with the field:
+   raised alone, the caret ran away from the text (UX-REVIEW 7 Dec A15). */
 @media (pointer: coarse) {
-  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select):is(.text-sm, .text-xs, .text-2xs, .text-3xs, .sm\:text-sm, .md\:text-sm, .lg\:text-sm, .sm\:text-xs, .md\:text-xs, .lg\:text-xs, .sm\:text-3xs, .md\:text-3xs, .lg\:text-3xs, .sm\:text-2xs, .md\:text-2xs, .lg\:text-2xs, .text-micro, .sm\:text-micro, .md\:text-micro, .lg\:text-micro, .text-meta, .sm\:text-meta, .md\:text-meta, .lg\:text-meta, .text-ui-sm, .sm\:text-ui-sm, .md\:text-ui-sm, .lg\:text-ui-sm, .text-ui, .sm\:text-ui, .md\:text-ui, .lg\:text-ui, .text-body, .sm\:text-body, .md\:text-body, .lg\:text-body, .text-heading, .sm\:text-heading, .md\:text-heading, .lg\:text-heading) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select, [data-field-mirror]):is(.text-sm, .text-xs, .text-2xs, .text-3xs, .sm\:text-sm, .md\:text-sm, .lg\:text-sm, .sm\:text-xs, .md\:text-xs, .lg\:text-xs, .sm\:text-3xs, .md\:text-3xs, .lg\:text-3xs, .sm\:text-2xs, .md\:text-2xs, .lg\:text-2xs, .text-micro, .sm\:text-micro, .md\:text-micro, .lg\:text-micro, .text-meta, .sm\:text-meta, .md\:text-meta, .lg\:text-meta, .text-ui-sm, .sm\:text-ui-sm, .md\:text-ui-sm, .lg\:text-ui-sm, .text-ui, .sm\:text-ui, .md\:text-ui, .lg\:text-ui, .text-body, .sm\:text-body, .md\:text-body, .lg\:text-body, .text-heading, .sm\:text-heading, .md\:text-heading, .lg\:text-heading) {
     font-size: 1rem;
   }
 }
@@ -2755,6 +2763,10 @@ html[data-keyboard="open"] [data-app-viewport] nav[aria-label="Primary"] {
   /* Split view is a pointer's (mobile T3): under a finger the button went on
      every row at once, a column of icons that covered an agent's tag. */
   @media (hover: none) { .shell-split-btn { display: none; } }
+  /* A row's "..." sits left of its split button when it has one (B1). */
+  .shell-split-btn[data-second] { right: 28px; }
+  /* A section a dragged conversation is over (B1). */
+  section[data-drop="true"] { border-radius: 8px; background: var(--brand-muted); box-shadow: inset 0 0 0 1.5px var(--brand); }
 
   /* The middle of the sidebar scrolls, with a thin overlay thumb on hover and
      a 12px fade where there is more (S2). */
@@ -3035,9 +3047,12 @@ html[data-keyboard="open"] [data-app-viewport] nav[aria-label="Primary"] {
   .shell-peek[data-leaving="true"] { animation: shell-fade-out 140ms var(--ease-out) both; }
 
   /* Sheets beside the page (V1, V2): the right panel and split panes are
-     sheets of their own, with the 8px frame seam between, the grip in it. */
+     sheets of their own, with the 8px frame seam between, the grip in it.
+     Backwards, not both: kept after its entrance, the end's transform made
+     the sheet the box of everything fixed in it, so the link bar couldn't be
+     drawn in it at the screen's place (link-bar.tsx hostOf). */
   .shell-panel-sheet {
-    animation: shell-panel-in 240ms cubic-bezier(.65, 0, .35, 1) both;
+    animation: shell-panel-in 240ms cubic-bezier(.65, 0, .35, 1) backwards;
   }
   /* The right panel's ground: --panel (white in light, #16171A in dark, a
      step up so it reads as a layer). */
@@ -4055,6 +4070,24 @@ html[data-keyboard="open"] [data-app-viewport] nav[aria-label="Primary"] {
     max-width: 60%;
     flex-wrap: wrap;
     justify-content: flex-end;
+  }
+  /* The row's words and keys apart, and a row's note (lib/keys/chatKeys: where a
+     key isn't Slack's, and why) under its words in small words. Here too, not as
+     the row's utilities: with the note's they cost each /app route's first
+     screen 282 B of source, on lines cut at their measure (firstLoad). */
+  [data-shortcuts-dialog] [data-shortcut-row] {
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  [data-shortcuts-dialog] [data-shortcut-row] > :first-child {
+    min-width: 0;
+  }
+  [data-shortcuts-dialog] [data-shortcut-row] small {
+    display: block;
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    color: var(--color-ink-3);
   }
 
   @media (prefers-reduced-motion: no-preference) {

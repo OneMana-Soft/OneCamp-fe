@@ -2,9 +2,11 @@
 
 // The pieces of How long work takes (ReportInsights) that a dashboard's
 // widgets draw too (B9-b3): a spread's tile, time in each status, and the
-// control chart of the tasks done. Each draws only what it is given.
+// control chart of the tasks done. Each draws only what it is given. The
+// control chart's scatter comes the first time one shows (scatterPart).
 
-import { ScatterChart, type ScatterPoint } from "@/components/charts/ScatterChart"
+import type { ScatterPoint } from "@/components/charts/ScatterChart"
+import { ScatterPart } from "@/components/charts/scatterPart"
 import { Stat } from "@/components/reports/stat"
 import { SegmentedControl } from "@/components/ui/segmentedControl"
 import { STATUS_LABEL, durationLabel, inSlice, type InsightFocus } from "@/lib/reportInsights"
@@ -116,7 +118,7 @@ export function ControlChart({
   }
   const first = weeks.length ? Date.parse(weeks[0]) : now
   return (
-    <ScatterChart
+    <ScatterPart
       title={title || `${label} time of each task done`}
       subtitle={measure === "cycle" ? "From first started to done, by the day it was done." : "From made to done, by the day it was done."}
       actions={<SegmentedControl value={measure} onValueChange={onMeasure} options={MEASURES} aria-label="Measure" />}

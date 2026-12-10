@@ -7,7 +7,6 @@ import {taskInfoSlice} from "@/store/slice/taskInfoSlice";
 import {projectAttachmentSlice} from "@/store/slice/projectAttachmentSlice";
 import channelSlice from "@/store/slice/channelSlice";
 import chatSlice from "@/store/slice/chatSlice";
-import fwdMessageSlice from "@/store/slice/fwdMessageSlice";
 import desktopRightPanelSlice from "@/store/slice/desktopRightPanelSlice";
 import channelCommentSlice from "@/store/slice/channelCommentSlice";
 import {chatCommentSlice} from "@/store/slice/chatCommentSlice";
@@ -49,7 +48,7 @@ export const RESET_STORE_ACTION = "store/RESET"
 const SLICES = [
     userSlice, channelSlice, uiSlice, projectAttachmentSlice,
     createTaskDialogSlice, createTaskCommentSlice, taskInfoSlice, reactionSlice,
-    chatSlice, groupChatSlice, fwdMessageSlice, desktopRightPanelSlice, typingSlice,
+    chatSlice, groupChatSlice, desktopRightPanelSlice, typingSlice,
     taskFilterSlice, channelCommentSlice, chatCommentSlice,
     mentionSlice, recentItemsSlice, messageResyncSlice, commandSlice, nudgeSlice,
     pendingActionSlice,
@@ -114,7 +113,6 @@ type StaticState = {
     [reactionSlice.name]: ReturnType<typeof reactionSlice.reducer>
     [chatSlice.name]: ReturnType<typeof chatSlice.reducer>
     [groupChatSlice.name]: ReturnType<typeof groupChatSlice.reducer>
-    [fwdMessageSlice.name]: ReturnType<typeof fwdMessageSlice.reducer>
     [desktopRightPanelSlice.name]: ReturnType<typeof desktopRightPanelSlice.reducer>
     [typingSlice.name]: ReturnType<typeof typingSlice.reducer>
     [taskFilterSlice.name]: ReturnType<typeof taskFilterSlice.reducer>

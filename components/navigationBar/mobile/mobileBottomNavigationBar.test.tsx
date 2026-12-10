@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 // The phone's tab bar. Its tabs were buttons that pushed the route on tap, so
 // nothing was fetched until the tap; and on a page that owns the bottom edge
@@ -8,9 +8,11 @@ import { cleanup, render, screen } from "@testing-library/react"
 let pathname = "/app/home"
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }))
 const prefetched: string[] = []
+const routerScrolls: string[] = []
 vi.mock("next/link", () => ({
-  default: ({ href, prefetch, children, ...rest }: { href: string; prefetch?: boolean; children: React.ReactNode }) => {
+  default: ({ href, prefetch, scroll, children, ...rest }: { href: string; prefetch?: boolean; scroll?: boolean; children: React.ReactNode }) => {
     if (prefetch) prefetched.push(href)
+    if (scroll !== false) routerScrolls.push(href)
     return (
       <a href={href} {...rest}>
         {children}
@@ -24,12 +26,24 @@ vi.mock("react-redux", () => ({
     pick({ users: { userSidebar: { userChats: [{ dm_unread: dmUnread }], userChannels: [{ unread_post_count: 3 }], totalUnreadActivityCount: 2 } } }),
 }))
 vi.mock("@/components/drawers/userProfileDrawer", () => ({ UserProfileDrawer: () => null }))
+const inboxReads = vi.hoisted(() => ({ n: 0 }))
+vi.mock("@/lib/activity/inboxPrefetch", () => ({ prefetchInboxPage: () => void inboxReads.n++ }))
+// The idle callback, run by hand; and the places whose warm code it loaded.
+const idle = vi.hoisted(() => ({ runs: [] as Array<() => void>, warmed: [] as unknown[] }))
+vi.mock("@/lib/whenIdle", () => ({ whenIdle: (run: () => void) => (idle.runs.push(run), () => {}) }))
+vi.mock("@/components/navigationBar/desktop/IntentLink", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/navigationBar/desktop/IntentLink")>()),
+  loadWarmCode: (href: unknown) => void idle.warmed.push(href),
+}))
 
 import { MobileBottomNavigationBar, scrollTabToTop } from "./mobileBottomNavigationBar"
 
 afterEach(() => {
   cleanup()
   prefetched.length = 0
+  routerScrolls.length = 0
+  idle.runs.length = 0
+  idle.warmed.length = 0
 })
 
 describe("the phone's tab bar", () => {
@@ -166,5 +180,49 @@ describe("the phone's tab bar", () => {
     const nav = container.querySelector("nav") as HTMLElement
     expect(nav.getAttribute("data-hidden")).toBe("true")
     expect(nav.className).not.toMatch(/duration-200|ease-standard/)
+  })
+
+  // fluid-02: a thumb gives no notice, so the tabs prefetch their code on
+  // sight; the Inbox's first page, a read, waits for the touch, which lands
+  // before the click and before the page's code runs.
+  it("reads the Inbox's first page on the Inbox tab's touch, and nothing for a tab with nothing to warm", async () => {
+    pathname = "/app/channel"
+    inboxReads.n = 0
+    render(<MobileBottomNavigationBar />)
+    // The read's code loads on that touch (an import), so each check waits for it.
+    const loaded = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))))
+    fireEvent.touchStart(screen.getByRole("link", { name: "Channels" }))
+    await loaded()
+    expect(inboxReads.n).toBe(0)
+    fireEvent.touchStart(screen.getByRole("link", { name: "Inbox" }))
+    await loaded()
+    expect(inboxReads.n).toBe(1)
+    fireEvent.pointerDown(screen.getByRole("link", { name: "Inbox" }))
+    await loaded()
+    expect(inboxReads.n).toBe(2)
+  })
+
+  // fluid-02: the Inbox's read left only once its 683 B chunk had come, about
+  // 40 ms after the touch at 4x CPU, a round trip on a phone's network.
+  it("loads its tabs' warm code once the phone is idle, and reads nothing then", () => {
+    pathname = "/app/channel"
+    inboxReads.n = 0
+    render(<MobileBottomNavigationBar />)
+    expect(idle.warmed).toEqual([])
+    expect(idle.runs).toHaveLength(1)
+    act(() => idle.runs[0]())
+    expect(idle.warmed).toEqual(["/app/home", "/app/channel", "/app/chat", "/app/inbox"])
+    expect(inboxReads.n).toBe(0)
+  })
+
+  // fluid-02: Next's window scroll measured the new page inside the route's
+  // commit (about 60 ms of forced style and layout at 4x CPU), for a window
+  // the phone never scrolls: its <main data-app-scroller> scrolls, and
+  // usePhoneTransition puts a page pushed on at its top.
+  it("moves without the router's window scroll, as the sidebar's links do", () => {
+    pathname = "/app/channel"
+    render(<MobileBottomNavigationBar />)
+    expect(screen.getAllByRole("link")).toHaveLength(4)
+    expect(routerScrolls).toEqual([])
   })
 })

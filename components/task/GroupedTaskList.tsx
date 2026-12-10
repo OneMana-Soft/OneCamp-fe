@@ -11,7 +11,8 @@ import { StatusGlyph } from "@/components/ui/graphics/glyphs"
 import { ProjectTile } from "@/components/ui/graphics/ProjectTile"
 import TaskTypeGlyph from "@/components/task/TypeGlyphOnDemand"
 import { LabelChip } from "@/components/ui/chip"
-import { DueLabel, dueDateOf } from "@/components/task/DueLabel"
+import { dueDateOf } from "@/components/task/DueLabel"
+import { TaskDue } from "@/components/task/TaskDueSlot"
 import { lazyPiece } from "@/lib/lazy/lazyPiece"
 import { TaskCheck, TaskTitle } from "@/components/task/TaskCheck"
 import { TaskKeyCell, keyWidth } from "@/components/task/TaskKeyCell"
@@ -35,18 +36,21 @@ import { ChevronDown, GitBranch, MessageSquare, Plus, Sun } from "@/lib/icons"
 import { measureFlip, playFlip, type FlipRects } from "@/lib/flip"
 import { prefersReducedMotion } from "@/lib/reducedMotion"
 import { CLOSED_SHOWN, OPEN_SHOWN, groupCount, groupTasks, type Grouping, type TaskGroup } from "@/lib/tasks/grouping"
+import { useGroupingMore } from "@/hooks/useGroupingMore"
 import { isClosedStatus, statusOptionOf, statusValueOf, type StatusOption } from "@/lib/taskStatus"
 import { splitTags } from "@/lib/tags"
 import { cn } from "@/lib/utils/helpers/cn"
 import { openRightPanel } from "@/store/slice/desktopRightPanelSlice"
 import type { RootState } from "@/store/store"
 import type { TaskInfoInterface } from "@/types/task"
+import { DemandContext } from "@/components/customers/demandSlot"
 
 const SlaChip = lazyPiece(() => import("@/components/task/SlaChip"))
 
 /** What a row shows besides its check and title (work.md W11, Display's properties). */
-export type RowProp = "priority" | "labels" | "due" | "assignee" | "estimate" | "project" | "badges" | `field:${string}`
-export const PROJECT_PROPS: RowProp[] = ["priority", "labels", "due", "assignee", "badges"]
+/** A row's properties; "customers" (linear-25) is a project list's, for its members (components/customers/demandSlot). */
+export type RowProp = "priority" | "labels" | "due" | "assignee" | "estimate" | "project" | "badges" | "customers" | `field:${string}`
+export const PROJECT_PROPS: RowProp[] = ["priority", "labels", "due", "assignee", "badges", "customers"]
 export const MINE_PROPS: RowProp[] = ["project", "labels", "due", "estimate", "badges"]
 
 /** The row's height, the group header's and the toolbar's (work.md §1.6.6). */
@@ -110,6 +114,8 @@ export function GroupedTaskList({
   nameOf,
   partial = false,
   reorder,
+  subGrouping,
+  collapseKey,
 }: {
   /** The project's custom fields; the ones Display shows get a cell (work.md W35). */
   fields?: TaskField[]
@@ -135,6 +141,10 @@ export function GroupedTaskList({
   partial?: boolean
   /** Rows move in the project's manual order (L-1; the drag loads when the page is idle). */
   reorder?: ListReorder
+  /** A second grouping, splitting each group (linear-30). */
+  subGrouping?: Grouping
+  /** Where the groups hidden are remembered: the saved view the list is on (a view is one list's, linear-30); unset, they last the page. */
+  collapseKey?: string
 }) {
   const box = React.useRef<HTMLDivElement>(null)
   const store = React.useContext(ListSelectionContext)
@@ -164,11 +174,20 @@ export function GroupedTaskList({
   const tasks = placed?.from === given ? placed.to : given
   const onPlaced = useStableCallback((to: TaskInfoInterface[]) => setPlaced({ from: given, to }))
 
-  const groups = React.useMemo(() => groupTasks(tasks, grouping, options, { pinned }), [tasks, grouping, options, pinned])
+  // lib/tasks/groupingMore: grouping by a value, sub-grouping, and the groups hidden in a view kept.
+  const valued = useGroupingMore(grouping, subGrouping, collapseKey)
+  const groups = React.useMemo(
+    () => groupTasks(tasks, grouping, options, { pinned, fields, nameOf, then: subGrouping, more: valued }),
+    [tasks, grouping, options, pinned, fields, nameOf, subGrouping, valued],
+  )
   const Layer = useReorderLayer(!!reorder)
 
   // Done is collapsed on My Tasks (the last 7 days); open, capped, in a project.
   const [collapsed, setCollapsed] = React.useState<Set<string>>(() => new Set(grouping === "when" ? ["done"] : []))
+  // Remembered per list and view (linear-30, groupingMore's): read when the view changes.
+  React.useEffect(() => valued?.restore(collapseKey, setCollapsed), [collapseKey, valued])
+  // Sub-grouped (lib/tasks/groupingMore arrange): a hidden group's sub-groups aren't drawn, and a group heading its sub-groups draws its header alone.
+  const { drawn, shut } = React.useMemo(() => valued?.arrange(groups, collapsed) ?? { drawn: groups, shut: collapsed }, [valued, collapsed, groups])
   const [more, setMore] = React.useState<Set<string>>(() => new Set())
   const [adding, setAdding] = React.useState<string | null>(null)
   // Each group's plan while windowed: what it draws and the space around it.
@@ -176,7 +195,7 @@ export function GroupedTaskList({
   // The opened task, kept drawn wherever the window is: read here for the window's part, which reads no store. A short list reads nothing.
   const openedId = useSelector((s: RootState) => (tasks.length > WINDOW_ABOVE && s.rightPanel.rightPanelState.isOpen ? (s.rightPanel.rightPanelState.data.taskUUID ?? null) : null))
   // The rows shown in open groups, as the window counts them.
-  const shownRows = groups.reduce((n, g) => n + (collapsed.has(g.key) ? 0 : shownOf(g, more).length), 0)
+  const shownRows = drawn.reduce((n, g) => n + (shut.has(g.key) ? 0 : shownOf(g, more).length), 0)
   // The list's first draw with rows: past a screen (and up to WINDOW_ABOVE, past which the window draws), a screen now
   // and the rest FILL_STEP rows a transition, which a key or a tap goes before. Any other first draw is as ever (whole,
   // or the window's). Only the first: once the fill is done, or the shown rows change under it (page two, a task made,
@@ -262,6 +281,7 @@ export function GroupedTaskList({
       const next = new Set(c)
       if (next.has(key)) next.delete(key)
       else next.add(key)
+      valued?.keep(collapseKey, next)
       return next
     }),
   )
@@ -289,8 +309,9 @@ export function GroupedTaskList({
   let room = shownRows > WINDOW_ABOVE ? (plans ? Infinity : FIRST_ROWS) : filling ? (fill?.rows ?? FIRST_ROWS) : Infinity
   const list = (
     <div ref={box} data-grouped-list="" data-task-sequence="" aria-label="Tasks" className="group/list relative" style={keyW ? ({ "--key-w": `${keyW}ch` } as React.CSSProperties) : undefined}>
-      {groups.map((g) => {
-        const isCollapsed = collapsed.has(g.key)
+      {drawn.map((g) => {
+        // Shut: hidden, or a group heading its sub-groups (its count, no rows of its own, and no "+").
+        const isCollapsed = shut.has(g.key)
         const shown = shownOf(g, more)
         const hidden = g.tasks.length - shown.length
         // Windowed: what this group draws, each item with the space above it, and its list padded for the rest.
@@ -301,7 +322,7 @@ export function GroupedTaskList({
         room -= cut
         return (
           <section key={g.key} data-group={g.key} aria-label={g.label}>
-            <GroupHeader group={g} partial={partial} collapsed={isCollapsed} onToggle={toggleGroup} onAdd={onAdd && !g.closed && g.key !== "overdue" ? setAdding : undefined} />
+            <GroupHeader group={g} partial={partial} collapsed={collapsed.has(g.key)} onToggle={toggleGroup} onAdd={onAdd && !g.closed && g.count === undefined && g.key !== "overdue" ? setAdding : undefined} />
             {!isCollapsed && (
               <div role="list" aria-label={g.label} data-rows={plan ? shown.length : undefined} style={plan ? { paddingTop: plan.before, paddingBottom: plan.after } : cut < shown.length ? { paddingBottom: (shown.length - cut) * 40 } : undefined}>
                 {adding === g.key && onAdd && draws(`${g.key}#add`) && (
@@ -361,7 +382,7 @@ export function GroupedTaskList({
   return (
     <ReorderHost>
       {list}
-      {tasks.length > WINDOW_ABOVE && <listWindow.Part above={WINDOW_ABOVE} groups={groups} collapsed={collapsed} more={more} adding={onAdd ? adding : null} box={box} shownOf={shownOf} opened={openedId} onPlans={setPlans} />}
+      {tasks.length > WINDOW_ABOVE && <listWindow.Part above={WINDOW_ABOVE} groups={drawn} collapsed={shut} more={more} adding={onAdd ? adding : null} box={box} shownOf={shownOf} opened={openedId} onPlans={setPlans} />}
       {Layer && reorder && <Layer {...reorder} tasks={tasks} groups={groups} grouping={grouping} options={options} canEdit={canEdit} box={box} onPlaced={onPlaced} />}
     </ReorderHost>
   )
@@ -369,12 +390,15 @@ export function GroupedTaskList({
 
 /** A group's 36 px header (work.md W18): chevron, glyph, name, count that ticks, and "+" on hover. Memoised: a window's step draws none. */
 const GroupHeader = React.memo(function GroupHeader({ group, partial, collapsed, onToggle, onAdd }: { group: TaskGroup; partial: boolean; collapsed: boolean; onToggle: (key: string) => void; onAdd?: (key: string) => void }) {
+  // A sub-group's header (linear-30): set in under its group's, its glyph left to the group's.
+  const sub = !!group.parent
   return (
     <div
       data-group-header=""
       className={cn(
         GROUP_H,
         "group/head sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-sunken pl-2 pr-3 dark:bg-[color-mix(in_oklab,var(--sheet),white_2%)]",
+        sub && "static z-0 bg-transparent pl-7 dark:bg-transparent",
       )}
     >
       <button
@@ -385,7 +409,7 @@ const GroupHeader = React.memo(function GroupHeader({ group, partial, collapsed,
         className="flex h-7 min-w-0 items-center gap-2 rounded-md px-1.5 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ChevronDown className={cn("size-3.5 text-ink-3 transition-transform duration-[180ms] ease-out", collapsed && "-rotate-90")} aria-hidden="true" />
-        {group.status ? (
+        {sub ? null : group.status ? (
           <StatusGlyph status={statusKindOf(group.status)} hue={group.status.hue} />
         ) : group.projectId ? (
           <ProjectTile id={group.projectId} size={16} />
@@ -398,7 +422,7 @@ const GroupHeader = React.memo(function GroupHeader({ group, partial, collapsed,
         ) : null}
         <span className={cn("truncate text-ui-sm font-[510]", group.danger ? "text-danger-ink" : "text-foreground")}>{group.label}</span>
         <span title={partial ? "Counts the tasks loaded so far" : undefined} data-group-count="">
-          <CountTick value={groupCount(group.tasks.length, partial)} className="text-ui-sm text-ink-3" />
+          <CountTick value={groupCount(group.count ?? group.tasks.length, partial)} className="text-ui-sm text-ink-3" />
         </span>
       </button>
       <span className="flex-1" />
@@ -611,6 +635,8 @@ const RowCells = React.memo(function RowCells({ task, keyed, options, props, edi
   const status = statusOptionOf(task, options) ?? options[0]
   const done = isClosedStatus(task.task_status)
   const has = (p: RowProp) => props.includes(p)
+  // How many customers asked (linear-25), drawn by a call, not a component of its own (components/customers/demandSlot).
+  const demand = React.useContext(DemandContext)
   const tags = has("labels") ? splitTags(task.task_label) : []
   const due = has("due") ? dueDateOf(task.task_due_date) : null
   return (
@@ -690,9 +716,10 @@ const RowCells = React.memo(function RowCells({ task, keyed, options, props, edi
           <SlaChip sla={task.task_sla} hidden={task.task_hidden} done={done} />
         </React.Suspense>
       )}
+      {has("customers") && demand?.cell(task.task_uuid)}
       {has("due") && (
-        <span className="flex w-16 shrink-0 justify-end">
-          {due && <DueLabel date={due} done={done} className={cn(sortedBy === "due" && !done && "text-foreground")} />}
+        <span className="flex min-w-16 shrink-0 justify-end">
+          {due && <TaskDue date={due} done={done} task={task} className={cn(sortedBy === "due" && !done && "text-foreground")} />}
         </span>
       )}
       {has("estimate") && task.task_estimate_minutes ? (

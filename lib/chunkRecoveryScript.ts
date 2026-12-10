@@ -8,10 +8,11 @@ import { CHUNK_ERROR, CHUNK_FILE, CHUNK_HELD_POLL_MS, CHUNK_PROBE_MS, CHUNK_RELO
  *
  * - A <script> or stylesheet of the app's that fails, or a chunk error nobody
  *   caught, asks reloadIfGone with the file it names.
- * - One that fails before the page's load event is a boot file: the page can't
- *   run without it. If the probe finds it there after all (2xx: the network
- *   dropped it and is back), that reloads too, once nothing is held (CR-82).
- *   After load, a failed file is a lazy piece's, which says so in its place.
+ * - One of the page's own tags that fails before its load event is a boot
+ *   file: the page can't run without it. If the probe finds it there after all
+ *   (2xx: the network dropped it and is back), that reloads too, once nothing
+ *   is held (CR-82). Any other is a lazy piece's, which says so in its place:
+ *   one after load, or one a script made (document.createElement, marked here).
  * - reloadIfGone: HEAD the file, never from the cache, for CHUNK_PROBE_MS at
  *   most (a server that won't answer HEAD, 405, is asked with a GET whose
  *   body is dropped as its headers come); only a 404 or a 410 (the build is
@@ -36,7 +37,8 @@ return asking[url]=Promise.race([asked,late]).then(function(s){clearTimeout(time
 function urlOf(r){var m=${CHUNK_FILE}.exec(String((r&&(r.request||r.message))||r||""));return m?m[0]:null}
 function reloadIfGone(url,boot){return answer(url).then(function(s){return s===404||s===410||(boot&&s>199&&s<300)?whenFree():false})}
 var booted=document.readyState==="complete";w.addEventListener("load",function(){booted=true});
+var made=w.WeakSet?new WeakSet:0,mk=document.createElement;if(made)document.createElement=function(){var e=mk.apply(this,arguments);if(e.tagName==="SCRIPT"||e.tagName==="LINK")made.add(e);return e};
 w.__ocChunk={reloadIfGone:reloadIfGone,urlOf:urlOf,held:held};
-w.addEventListener("error",function(e){var t=e.target,b=${STATIC_FILE};if(t&&((t.tagName==="SCRIPT"&&b.test(t.src||""))||(t.tagName==="LINK"&&t.rel==="stylesheet"&&b.test(t.href||""))))reloadIfGone(t.src||t.href,!booted)},true);
+w.addEventListener("error",function(e){var t=e.target,b=${STATIC_FILE};if(t&&((t.tagName==="SCRIPT"&&b.test(t.src||""))||(t.tagName==="LINK"&&t.rel==="stylesheet"&&b.test(t.href||""))))reloadIfGone(t.src||t.href,!booted&&!(made&&made.has(t)))},true);
 w.addEventListener("unhandledrejection",function(e){var r=e.reason;if(${CHUNK_ERROR}.test(String((r&&(r.name+" "+r.message))||r||"")))reloadIfGone(urlOf(r))})
 })();`

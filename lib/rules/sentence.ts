@@ -1,9 +1,10 @@
 import type { SentencePart } from "@/components/admin/workflowsParts"
-import { AlarmClock, BadgeCheck, Bell, Bot, CalendarClock, CircleCheck, ClipboardList, Clock, Flag, Hash, Inbox, ListTodo, MessageSquare, Pencil, Gauge, Repeat, Tag, Type, User, UserPlus, XCircle, type LucideIcon } from "@/lib/icons"
+import { AlarmClock, BadgeCheck, Bell, Bot, CalendarClock, CircleCheck, ClipboardList, Clock, Flag, Hash, Inbox, ListTodo, MessageSquare, Pencil, Gauge, Repeat, Table, Tag, Type, User, UserPlus, XCircle, type LucideIcon } from "@/lib/icons"
 import { dueText, scheduleText } from "@/lib/rules/schedule"
+import { ROW_SOURCES, cellIdOf, cellValueText, isCellField, isRowTrigger } from "@/lib/rules/rows"
 import type { ApprovalOutcome, RuleAction, RuleCondition, RuleDraft } from "@/lib/rules/types"
 import { orList } from "@/lib/utils/format/orList"
-import { sourceWord } from "@/lib/work/triage"
+import { sourceWord } from "@/lib/work/triageSources"
 
 const OUTCOME: Record<ApprovalOutcome, string> = { approved: "a task is approved", changes: "changes are asked for on a task", rejected: "a task's approval is rejected" }
 
@@ -22,6 +23,8 @@ export interface RuleNames {
   agent?: (id: string) => string | undefined
   /** One of the project's forms, by id. */
   form?: (id: string) => string | undefined
+  /** One of the table's fields, by id (a table's rules). */
+  field?: (id: string) => string | undefined
 }
 
 /** Who answers a rule's question when it names no AI teammate. */
@@ -34,6 +37,14 @@ const token = (role: "trigger" | "condition" | "action", text: string, icon?: Lu
 
 function personOf(id: string | undefined, names: RuleNames) {
   return (id && names.person?.(id)) || "someone"
+}
+
+/** A table's field, by its name: one since deleted is "a field". */
+const fieldOf = (id: string, names: RuleNames) => names.field?.(id) || "a field"
+
+/** A list of names as one says it: "Status", "Status and Owner", "Status, Owner and Due". */
+function andList(items: string[]): string {
+  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
 }
 
 /** The trigger, said. */
@@ -64,6 +75,14 @@ export function triggerText(r: Pick<RuleDraft, "trigger_type" | "trigger_config"
       return r.trigger_config.outcome ? OUTCOME[r.trigger_config.outcome] : "a task's approval is answered"
     case "task_arrived":
       return "work arrives in triage"
+    case "row_created": {
+      const how = ROW_SOURCES.find((s) => s.value === r.trigger_config.source)
+      return how ? `a row is added ${how.said}` : "a row is added"
+    }
+    case "row_changed": {
+      const f = (r.trigger_config.fields ?? []).map((id) => fieldOf(id, names))
+      return f.length ? `a row's ${orList(f)} changes` : "a row changes"
+    }
   }
   return "something happens"
 }
@@ -74,6 +93,7 @@ function triggerGlyph(r: Pick<RuleDraft, "trigger_type">): LucideIcon {
   if (r.trigger_type === "form_submitted") return ClipboardList
   if (r.trigger_type === "approval_decided") return BadgeCheck
   if (r.trigger_type === "task_arrived") return Inbox
+  if (isRowTrigger(r.trigger_type)) return Table
   if (r.trigger_type === "task_due_soon" || r.trigger_type === "task_overdue") return AlarmClock
   return r.trigger_type === "task_field_changed" ? Tag : ListTodo
 }
@@ -82,13 +102,34 @@ function triggerGlyph(r: Pick<RuleDraft, "trigger_type">): LucideIcon {
 export const forEachTask = (r: Pick<RuleDraft, "trigger_type" | "trigger_config">) => r.trigger_type === "schedule" && !!r.trigger_config.each_task
 
 /** One condition, said. */
-/** A door in a sentence: "form", "chat", but "API" and "GitHub" as they're written (lib/work/triage's words). */
+/** A door in a sentence: "form", "chat", but "API" and "GitHub" as they're written (lib/work/triageSources' words). */
 function doorWord(source: string) {
   const w = sourceWord(source)
   return /^[A-Z][a-z]+$/.test(w) ? w.toLowerCase() : w
 }
 
+/** A row's cell tested, by its field's name: "Status is ‘Done’", "Notes isn't empty", "Paid is ticked". */
+function cellConditionText(c: RuleCondition, names: RuleNames): string {
+  const name = fieldOf(cellIdOf(c.field), names)
+  const v = c.value ?? ""
+  const tick = v === "true" || v === "false"
+  switch (c.op) {
+    case "is_empty":
+      return `${name} is empty`
+    case "is_set":
+      return `${name} isn't empty`
+    case "contains":
+      return `${name} says ‘${v}’`
+    case "not_contains":
+      return `${name} doesn't say ‘${v}’`
+    case "is_not":
+      return tick ? `${name} is ${cellValueText(v === "true" ? "false" : "true")}` : `${name} isn't ‘${v}’`
+  }
+  return tick ? `${name} is ${cellValueText(v)}` : `${name} is ‘${v}’`
+}
+
 export function conditionText(c: RuleCondition, names: RuleNames = {}): string {
+  if (isCellField(c.field)) return cellConditionText(c, names)
   const v = c.value ?? ""
   switch (c.field) {
     case "source":
@@ -158,6 +199,12 @@ export function actionPart(a: RuleAction, names: RuleNames = {}): [string, Lucid
       return [a.status ? `accept it into ${names.status?.(a.status) ?? a.status}` : "accept it as it is", CircleCheck]
     case "ask_agent":
       return [`ask ${(a.agent_id && names.agent?.(a.agent_id)) || (a.agent_id ? "an agent" : ASSISTANT)}`, Bot]
+    case "set_cells": {
+      // One cell says what it becomes; several name their fields.
+      const cells = Object.entries(a.cells ?? {})
+      if (cells.length === 1) return [`set ${fieldOf(cells[0][0], names)} to ‘${cellValueText(cells[0][1])}’`, Pencil]
+      return [cells.length ? `set ${andList(cells.map(([id]) => fieldOf(id, names)))}` : "set cells", Pencil]
+    }
   }
   return [String(a.type), Pencil]
 }

@@ -12,7 +12,8 @@ const FILES = [
   // which is the pop surface; the integration (11 Oct) moved the check there.
   "components/ui/CommandList.tsx",
   "components/MessageDesktopHover/messageDesktopHoverOptionsForMainChatAndChannel.tsx",
-  "components/MessageDesktopHover/MessageDesktopDropdown.tsx",
+  // A message's More menu is drawn by its open body, a chunk of its own since slack-11 H4.
+  "components/MessageDesktopHover/messageMoreMenu.tsx",
   "components/textInput/composerTools.tsx",
   "components/ai/ComposerAIButton.tsx",
   "components/channel/conversationHeaderParts.tsx",

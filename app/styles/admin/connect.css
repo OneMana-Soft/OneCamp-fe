@@ -567,8 +567,13 @@
     .cx-wh-events { order: 5; max-width: none; flex-basis: 100%; flex-wrap: wrap; }
     .cx-wh-state { order: 6; max-width: none; }
   }
+  /* One column the width of the row: a child that can't fold (a delivery's
+     chips and words, a credential's value and its buttons) never widens it
+     past the card, which on a phone ran every line of the panel off its
+     right edge, Send again and Send all failed again with them. */
   .cx-wh-detail {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     padding: 4px 16px 16px 44px;
   }

@@ -237,6 +237,15 @@ describe("a new row the view would hide or move", () => {
     expect(keepInSight(ruled, ruled, held, "new")).toEqual({ rows: [...ruled, added], kept: "filter" })
   })
 
+  it("keeps a row with every word of a search in some cell, in any case, as the server's search does", () => {
+    const cells = [row("a", { item: "Phone Booth", note: "seven" }), row("b", { item: "booth" }), row("c", { item: "Seven booths" })]
+    expect(ids(searchRows(cells, "BOOTH seven"))).toEqual(["a", "c"])
+    expect(ids(searchRows(cells, "  "))).toEqual(["a", "b", "c"])
+    // A word is found in one cell: never across two cells' text run together.
+    expect(ids(searchRows(cells, "booth seven"))).toEqual(["a", "c"])
+    expect(ids(searchRows([row("d", { item: "pho", note: "ne" })], "phone"))).toEqual([])
+  })
+
   it("tells a search from a filter", () => {
     const shown = searchRows(held, "booth")
     expect(keepInSight(shown, held, held, "new")).toEqual({ rows: [...shown, added], kept: "search" })

@@ -871,7 +871,14 @@ export class CollabSession {
     if (this.provider?.hasUnsyncedChanges) {
       try {
         const kept = this.keepEdits?.()
-        if (kept && kept.text.trim()) recovered = { ...kept, at: now }
+        // Edits still held from an earlier drop stay, the newer after them:
+        // nothing else keeps either set (UX review A19), and the newer one
+        // replaced the first, unsaid (CODE-REVIEWER-893). A new `at`: the
+        // banner's Copied was for the first set alone.
+        if (kept && kept.text.trim())
+          recovered = recovered
+            ? { html: recovered.html + kept.html, text: `${recovered.text}\n\n${kept.text}`, at: Math.max(now, recovered.at + 1) }
+            : { ...kept, at: now }
       } catch {
         // nothing to keep
       }
@@ -899,7 +906,14 @@ export class CollabSession {
     else this.start()
   }
 
-  dismissRecovered = () => this.set({ recovered: null })
+  /**
+   * Drops the recovered edits the person let go of, by their `at`: a newer drop
+   * that joined them meanwhile (freshCopy, keep both) is a new `at`, never
+   * offered when they said yes, so it stays, uncopied (CODE-REVIEWER-895).
+   */
+  dismissRecovered = (at: number) => {
+    if (this.snap.recovered?.at === at) this.set({ recovered: null })
+  }
 
   /** Presence says whether this person is editing or only viewing (A2). */
   private applyMode() {
@@ -1047,7 +1061,7 @@ const noSnapshot = () => NO_SESSION
 interface UseCollabSession extends SessionSnapshot {
   session: CollabSession | null
   retry(): void
-  dismissRecovered(): void
+  dismissRecovered(at: number): void
 }
 
 /**

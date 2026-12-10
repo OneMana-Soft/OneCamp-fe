@@ -94,4 +94,4 @@ registerAction({
   },
 })
 
-registerDialog({ id: "doc.colour", edition: "both", load: () => import("@/components/docEditor/ColourGrid") })
+registerDialog({ id: "doc.colour", what: "the colours", edition: "both", load: () => import("@/components/docEditor/ColourGrid") })

@@ -15,6 +15,7 @@
 
 import { isStickyNote } from "@/lib/board/notes"
 import { MAX_MATCHES, matchesIn, patternOf, type FindOptions } from "@/lib/text/findPattern"
+import { isFrame } from "@/lib/board/frameKind"
 
 /** What Find reads of an element (Excalidraw's own elements have all of it). */
 export interface FindElement {
@@ -58,8 +59,6 @@ export interface BoardMatch {
   preview: { before: string; hit: string; after: string }
 }
 
-/** Whether an element is a frame, Excalidraw's own or its magic one: its name is words on the board. */
-export const isFrame = (el: { type: string }) => el.type === "frame" || el.type === "magicframe"
 
 /** The words an element holds for Find: a frame's name, a text element's words as typed. */
 export function wordsOf(el: FindElement): string {

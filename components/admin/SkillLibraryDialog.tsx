@@ -21,7 +21,8 @@ import {
     revertAgentSkill,
     updateAgentSkill,
 } from "@/services/agentService"
-import { SaysLoadFailure } from "@/lib/http/loadFailure"
+import { ErrorState } from "@/components/ui/error-state"
+import { SkeletonRows } from "@/components/ui/skeletonRows"
 
 /**
  * Editing the shared skill library.
@@ -66,11 +67,14 @@ export function SkillLibraryDialog({ open, onClose, onChanged, selectedIds, onTo
     // "No skills yet." or "No history yet." about things that exist.
     const [loadFailed, setLoadFailed] = React.useState(false)
     const [historyFailed, setHistoryFailed] = React.useState(false)
+    // Until the first answer the list is unread, drawn as rows loading: it said "No skills yet." on every open.
+    const [read, setRead] = React.useState(false)
 
     const load = React.useCallback(() => {
         void listAgentSkills()
             .then((next) => {
                 setSkills(next)
+                setRead(true)
                 setLoadFailed(false)
             })
             .catch(() => setLoadFailed(true))
@@ -213,11 +217,12 @@ export function SkillLibraryDialog({ open, onClose, onChanged, selectedIds, onTo
                             )
                         })}
                         {loadFailed && skills.length === 0 ? (
-                            <li className="space-y-2 px-2 py-1.5">
-                                <p role="alert" className="text-xs text-muted-foreground">Couldn&apos;t load the skills.<SaysLoadFailure /></p>
-                                <Button size="sm" variant="outline" className="h-8" onClick={load}>
-                                    Try again
-                                </Button>
+                            <li>
+                                <ErrorState compact subject="the skills" onRetry={load} />
+                            </li>
+                        ) : !read ? (
+                            <li role="status" aria-label="Loading the skills">
+                                <SkeletonRows rows={2} />
                             </li>
                         ) : skills.length === 0 ? (
                             <li className="px-2 py-1.5 text-xs text-muted-foreground">No skills yet.</li>
@@ -302,11 +307,8 @@ export function SkillLibraryDialog({ open, onClose, onChanged, selectedIds, onTo
                             {showHistory && (
                                 <ul className="max-h-52 space-y-2 overflow-y-auto border-t border-border/50 pt-2">
                                     {historyFailed && revisions.length === 0 && (
-                                        <li className="flex flex-wrap items-center gap-2">
-                                            <p role="alert" className="text-xs text-muted-foreground">Couldn&apos;t load the history.<SaysLoadFailure /></p>
-                                            <Button size="sm" variant="outline" className="h-8" onClick={() => void openHistory()}>
-                                                Try again
-                                            </Button>
+                                        <li>
+                                            <ErrorState compact subject="the history" onRetry={() => void openHistory()} />
                                         </li>
                                     )}
                                     {revisions.map((r, i) => (

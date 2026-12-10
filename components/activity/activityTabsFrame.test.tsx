@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -65,8 +65,16 @@ const refusal = {
 // would be a new answer each render to the lists' effects.
 const answers = new Map<string, unknown>()
 const mutate = vi.fn()
+// The Threads tab's own count (lib/conversation/threadsKey), when a case sets one: its Mark all read shows only with one.
+let threadsUnread: number | undefined
+// The Inbox feed's rows, when a case sets them: each `answer` is one answer from the server, so a new one is a refetch.
+let feed: { rows: unknown[]; answer: number } | undefined
 function answerFor(url: string) {
+  if (threadsUnread !== undefined && url === "/chat-threads/unread") url = `${url}#${threadsUnread}`
+  if (feed && url.startsWith("/activity/unified")) url = `${url}#feed${feed.answer}`
   const key = `${mode}|${url}`
+  if (!answers.has(key) && url.startsWith("/chat-threads/unread#")) answers.set(key, { data: { data: { unread: threadsUnread } }, mutate })
+  if (!answers.has(key) && feed && url.includes("#feed")) answers.set(key, { data: { data: { activities: feed.rows, has_more: false }, msg: "ok" }, mutate })
   if (!answers.has(key)) {
     const ai = url.startsWith("/ai/activity")
     const mentions = url.startsWith("/activity/mentions")
@@ -112,11 +120,34 @@ vi.mock("next/navigation", () => ({
 }))
 // The Inbox reads the right panel (the reading pane): closed here.
 vi.mock("react-redux", () => ({ useDispatch: () => () => {}, useSelector: () => undefined }))
-vi.mock("@/services/unreadCache", () => ({ recountInbox: () => {} }))
+vi.mock("@/lib/activity/inboxRecount", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/activity/inboxRecount")>()), recountInbox: () => {} }))
 vi.mock("@/services/activityService", () => ({ markActivitySeen: async () => 0 }))
 vi.mock("@/components/ai/InboxNudges", () => ({ default: () => null }))
 vi.mock("@/hooks/reactions/useEmojiMartData", () => ({ useEmojiMartData: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))
+// A snooze draws Remind me's real picker (reminderPicker's InboxSnoozePicker), as inboxSnooze.test does: its dialog
+// and its moment field are stand-ins (Pick is a moment chosen), and Later's save is the case's to answer.
+const later = vi.hoisted(() => ({ save: vi.fn() }))
+vi.mock("@/hooks/useLater", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useLater")>()),
+  useLaterList: () => ({ data: undefined }),
+  useLaterActions: () => ({ save: later.save, remind: vi.fn(), remove: vi.fn(), done: vi.fn(), refresh: vi.fn() }),
+}))
+vi.mock("@/components/ui/responsive-dialog", () => ({
+  ResponsiveDialog: ({ title, footer, children }: { title: string; footer?: ReactNode; children?: ReactNode }) => (
+    <div role="dialog" aria-label={title}>
+      {children}
+      {footer}
+    </div>
+  ),
+}))
+vi.mock("@/components/ui/when-field", () => ({
+  WhenField: ({ onPick }: { onPick: (at: Date) => void }) => (
+    <button type="button" onClick={() => onPick(new Date(Date.now() + 2 * 86_400_000))}>
+      Pick
+    </button>
+  ),
+}))
 // jsdom lays nothing out, so the virtual list would draw no rows: every row here.
 vi.mock("@/components/list/virtualInfiniteScroll", () => ({
   VirtualInfiniteScroll: <T,>({ items, renderItem, keyExtractor }: { items: T[]; renderItem: (item: T, i: number) => ReactNode; keyExtractor?: (item: T, i: number) => string | number }) => (
@@ -130,11 +161,15 @@ vi.mock("@/components/list/virtualInfiniteScroll", () => ({
 
 import { ActivityListTabs } from "@/components/activity/activityListTabs"
 import { FEED_SKELETON_ROWS } from "@/components/activity/activityFeedFrame"
+import { pinTestClock } from "@/lib/testing/testClock"
+
+pinTestClock()
 
 afterEach(() => {
   cleanup()
   mode = "data"
   search = ""
+  feed = undefined
 })
 
 const TABS = ["priority", "all", "mentions", "ai"] as const
@@ -214,6 +249,70 @@ describe("every Activity tab", () => {
     screen.getByRole("tab", { name: /^Agents/ }).click()
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/app/inbox?tab=ai", { scroll: false }))
   })
+
+  // CR-750 F3: Ctrl/⌘+Shift+A opens ?tab=all&unread=1; once the person turns Unread only off, the address follows.
+  it("keeps Unread only off across tabs once turned off after the unreads key, and the key turns it on again", async () => {
+    search = "tab=all&unread=1"
+    const view = render(<ActivityListTabs />)
+    const toggle = () => screen.getByRole("switch", { name: "Unread only" }).getAttribute("aria-checked")
+    expect(toggle()).toBe("true")
+    replace.mockClear()
+    fireEvent.click(screen.getByRole("switch", { name: "Unread only" }))
+    expect(toggle(), "the person turned it off").toBe("false")
+    await vi.waitFor(() => expect(replace).toHaveBeenLastCalledWith("/app/inbox?tab=all", { scroll: false }))
+    // The address the Inbox wrote, as the router hands it back, then another tab.
+    search = "tab=all"
+    view.rerender(<ActivityListTabs />)
+    screen.getByRole("tab", { name: /^Mentions/ }).click()
+    await vi.waitFor(() => expect(replace).toHaveBeenLastCalledWith("/app/inbox?tab=mentions", { scroll: false }))
+    search = "tab=mentions"
+    view.rerender(<ActivityListTabs />)
+    expect(toggle(), "still off on Mentions").toBe("false")
+    // The unreads key again.
+    search = "tab=all&unread=1"
+    view.rerender(<ActivityListTabs />)
+    expect(toggle()).toBe("true")
+  })
+
+  // V-1725: the nav's Inbox link carries no tab, and it opens All. Writing ?tab=all there was a navigation,
+  // and offline its RSC fetch fails: a blank Inbox (the first snooze offline, e2e/inboxBadge.spec.ts).
+  it("writes no ?tab=all on the tab-less Inbox, and a tab chosen there still goes in the address", async () => {
+    search = ""
+    replace.mockClear()
+    const view = render(<ActivityListTabs />)
+    expect(screen.getByRole("tab", { name: /^All/ }).getAttribute("aria-selected")).toBe("true")
+    // A render again (a row that leaves, the badge's count) asks nothing either.
+    view.rerender(<ActivityListTabs />)
+    expect(replace, "the tab-less Inbox is All already").not.toHaveBeenCalled()
+    screen.getByRole("tab", { name: /^Mentions/ }).click()
+    await vi.waitFor(() => expect(replace).toHaveBeenLastCalledWith("/app/inbox?tab=mentions", { scroll: false }))
+    // Once the address names a tab, All goes in it like any other.
+    search = "tab=mentions"
+    view.rerender(<ActivityListTabs />)
+    screen.getByRole("tab", { name: /^All/ }).click()
+    await vi.waitFor(() => expect(replace).toHaveBeenLastCalledWith("/app/inbox?tab=all", { scroll: false }))
+  })
+
+  // CR-759 F8: Shift+Esc's confirm (lib/keys/chatKeys, read-all) says what Mark all read does from the tab this names.
+  it("says which tab its Mark all read is on: threads on Threads, mentions on Mentions", async () => {
+    threadsUnread = 1
+    try {
+      for (const tab of ["threads", "mentions"] as const) {
+        search = `tab=${tab}`
+        const { unmount } = render(<ActivityListTabs />)
+        const all = await vi.waitFor(() => {
+          const el = document.querySelector<HTMLElement>("[data-mark-all]")
+          expect(el, `Mark all read on ${tab}`).toBeTruthy()
+          return el!
+        })
+        expect(all.textContent).toBe("Mark all read")
+        expect(all.dataset.markAll).toBe(tab)
+        unmount()
+      }
+    } finally {
+      threadsUnread = undefined
+    }
+  })
 })
 
 // QA F-23: the Agents tab dropped Unread only, so the header changed when the
@@ -271,6 +370,57 @@ describe("a mention", () => {
   it("is the only kind Mentions shows", () => {
     renderTab("mentions")
     expect(screen.queryByText("Looks good to me")).toBeNull()
+  })
+})
+
+// linear-45 (CR-824 finding 1): the list's own filter (activityFeedList's `gone`) takes a snoozed row out before Later
+// answers, and keeps it out while a page that still lists its keys comes back: the server leaves them out only once the
+// save lands. The real list, the real snooze and picker; Later's save never settles here.
+describe("a snoozed row in the Inbox", () => {
+  const reaction = (id: string, who: string, at: string) => ({
+    key: `REACTION|id|${id}`,
+    activity_type: "REACTION",
+    time: at,
+    priority: "normal",
+    unread: true,
+    actor_kind: "person",
+    reaction: {
+      uid: id,
+      reaction_emoji_id: "+1",
+      reaction_added_at: at,
+      reaction_added_by: { user_uuid: who, user_full_name: who },
+      post: { post_uuid: "p3", post_text: "The launch checklist is ready", post_channel: { ch_uuid: "c1", ch_name: "engineering" } },
+    },
+  })
+  // One message's reactions, folded into one row: the only row with server keys, so the only one that can snooze.
+  const fold = [
+    reaction("r-3", "Jonas Weber", "2026-10-10T04:20:00Z"),
+    reaction("r-2", "Mia Lang", "2026-10-10T04:10:00Z"),
+    reaction("r-1", "Ravi Rao", "2026-10-10T04:00:00Z"),
+  ]
+
+  it("leaves whole at once, before Later answers, and stays out when a refetch still lists its keys", async () => {
+    later.save.mockReset()
+    later.save.mockReturnValue(new Promise(() => {}))
+    feed = { rows: [mention, ...fold], answer: 1 }
+    const view = renderTab("all")
+    const rows = () => view.container.querySelectorAll("[data-feed-body] [data-feed-row]")
+    expect(rows()).toHaveLength(2)
+    // The picker's code waits in Suspense: React 19 retries a render that suspended inside act only when that act is awaited.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Snooze…" })))
+    fireEvent.click(await screen.findByRole("button", { name: "Pick" }))
+    expect(later.save).toHaveBeenCalledTimes(1)
+    expect(later.save.mock.calls[0][0]).toEqual(expect.objectContaining({ keys: fold.map((r) => r.key) }))
+    // Out at once and whole, with Later's answer still to come; the other row stays.
+    expect(rows()).toHaveLength(1)
+    expect(screen.queryByRole("button", { name: "Snooze…" })).toBeNull()
+    expect(screen.getByText("Can you check the rollback steps?")).toBeTruthy()
+    // A refetch that still lists the fold's keys (the server before the save lands, or an older page) and brings a new row.
+    feed = { rows: [mention, comment, ...fold], answer: 2 }
+    view.rerender(<ActivityListTabs />)
+    await waitFor(() => expect(screen.getByText("Looks good to me")).toBeTruthy())
+    expect(rows()).toHaveLength(2)
+    expect(screen.queryByRole("button", { name: "Snooze…" })).toBeNull()
   })
 })
 

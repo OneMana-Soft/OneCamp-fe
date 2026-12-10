@@ -31,6 +31,7 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { useUserInfoState } from "@/hooks/useUserInfoState"
 import { useEmojiMartData } from "@/hooks/reactions/useEmojiMartData"
 import { useStatusIsExpired } from "@/hooks/useStatusIsExpired"
+import { awayUntilWords } from "@/lib/calendar/awayWords"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { updateUserInfoStatus } from "@/store/slice/userSlice"
 import { openUI } from "@/store/slice/uiSlice"
@@ -192,6 +193,7 @@ const OtherProfileDialog: React.FC<OtherProfileDialogProps> = ({ dialogOpenState
             state={kind === "agent" && p?.user_bot_kind === "agent" ? <AgentStatePill active={p?.user_status !== "paused"} /> : undefined}
             jobTitle={!isBot ? p?.user_job_title : undefined}
             status={statusShown}
+            away={awayUntilWords(p?.away_until) || undefined}
             body={body}
             actions={actions}
             loading={!p}

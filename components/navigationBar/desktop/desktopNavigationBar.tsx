@@ -46,6 +46,7 @@ import { DocsSection } from "@/components/docTree/DocsSection";
 import { placeRows } from "@/lib/nav/placeRows";
 import { RecentPlacesSection } from "@/components/navigationBar/desktop/RecentPlacesSection";
 import { useStableRows } from "@/lib/ui/stableRows";
+import { useSectionsCode } from "@/components/navigationBar/sections/sectionsCore";
 
 /** The tablet's rail and its channel list, in pixels (design v3, mobile T2 and T3). */
 const TABLET_RAIL_PX = 72
@@ -189,21 +190,6 @@ const Sidebar = memo(function SideNav() {
     const setCollapsed = useCallback((c: boolean) => {
         setSidebar((s) => ({ ...s, collapsed: c }))
         setCookie(SIDEBAR_COLLAPSED_COOKIE, JSON.stringify(c))
-    }, [])
-
-    // ⌘\ folds the sidebar to the rail and opens it again; instant (a key).
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => {
-            // A chord, not text: it works from a composer too, as in Linear.
-            if (!(e.metaKey || e.ctrlKey) || e.key !== "\\" || e.altKey || e.shiftKey) return
-            e.preventDefault()
-            setSidebar((s) => {
-                setCookie(SIDEBAR_COLLAPSED_COOKIE, JSON.stringify(!s.collapsed))
-                return { ...s, collapsed: !s.collapsed }
-            })
-        }
-        window.addEventListener("keydown", onKey)
-        return () => window.removeEventListener("keydown", onKey)
     }, [])
 
     // A tablet (a coarse pointer from 640 to 1279) gets its own shell: the
@@ -367,6 +353,20 @@ const Sidebar = memo(function SideNav() {
 
     const dmRows = useStableRows(dmBuilt, rowPath)
 
+    // The person's own sections (slack-02 B1), on this read's answer (where a
+    // change of theirs is written too): Starred among them, the rest of the
+    // channels and DMs in Channels and Direct messages. Their code is one lazy
+    // chunk, asked for now, with this read: a person with sections sees the
+    // loading rows until both are in (never a sidebar that jumps), a person
+    // with none the plain lists at once (components/navigationBar/sections).
+    const chatSections = self?.chat_sections
+    const sectionsCode = useSectionsCode()
+    const laid = useMemo(
+        () => sectionsCode?.laySidebar(chatSections, starredRows, channelRows, dmRows, rowSignal, userSidebarState, self, isExternalUser, getOtherUserId),
+        [sectionsCode, chatSections, starredRows, channelRows, dmRows, userSidebarState, self],
+    )
+    const loading = !userSideNav.data || (!!chatSections?.length && sectionsCode === undefined)
+
     const scrollRef = useScrollFades()
 
     // Made once: a memo section draws only when its rows or state do.
@@ -399,13 +399,17 @@ const Sidebar = memo(function SideNav() {
             <div ref={scrollRef} className="shell-scroll mt-0.5">
                 {/* Until the sidebar's data answers, its sections are skeleton
                     rows at the real heights (mock M1), never a spinner. */}
-                {!userSideNav.data ? <SidebarSkeleton /> : null}
-                <div hidden={!userSideNav.data}>
+                {loading ? <SidebarSkeleton /> : null}
+                <div hidden={loading}>
                     {/* Starred only when something is; five, then "Show N more",
                         so it never pushes the chat sections off the first
                         screen (design review PG1-02). Then Projects, the
                         conversations, and Docs. */}
-                    <SidebarSection title="Starred" open={isFavOpen} setOpen={setIsFavOpen} rows={starredRows} cap={5} />
+                    {laid && sectionsCode ? (
+                        <sectionsCode.LaidSections laid={laid} Section={SidebarSection} open={isFavOpen} setOpen={setIsFavOpen} />
+                    ) : (
+                        <SidebarSection title="Starred" open={isFavOpen} setOpen={setIsFavOpen} rows={starredRows} cap={5} extras={sectionsCode?.listExtras("Starred", false)} />
+                    )}
                     <SidebarSection
                         title="Projects"
                         href={app_project_path}
@@ -423,9 +427,10 @@ const Sidebar = memo(function SideNav() {
                         setOpen={setIsChannelOpen}
                         onAdd={add.channel}
                         addLabel="New channel"
-                        rows={channelRows}
+                        rows={laid?.channels ?? channelRows}
                         cap={10}
                         invite="Create a channel"
+                        extras={sectionsCode?.listExtras("Channels", !!laid)}
                     />
                     <SidebarSection
                         title="Direct messages"
@@ -433,9 +438,10 @@ const Sidebar = memo(function SideNav() {
                         setOpen={setIsChatOpen}
                         onAdd={add.chat}
                         addLabel="New message"
-                        rows={dmRows}
+                        rows={laid?.dms ?? dmRows}
                         cap={8}
                         invite="Message someone"
+                        extras={sectionsCode?.listExtras("Direct messages", !!laid)}
                     />
                     {/* The boards the person opened lately (miro-46), with the
                         docs after the conversations, so Starred keeps the top. */}

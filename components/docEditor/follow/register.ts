@@ -19,7 +19,7 @@ registerSlot({
 
 // The phone's doc sheet has no submenus: the same choice opens as a sheet of
 // its own (QA DSA-06: the sheet had no Notifications at all).
-registerDialog({ id: "doc.follow", edition: "both", load: () => import("./FollowDialog") })
+registerDialog({ id: "doc.follow", what: "following", edition: "both", load: () => import("./FollowDialog") })
 registerAction({
     id: "doc.follow",
     label: "Notifications",

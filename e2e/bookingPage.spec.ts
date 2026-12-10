@@ -326,3 +326,219 @@ for (const [name, viewport, touch] of [
     })
   })
 }
+
+// gcal-7 H3w: a booking page asks its own questions. The owner writes them in
+// the page's editor; the guest answers them on the form, after Email; their
+// booking's own page lists the answers under the ticket. The server checks
+// every answer again (H3a), stubbed here. With SHOTS_DIR set, each state is
+// saved as booking-questions-<width>-<state>.png.
+const QUESTIONS = [
+  { id: "q-co", label: "Company", kind: "short", required: true },
+  { id: "q-topic", label: "What would you like to talk about?", kind: "long", required: false },
+  { id: "q-size", label: "Team size", kind: "choice", required: true, options: ["1-10", "11-50", "51 or more"] },
+  { id: "q-tel", label: "Best number", kind: "phone", required: false },
+]
+const ANSWERS = [
+  { question_id: "q-co", label: "Company", answer: "Acme" },
+  { question_id: "q-topic", label: "What would you like to talk about?", answer: "Pricing,\nand the move from Slack" },
+  { question_id: "q-size", label: "Team size", answer: "11-50" },
+  { question_id: "q-tel", label: "Best number", answer: "+91 98765 43210" },
+]
+
+async function questionShot(page: Page, width: number, state: string) {
+  const dir = process.env.SHOTS_DIR
+  if (!dir) return
+  // The theme follows the system: the phone's frames are dark, the computer's light.
+  await page.emulateMedia({ colorScheme: width < 640 ? "dark" : "light" })
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${dir}/booking-questions-${width}-${state}.png`, fullPage: true })
+}
+
+/** Nothing on the page is wider than the window, and every target in `scope` is at least 44 px tall. */
+async function fitsAFinger(page: Page, scope: ReturnType<Page["locator"]>) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const short = await scope.locator("button:visible, [role=radio]:visible, input:not([aria-hidden=true]):visible, textarea:visible").evaluateAll((els) =>
+    els
+      .map((el) => {
+        const target = (el.closest("label") as HTMLElement | null) ?? (el as HTMLElement)
+        return { name: el.getAttribute("aria-label") || el.textContent?.trim() || el.id, h: target.getBoundingClientRect().height, font: getComputedStyle(el).fontSize, tag: el.tagName }
+      })
+      .filter((t) => t.h < 44 || ((t.tag === "INPUT" || t.tag === "TEXTAREA") && t.font !== "16px")),
+  )
+  expect(short).toEqual([])
+}
+
+// The editor's question cards end inside their group, the group inside its form, and the form inside the screen.
+// The app pane clips a sideways overflow, so documentElement.scrollWidth (fitsAFinger) never sees it: each box is measured.
+async function endsOnScreen(scope: ReturnType<Page["locator"]>) {
+  const over = await scope.evaluate((group) => {
+    const form = group.closest("form")
+    const right = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().right) : 0)
+    const rows = [
+      { box: "form", right: right(form), within: window.innerWidth },
+      // The preview beside it (under it on a phone) shares its column: its widest line once held the form wide.
+      { box: "preview", right: right(document.querySelector("[data-booking-preview]")), within: window.innerWidth },
+      { box: "questions", right: right(group), within: form ? right(form) : window.innerWidth },
+      ...[...group.querySelectorAll("[data-question]")].map((card, i) => ({ box: `card ${i + 1}`, right: right(card), within: right(group) })),
+    ]
+    const out = rows.filter((r) => r.right > r.within)
+    if (!out.length || !form) return out
+    // Said with the form's children at their narrowest, so a failure names the one holding the form wide.
+    const narrowest = [...form.children].map((child) => {
+      const el = child as HTMLElement
+      const was = el.style.width
+      el.style.width = "min-content"
+      const w = Math.round(el.getBoundingClientRect().width)
+      el.style.width = was
+      return `${el.tagName.toLowerCase()} ${(el.querySelector("legend, label, span")?.textContent ?? "").slice(0, 24)}: ${w}`
+    })
+    return [...out, { box: "children", narrowest }]
+  })
+  expect(over).toEqual([])
+}
+
+for (const [name, viewport, touch] of [
+  ["a phone", { width: 390, height: 844 }, true],
+  ["a computer", { width: 1280, height: 900 }, false],
+] as const) {
+  test.describe(`a booking page's questions on ${name}`, () => {
+    test.use({ viewport, isMobile: touch, hasTouch: touch })
+    const press = async (target: ReturnType<Page["locator"]>) => (touch ? target.tap() : target.click())
+
+    test("the form asks them after Email, refuses a required one left empty, and sends the answers with the booking", async ({ page }, testInfo) => {
+      const app = new URL(String(testInfo.project.use.baseURL || "http://localhost:3001"))
+      await stubAt(page, testInfo, NOW, { ...PAGE(NOW), questions: QUESTIONS } as ReturnType<typeof PAGE>)
+      const bodies: { answers?: unknown }[] = []
+      await page.route(
+        (url) => url.origin !== app.origin && url.pathname.endsWith(`/public/book/${SLUG}`),
+        async (route) => {
+          if (route.request().method() !== "POST") return route.fallback()
+          const origin = route.request().headers()["origin"] || app.origin
+          const body = route.request().postDataJSON() as { start: string; answers?: unknown }
+          bodies.push(body)
+          await route.fulfill({
+            status: 200,
+            headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+            json: { data: { title: "Intro call", owner_name: "Sam Rivera", start: body.start, end: new Date(new Date(body.start).getTime() + 30 * 60_000).toISOString(), cancel_token: TOKEN, booking_id: "b-123", emailed: true, owner_told: true } },
+          })
+        },
+      )
+      await page.goto(`/book/${SLUG}`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+      await press(page.locator("[data-available]").first())
+      await press(page.locator("[data-slot] button").first())
+      await press(page.locator("[data-slot-next]"))
+      const form = page.locator("[data-guest-form]")
+      await form.getByLabel("Name", { exact: true }).fill("Jordan")
+      await form.getByLabel("Email", { exact: true }).fill("jordan@example.com")
+      const questions = page.locator("[data-guest-questions]")
+      await expect(questions.getByText("Company (required)")).toBeVisible()
+      await expect(questions.getByRole("radio")).toHaveCount(3)
+      await expect(form.getByLabel(/^Best number/)).toHaveAttribute("type", "tel")
+      if (touch) await fitsAFinger(page, questions)
+      await questionShot(page, viewport.width, "1-form")
+      await press(page.locator("[data-book-button]"))
+      await expect(questions.getByRole("alert")).toHaveText(["Add an answer.", "Add an answer."])
+      expect(bodies).toEqual([])
+      await questionShot(page, viewport.width, "2-refused")
+      await form.getByLabel(/^Company/).fill("Acme")
+      await press(questions.getByRole("radio", { name: "11-50" }))
+      await form.getByLabel(/^Best number/).fill("+91 98765 43210")
+      await press(page.locator("[data-book-button]"))
+      await expect(page.locator("[data-booked]")).toBeVisible({ timeout: 30_000 })
+      expect(bodies[0].answers).toEqual([
+        { question_id: "q-co", answer: "Acme" },
+        { question_id: "q-size", answer: "11-50" },
+        { question_id: "q-tel", answer: "+91 98765 43210" },
+      ])
+      await questionShot(page, viewport.width, "3-booked")
+    })
+
+    test("the booking's own page lists the answers under the ticket, and still does once cancelled", async ({ page }, testInfo) => {
+      await stubBooking(page, testInfo, () => ({ status: 500, json: {} }), bookingView(NOW, { answers: ANSWERS }))
+      await page.goto(`/booking/${TOKEN}`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+      const list = page.getByRole("region", { name: "Your answers" })
+      await expect(list).toContainText("Pricing,\nand the move from Slack", { timeout: 30_000 })
+      await expect(list.locator("dt")).toHaveText(["Company", "What would you like to talk about?", "Team size", "Best number"])
+      if (touch) expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+      await questionShot(page, viewport.width, "4-answers")
+    })
+
+    test("the owner's editor lists the questions, moves and adds them, and saves them with their ids", async ({ page }, testInfo) => {
+      const saved: { questions?: { id?: string }[] }[] = []
+      await page.clock.setFixedTime(NOW)
+      const mine = { id: "b1", slug: SLUG, title: "Intro call", description: "", duration_minutes: 30, buffer_minutes: 10, min_notice_minutes: 240, max_days_ahead: 30, active: true, hours: { days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00", tz: "UTC" }, questions: QUESTIONS }
+      await stubBackend(page, testInfo, {
+        // The pages Sam hosts for others (gcal-7 H4w): none. Unanswered, the list's handler below would answer it with his own page.
+        "/event/bookingPages/hosting": { msg: "ok", data: [] },
+        "/event/bookingPages": (_url: URL, request: { method(): string; postDataJSON(): unknown }) => {
+          if (request.method() === "POST") {
+            const body = request.postDataJSON() as { questions?: { id?: string }[] }
+            saved.push(body)
+            return { msg: "ok", data: { ...mine, ...body } }
+          }
+          return { msg: "ok", data: [mine] }
+        },
+      })
+      await page.goto("/app/calendar/booking", { waitUntil: "domcontentloaded", timeout: 120_000 })
+      await press(page.getByText("Intro call").first())
+      const group = page.getByRole("group", { name: "Questions" })
+      await expect(group.getByLabel("Question 1", { exact: true })).toHaveValue("Company", { timeout: 60_000 })
+      await press(group.getByRole("button", { name: "Move question 2 up" }))
+      await press(group.getByRole("button", { name: "Add a question" }))
+      await group.getByLabel("Question 5", { exact: true }).fill("Where did you hear of us?")
+      if (touch) await fitsAFinger(page, group)
+      await endsOnScreen(group)
+      await group.scrollIntoViewIfNeeded()
+      await questionShot(page, viewport.width, "0-editor")
+      await press(page.getByRole("button", { name: "Save", exact: true }))
+      await expect.poll(() => saved.length, { timeout: 30_000 }).toBe(1)
+      expect(saved[0].questions!.map((q) => q.id)).toEqual(["q-topic", "q-co", "q-size", "q-tel", undefined])
+    })
+  })
+}
+
+test.describe("a booking page's questions when their chunk doesn't load, on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test("the form says so with a finger-sized Try again, and a submit without them shows the server's refusal", async ({ page }, testInfo) => {
+    const app = new URL(String(testInfo.project.use.baseURL || "http://localhost:3001"))
+    await stubAt(page, testInfo, NOW, { ...PAGE(NOW), questions: QUESTIONS } as ReturnType<typeof PAGE>)
+    // The questions' chunk is the one script that draws [data-guest-questions]: it fails as a dropped connection would.
+    await page.route(/\/_next\/static\/.+\.js(\?|$)/, async (route) => {
+      const res = await route.fetch()
+      const body = await res.text()
+      if (body.includes("data-guest-questions")) return route.abort("connectionfailed")
+      return route.fulfill({ response: res, body })
+    })
+    const bodies: { answers?: unknown }[] = []
+    await page.route(
+      (url) => url.origin !== app.origin && url.pathname.endsWith(`/public/book/${SLUG}`),
+      async (route) => {
+        if (route.request().method() !== "POST") return route.fallback()
+        const origin = route.request().headers()["origin"] || app.origin
+        bodies.push(route.request().postDataJSON() as { answers?: unknown })
+        await route.fulfill({
+          status: 400,
+          headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+          json: { msg: "Answer “Company”." },
+        })
+      },
+    )
+    await page.goto(`/book/${SLUG}`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+    await page.locator("[data-available]").first().tap()
+    await page.locator("[data-slot] button").first().tap()
+    await page.locator("[data-slot-next]").tap()
+    const down = page.getByRole("alert").filter({ hasText: "The questions didn't load." })
+    await expect(down).toBeVisible({ timeout: 30_000 })
+    const again = await down.getByRole("button", { name: "Try again" }).boundingBox()
+    expect(again?.height ?? 0).toBeGreaterThanOrEqual(44)
+    await questionShot(page, 390, "5-down")
+    const form = page.locator("[data-guest-form]")
+    await form.getByLabel("Name", { exact: true }).fill("Jordan")
+    await form.getByLabel("Email", { exact: true }).fill("jordan@example.com")
+    await page.locator("[data-book-button]").tap()
+    await expect(page.getByText("Answer “Company”.")).toBeVisible({ timeout: 30_000 })
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0].answers).toBeUndefined()
+  })
+})

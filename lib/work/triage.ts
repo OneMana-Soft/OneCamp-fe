@@ -54,12 +54,6 @@ export function triageShown(triage: ProjectTriage | undefined | null): { on: boo
   return triage?.on ? { on: true, count: Math.max(0, triage.waiting || 0) } : { on: false, count: 0 }
 }
 
-// Every door, as business/Triage Sources names them.
-const SOURCES: Record<string, string> = { form: "Form", api: "API", agent: "Agent", github: "GitHub", chat: "Chat", import: "Import" }
-
-/** Where a request came from, in a word. */
-export const sourceWord = (source: string) => SOURCES[source] ?? "Elsewhere"
-
 /** Who asked: a member's or a visitor's name, else their email, else nothing. */
 export const requesterOf = (r: Pick<TriageRequest, "requester_name" | "requester_email">) => r.requester_name.trim() || r.requester_email.trim()
 

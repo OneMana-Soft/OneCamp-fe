@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 
 import type { Connected, GraphPaths } from "@/lib/workGraph/workGraph"
+import { SEARCH_PATH, searchRead } from "@/services/searchService"
 import { markOfRow, nodeGlyph, nodeHue } from "@/components/docFiles/NodeMark"
 import type { TreeNodeJSON } from "@/types/docGraph"
 
@@ -13,7 +14,14 @@ const asked: string[] = []
 const mutate = vi.fn(() => Promise.resolve())
 
 vi.mock("@/hooks/useFetch", () => ({
-  useFetch: (key: string) => {
+  useFetch: (url: string, _shape?: unknown, config?: { key?: string }, rc?: { method?: string; data?: { global_search_text?: string } }) => {
+    // A read is kept under its config's key, else its URL, as hooks/useFetch keeps it.
+    const kept = config?.key ?? url
+    // The search by its words: a POST of them to its one address, kept under the key its service builds from them
+    // (services/searchService searchRead), so each text is its own answer (fluid-13). Sent any other way (a GET of the
+    // address, or every text under the address alone) it answers nothing here, as the server and SWR answer it.
+    const words = rc?.method === "post" ? rc.data?.global_search_text : undefined
+    const key = url !== SEARCH_PATH ? kept : words !== undefined && kept === searchRead(words).key ? `search ${words}` : `not a search ${kept}`
     if (key) asked.push(key)
     const a = (key && answers.get(key)) || (key ? { isLoading: true } : {})
     return { data: a.data, isError: a.isError, isLoading: !!a.isLoading, isPrevious: !!a.isPrevious, mutate }
@@ -230,7 +238,7 @@ describe("a folder, a file and a link (docs F1)", () => {
 
   it("words a way through a folder by what each step is", () => {
     vi.useFakeTimers()
-    answers.set(`/search/unifiedSearch/${encodeURIComponent("lau")}`, { data: { data: { page: [{ type: "project", project: { project_id: "p1", project_name: "Launch" } }] } } })
+    answers.set("search lau", { data: { data: { page: [{ type: "project", project: { project_id: "p1", project_name: "Launch" } }] } } })
     const linked = { rel: "linked_from", kind: "project" as const, id: "p1", title: "Launch" }
     const paths: GraphPaths = { from: inFolder.root, to: { rel: "", kind: "project", id: "p1", title: "Launch" }, paths: [{ hops: [folder, sheet, linked] }] }
     answers.set("/graph/path?from_kind=doc&from=d1&to_kind=project&to=p1", { data: { data: paths } })
@@ -249,7 +257,7 @@ describe("a folder, a file and a link (docs F1)", () => {
 })
 
 describe("How is this connected to…", () => {
-  const search = (q: string) => `/search/unifiedSearch/${encodeURIComponent(q)}`
+  const search = (q: string) => `search ${q}`
   const pathOf = "/graph/path?from_kind=doc&from=d1&to_kind=project&to=p1"
 
   function typeAndSettle(text: string) {

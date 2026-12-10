@@ -58,8 +58,10 @@ describe("a board link's guest comments in no chunk group of their own round the
     expect(reaches("components/board/boardCommentThread.tsx", DRAWER)).toBe(false)
   })
 
-  it("would see them: the board page, walked from, brings the drawer and the title chrome", () => {
-    expect(reaches("app/app/board/[board-id]/page.tsx", DRAWER)).toBe(true)
+  // The witnesses are what brings each for real: the board's AI panel draws its composer in a drawer on a phone
+  // (the board page holds the panel only by import() since V-1254), and the board page draws the title chrome.
+  it("would see them: the board's AI panel, walked from, brings the drawer, and the board page the title chrome", () => {
+    expect(reaches("components/board/boardAIPanel.tsx", DRAWER)).toBe(true)
     expect(reaches("app/app/board/[board-id]/page.tsx", TITLE_CHROME)).toBe(true)
   })
 })

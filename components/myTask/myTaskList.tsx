@@ -11,16 +11,15 @@ import {
     type sortingAndFilterOptionInterface, updateMyTaskList, updateMyTaskListTaskStatus,
 } from "@/store/slice/taskFilterSlice"
 import { useFetch } from "@/hooks/useFetch"
-import {GetEndpointUrl, PostEndpointUrl} from "@/services/endPoints"
-import type { CreateTaskInterface, TaskInfoInterface } from "@/types/task"
+import {GetEndpointUrl} from "@/services/endPoints"
+import type { TaskInfoInterface } from "@/types/task"
 import { canEditTask } from "@/lib/work/access"
 import { VirtualInfiniteScroll } from "@/components/list/virtualInfiniteScroll"
 import { PhoneListSkeleton } from "@/components/task/phoneListSkeleton"
 import { PHONE_ROW_PX, TaskListTask } from "@/components/task/taskListTask"
-import {usePost} from "@/hooks/usePost";
 import {useAnimationState} from "@/hooks/useAnimationState";
 import {UserInfoRawInterface} from "@/types/user";
-import {useTaskUpdate} from "@/hooks/useTaskUpdate";
+import { useStatusTick } from "@/hooks/useStatusTick";
 import { ErrorState } from "@/components/ui/error-state"
 import { EmptyState } from "@/components/ui/empty-state"
 import { NothingAssigned } from "@/components/myTask/nothingAssigned"
@@ -35,7 +34,6 @@ const EMPTY_SORT_FILTER: sortingAndFilterOptionInterface = { sort: [], filters: 
 export const MyTaskList = ({ searchQuery }: { searchQuery: string }) => {
     const searchParams = useSearchParams()
 
-    const post = usePost()
 
     const [urlParams, setUrlParams] = useState<string>("")
     const pageSize = PHONE_PAGE_SIZE
@@ -44,7 +42,6 @@ export const MyTaskList = ({ searchQuery }: { searchQuery: string }) => {
         return pageFromUrl ? Number.parseInt(pageFromUrl, 10) : 0
     })
     const dispatch = useDispatch()
-    const { optimisticUpdateTask, revalidateTaskKeys } = useTaskUpdate();
     const { animatingSubtasks, triggerAnimation } = useAnimationState()
 
     const taskFiltersAndSorts =
@@ -116,30 +113,14 @@ export const MyTaskList = ({ searchQuery }: { searchQuery: string }) => {
         }
     }, [userInfo.data?.data.user_tasks])
 
+    // A tick shows at once and each is sent, in turn per task (hooks/useStatusTick).
+    const tick = useStatusTick((taskUUID, status) => dispatch(updateMyTaskListTaskStatus({ status, taskUUID })))
     const updateTaskStatus = useCallback(
-        ( id: string, projectUUID: string, status: string) => {
-            if (!status || !id || !userInfo.data?.data || post.isSubmitting) return
-
-            post
-                .makeRequest<CreateTaskInterface>({
-                    apiEndpoint: PostEndpointUrl.UpdateTaskStatus,
-                    payload: {
-                        task_status: status,
-                        task_uuid: id,
-                        task_project_uuid: projectUUID,
-                    },
-                })
-                .then(() => {
-                    dispatch(updateMyTaskListTaskStatus({
-                        status,
-                        taskUUID: id
-
-                    }))
-                    optimisticUpdateTask({ task_uuid: id, task_status: status }, projectUUID);
-                    revalidateTaskKeys(projectUUID);
-                })
+        (id: string, projectUUID: string, status: string) => {
+            const before = taskListState.find((t) => t.task_uuid === id)?.task_status ?? ""
+            tick(id, before, status, projectUUID)
         },
-        [post],
+        [tick, taskListState],
     )
 
     const handleLoadMore = () => {

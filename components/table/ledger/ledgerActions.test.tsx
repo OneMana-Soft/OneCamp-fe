@@ -7,6 +7,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 // offers Undo, which reverses that change and nothing else.
 
 const ledger = vi.hoisted(() => ({ batchRows: vi.fn(), undoChange: vi.fn(), restoreFromTrash: vi.fn() }))
+// Who may add a customer request (hooks/useIsMember) reads the signed-in profile: nobody here, so no request row.
+vi.mock("@/hooks/useIsMember", () => ({ useIsMember: () => false, useMemberId: () => null }))
 vi.mock("@/lib/tables/ledger", async (orig) => ({ ...(await orig<typeof import("@/lib/tables/ledger")>()), ...ledger }))
 const service = vi.hoisted(() => ({ deleteField: vi.fn(), createRow: vi.fn() }))
 vi.mock("@/services/tableService", async (orig) => ({
@@ -28,6 +30,12 @@ vi.mock("@/hooks/useClientConfig", async (orig) => ({ ...(await orig<typeof impo
 // stand-ins, so a toast of theirs never lands after the delete's own.
 vi.mock("@/components/table/comments/RowComments", () => ({
   default: function RowCommentsStandIn() {
+    return null
+  },
+}))
+// The record's follow bell reads the row's follow (RowFollow.test.tsx covers it).
+vi.mock("@/components/table/follow/RowFollow", () => ({
+  default: function RowFollowStandIn() {
     return null
   },
 }))

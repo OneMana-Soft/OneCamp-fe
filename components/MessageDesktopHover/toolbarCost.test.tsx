@@ -78,7 +78,7 @@ describe("a message's actions toolbar", () => {
     it("puts reply with quote, forward and copy link in More, and asks before deleting there", () => {
         toolbar()
         fireEvent.keyDown(screen.getByRole("button", { name: "More actions" }), { key: "Enter" })
-        for (const name of ["Reply with quote", "Forward", "Copy link", "Make a task", "Edit message"]) {
+        for (const name of ["Reply here", "Forward", "Copy link", "Make a task", "Edit message"]) {
             expect(screen.getByRole("menuitem", { name }), name).toBeTruthy()
         }
         fireEvent.click(screen.getByRole("menuitem", { name: "Delete message" }))

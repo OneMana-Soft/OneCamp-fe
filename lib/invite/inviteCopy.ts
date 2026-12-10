@@ -21,3 +21,6 @@ export const linksText = (rows: ReadonlyArray<{ email: string; link: string }>) 
 
 /** Forgot password without email: about the workspace, never the address. */
 export const RESET_EMAIL_OFF = "This workspace can't send email yet, so no link will arrive. Ask your workspace admin to set up email or to help you sign in."
+
+/** Forgot password on the public demo, which mails nothing (V-1261). */
+export const RESET_EMAIL_DEMO = "The demo sends no email, so no link will arrive. Use the demo's own sign-in instead."

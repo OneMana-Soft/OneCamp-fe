@@ -120,7 +120,9 @@ export default function DocsTreeGroups({ onOpened, sidebar = false, groups = GRO
   const keep = (el: HTMLElement | null) => {
     root.current = el
   }
-  React.useLayoutEffect(() => {
+  // After paint (fluid-03): this runs on every draw, a move to another page included, and read in the commit it
+  // forced that page's style and layout there, mid-switch; after paint the layout is already done.
+  React.useEffect(() => {
     const h = known && sidebar ? root.current?.offsetHeight : 0
     if (!h) return
     try {

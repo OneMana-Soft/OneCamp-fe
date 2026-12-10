@@ -14,6 +14,8 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuShortcut,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -21,7 +23,8 @@ import { closeRightPanel } from "@/store/slice/desktopRightPanelSlice"
 import { cn } from "@/lib/utils/helpers/cn"
 import { useMedia } from "@/context/MediaQueryContext"
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard"
-import { chordMatches, chordWords, isMacLike } from "@/lib/keys/chord"
+import { loadWorkWords, onCommandKeys } from "@/lib/work/workCode"
+import { useWorkWords } from "@/lib/work/useWorkWords"
 import { showPageKeys } from "@/lib/shortcuts/pageGroups"
 import { app_project_path, app_task_path } from "@/types/paths"
 import { taskPageHref, taskPageUrl } from "@/lib/work/taskLinks"
@@ -37,6 +40,8 @@ type HeaderActionsProps = {
     isAdmin: boolean
     /** This person may delete it (canDeleteTask); its changers when not said. */
     canDelete?: boolean
+    /** May complete or reopen it (canSetStatus); its changers when not said. */
+    canSetStatus?: boolean
     /** The task is open (not done), and this person may complete it. */
     canMarkComplete: boolean
     onMarkComplete: () => void
@@ -122,12 +127,16 @@ function CrumbTip({ name, children, align = "start" }: { name: string; children:
     )
 }
 
-/** The open task's keys, first in the keys list while it's up. */
-const TASK_KEYS = { title: "This task", rows: [{ keys: chordWords("Mod-."), does: "Copy the task's key" }] }
+/**
+ * The open task's keys, first in the keys list while it's up: its Work Commands' (lib/work/workKeys,
+ * lib/work/workWords), whose rows the list makes from their words as it opens (never the task's first screen).
+ */
+const TASK_KEYS = { title: "This task", rows: [], commands: ["task" as const] }
 
 export function RightPanelTaskHeader({
     isAdmin,
     canDelete = isAdmin,
+    canSetStatus = isAdmin,
     canMarkComplete,
     onMarkComplete,
     onReopen,
@@ -151,19 +160,18 @@ export function RightPanelTaskHeader({
     const copyToClipboard = useCopyToClipboard()
     const copy = copyToClipboard.copy
     // Ctrl/⌘ + . copies the key from anywhere on the open task, as Linear's
-    // ⌘. copies an issue's ID.
+    // ⌘. copies an issue's ID (its Work Command's key, read in the list's keys'
+    // chunk, lib/work/listCommands: a press before it lands is held for it).
     useEffect(() => {
         if (!taskKey) return
-        const mac = isMacLike()
-        const onKey = (e: KeyboardEvent) => {
-            if (!chordMatches(e, "Mod-.", mac)) return
+        const stopKeys = onCommandKeys(window, (code, e) => {
+            if (!code.isCopyKey(e)) return
             e.preventDefault()
             copy(taskKey, `Copied ${taskKey}`)
-        }
-        window.addEventListener("keydown", onKey)
+        })
         const unlist = showPageKeys(TASK_KEYS)
         return () => {
-            window.removeEventListener("keydown", onKey)
+            stopKeys()
             unlist()
         }
     }, [taskKey, copy])
@@ -173,6 +181,14 @@ export function RightPanelTaskHeader({
     // choice never runs and the move closed it; with no network the task stays in the panel (TaskInPlace) and
     // nothing moves, so it closes here, online or not.
     const [moreOpen, setMoreOpen] = useState(false)
+    // Its two Work Commands' words and keys come with the menu (lib/work/workWords; the panel fetches them once the
+    // page is quiet, for its palette offer, so they're mostly here before it opens). More opens once their load has
+    // answered, so Copy link and Delete task are there as it opens, never popping in under the focus; open without
+    // them, their chunk couldn't load (offline, never fetched): it says so, and the next open asks for them again.
+    const words = useWorkWords(moreOpen)
+    const showMore = () => setMoreOpen(true)
+    const COPY_LINK = words?.workCommand("copy-link")
+    const DELETE = words?.workCommand("delete")
     useEffect(() => {
         if (!justDone) return
         const t = setTimeout(() => setJustDone(false), 600)
@@ -195,6 +211,27 @@ export function RightPanelTaskHeader({
     )
 
     const done = !canMarkComplete
+    // A done task is reopened only by a press on a button that says so (UX
+    // review 7 Dec, A9): "Completed" is a state, and a tap on it reopened the
+    // task, while "Mark as not done" showed only to a mouse's hover and a
+    // screen reader heard "Task completed". A press on "Completed" arms it, and
+    // it says "Mark as not done" until a mouse or the focus leaves, or 4 s
+    // pass; a press then reopens. A mouse resting on it arms it as it did. A
+    // finger's leave is no leave: it comes after every tap, before its click
+    // (a finger can't hover), so it disarmed the second tap (CODE-REVIEWER-889).
+    const [armed, setArmed] = useState(false)
+    useEffect(() => {
+        if (!armed) return
+        const t = setTimeout(() => setArmed(false), 4000)
+        return () => clearTimeout(t)
+    }, [armed])
+    useEffect(() => setArmed(false), [done])
+    const pressDone = useCallback(() => {
+        if (!onReopen) return
+        if (!armed) return setArmed(true)
+        setArmed(false)
+        onReopen()
+    }, [armed, onReopen])
     // More is on every computer's header and holds Copy link and the full page,
     // so a narrow header folds their icons into it. Its own actions (GitHub,
     // delete) are for who may use them; with none, it shows only where it folds.
@@ -310,7 +347,7 @@ export function RightPanelTaskHeader({
                 the key slid under it). "Mark as not done" is the longest, so a
                 done task swaps to it on hover only where it fits. */}
             <div data-complete-room="" className="@container/complete flex min-w-7 flex-1 justify-end pointer-coarse:min-w-11">
-                {!deleted && done && !isAdmin ? (
+                {!deleted && done && !canSetStatus ? (
                     // Someone who can't change the task reads its state, not a
                     // held button: the faded disabled look read 3.45:1 in light
                     // (DESIGN-BUILD-10, 24 Oct).
@@ -322,9 +359,9 @@ export function RightPanelTaskHeader({
                         </span>
                     </CrumbTip>
                     </TooltipProvider>
-                ) : !deleted && isAdmin && (
+                ) : !deleted && canSetStatus && (
                     <TooltipProvider>
-                    <CrumbTip name={done ? "Completed" : "Mark complete"} align="center">
+                    <CrumbTip name={done ? (armed ? "Mark as not done" : "Completed") : "Mark complete"} align="center">
                     <Button
                         variant="secondary"
                         size="sm"
@@ -334,18 +371,26 @@ export function RightPanelTaskHeader({
                             done
                                 ? "@max-[7rem]/complete:w-7 @max-[7rem]/complete:px-0 @max-[7rem]/complete:pointer-coarse:w-11"
                                 : "@max-[6.75rem]/complete:w-7 @max-[6.75rem]/complete:px-0 @max-[6.75rem]/complete:pointer-coarse:w-11",
-                            done && onReopen && "group/done",
                         )}
-                        onClick={done ? onReopen : handleMarkComplete}
+                        onClick={done ? pressDone : handleMarkComplete}
+                        onPointerEnter={done && onReopen ? (e) => e.pointerType === "mouse" && setArmed(true) : undefined}
+                        onPointerLeave={done ? (e) => e.pointerType === "mouse" && setArmed(false) : undefined}
+                        onBlur={done ? () => setArmed(false) : undefined}
                         data-done={done || undefined}
-                        aria-label={done ? "Task completed" : "Mark task as complete"}
+                        data-armed={(done && armed) || undefined}
+                        aria-label={done ? (armed ? "Mark as not done" : "Task completed") : "Mark task as complete"}
                     >
                         <CompleteGlyph done={done} animate={justDone && done} />
                         {done ? (
-                            <>
-                                <span data-tip-words="" className={cn("@max-[7rem]/complete:sr-only", onReopen && "@[9.75rem]/complete:group-hover/done:hidden")}>Completed</span>
-                                {onReopen && <span className="hidden @[9.75rem]/complete:group-hover/done:inline">Mark as not done</span>}
-                            </>
+                            armed ? (
+                                // "Mark as not done" where it fits, "Undo" where only "Completed" does.
+                                <>
+                                    <span aria-hidden className="hidden @[9.75rem]/complete:inline">Mark as not done</span>
+                                    <span aria-hidden className="@max-[7rem]/complete:sr-only @[9.75rem]/complete:hidden">Undo</span>
+                                </>
+                            ) : (
+                                <span data-tip-words="" className="@max-[7rem]/complete:sr-only">Completed</span>
+                            )
                         ) : (
                             <>
                                 <span data-tip-words="" className="@max-[8.5rem]/complete:sr-only">Mark complete</span>
@@ -354,6 +399,8 @@ export function RightPanelTaskHeader({
                         )}
                     </Button>
                     </CrumbTip>
+                    {/* What the armed button now does, said to a screen reader. */}
+                    <span className="sr-only" role="status" aria-live="polite">{done && armed ? "Press again to mark as not done" : ""}</span>
                     </TooltipProvider>
                 )}
             </div>
@@ -377,17 +424,21 @@ export function RightPanelTaskHeader({
                 )}
                 {laterButton}
                 {hasMore && (
-                    <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+                    <DropdownMenu open={moreOpen} onOpenChange={(open) => (open ? void loadWorkWords().then(showMore, showMore) : setMoreOpen(false))}>
                         <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className={cn(iconButton, !ownMore && "@[30rem]/taskhead:hidden")} aria-label="More task actions">
                                 <EllipsisVertical className="size-4" />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-56">
-                            <DropdownMenuItem onClick={copyTaskLink}>
-                                <LinkIcon className="mr-2 h-4 w-4" />
-                                Copy link
-                            </DropdownMenuItem>
+                            {!words && <DropdownMenuLabel>Some of this menu didn&apos;t load. Check your connection and try again.</DropdownMenuLabel>}
+                            {words && COPY_LINK && (
+                                <DropdownMenuItem onClick={copyTaskLink} aria-keyshortcuts={words.keyShortcuts(COPY_LINK)}>
+                                    <LinkIcon className="mr-2 h-4 w-4" />
+                                    {COPY_LINK.label}
+                                    <DropdownMenuShortcut aria-hidden data-key-hint="">{words.keyHint(COPY_LINK)}</DropdownMenuShortcut>
+                                </DropdownMenuItem>
+                            )}
                             {!onPage && (
                                 <DropdownMenuItem asChild>
                                     <Link href={pageHref} onClick={() => setMoreOpen(false)}>
@@ -430,10 +481,11 @@ export function RightPanelTaskHeader({
                                 </DropdownMenuItem>
                             )}
                             {ownMore && isAdmin && canDelete && <DropdownMenuSeparator />}
-                            {ownMore && canDelete && (
-                                <DropdownMenuItem variant="destructive" onClick={onDeleteTask} className="text-danger-ink">
+                            {ownMore && canDelete && words && DELETE && (
+                                <DropdownMenuItem variant="destructive" onClick={onDeleteTask} className="text-danger-ink" aria-keyshortcuts={words.keyShortcuts(DELETE)}>
                                     <Trash className="mr-2 h-4 w-4" />
-                                    Delete task
+                                    {DELETE.label}
+                                    <DropdownMenuShortcut aria-hidden data-key-hint="">{words.keyHint(DELETE)}</DropdownMenuShortcut>
                                 </DropdownMenuItem>
                             )}
                         </DropdownMenuContent>

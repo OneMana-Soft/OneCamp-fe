@@ -3,6 +3,7 @@ import { Popover, PopoverTrigger } from "@/components/ui/popover"
 import {StandardReaction, SyncCustomReaction} from "@/types/reaction";
 import { Suspense, useRef, useState } from "react";
 import { lazyPiece } from "@/lib/lazy/lazyPiece";
+import axiosInstance from "@/lib/axiosInstance";
 import { useLatch } from "@/hooks/useLatch";
 
 export interface ReactionPickerPopoverProps {
@@ -44,7 +45,7 @@ export function ReactionPickerPopover({showCustomReactions, onReactionSelect, se
             </PopoverTrigger>
             {used ? (
                 <Suspense fallback={null}>
-                    <Panel trigger={triggerRef} open={popOpened} showCustomReactions={showCustomReactions} onReactionSelect={handleReactionSelect} />
+                    <Panel trigger={triggerRef} open={popOpened} showCustomReactions={showCustomReactions} customFrom={axiosInstance.get} onReactionSelect={handleReactionSelect} />
                 </Suspense>
             ) : null}
         </Popover>

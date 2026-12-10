@@ -28,19 +28,66 @@ export async function outwardScene<T>(api: SceneReader, waitMs = 10_000): Promis
   }
 }
 
-type Words = { id: string; type: string; text?: string; isDeleted?: boolean }
+type Words = {
+  id: string
+  type: string
+  text?: string
+  isDeleted?: boolean
+  containerId?: string | null
+  frameId?: string | null
+  startBinding?: { elementId: string } | null
+  endBinding?: { elementId: string } | null
+}
 
-/** Each text's words, once, up to `max`, as they may leave this tab: a note's are its bound text. AI's clustering. */
-export async function outwardTexts(api: SceneReader, max: number): Promise<{ id: string; text: string }[]> {
-  const items: { id: string; text: string }[] = []
-  const seen = new Set<string>()
-  for (const e of await outwardScene<Words>(api)) {
+/** What a read takes: the elements whose own id, whose container's or whose frame's is in it (a selection, a frame's id). */
+export type Scope = ReadonlySet<string>
+
+/** A flow as it may leave this tab: its texts' words and the arrows between them, by the texts' ids. */
+export type Flow = { items: { id: string; text: string }[]; links: { from: string; to: string }[] }
+
+/**
+ * Each text's words, once, up to `max`, and the arrows joining two of them (bound at both ends to a text or to the
+ * note that holds it), from a scene as it may leave this tab; with `scope`, only what is in it (a note's words come
+ * with their note, a frame's children with their frame). A veiled note's words are blank, so neither it nor an
+ * arrow to it is ever read.
+ */
+export function flowOf(scene: readonly Words[], max: number, scope?: Scope): Flow {
+  const byId = new Map(scene.map((e) => [e.id, e]))
+  const inScope = (e: Words): boolean => {
+    if (!scope || scope.has(e.id) || (e.frameId && scope.has(e.frameId))) return true
+    const holder = e.containerId ? byId.get(e.containerId) : undefined
+    return !!holder && (scope.has(holder.id) || (!!holder.frameId && scope.has(holder.frameId)))
+  }
+  const items: Flow["items"] = []
+  const itemOf = new Map<string, string>() // a text's id, or its note's, to the text's
+  for (const e of scene) {
     if (e.isDeleted || e.type !== "text") continue
     const text = (e.text || "").trim()
-    if (!text || seen.has(e.id)) continue
-    seen.add(e.id)
+    if (!text || itemOf.has(e.id) || !inScope(e)) continue
+    itemOf.set(e.id, e.id)
+    if (e.containerId) itemOf.set(e.containerId, e.id)
     items.push({ id: e.id, text })
     if (items.length >= max) break
   }
-  return items
+  const links: Flow["links"] = []
+  const seen = new Set<string>()
+  for (const e of scene) {
+    if (e.isDeleted || e.type !== "arrow") continue
+    const from = e.startBinding && itemOf.get(e.startBinding.elementId)
+    const to = e.endBinding && itemOf.get(e.endBinding.elementId)
+    if (!from || !to || from === to || seen.has(`${from}>${to}`)) continue
+    seen.add(`${from}>${to}`)
+    links.push({ from, to })
+  }
+  return { items, links }
+}
+
+/** Each text's words, once, up to `max`, as they may leave this tab: a note's are its bound text. AI's clustering and asking. */
+export async function outwardTexts(api: SceneReader, max: number, scope?: Scope): Promise<{ id: string; text: string }[]> {
+  return flowOf(await outwardScene<Words>(api), max, scope).items
+}
+
+/** flowOf the scene as it may leave this tab: what Ask AI's "What's missing?" sends. */
+export async function outwardFlow(api: SceneReader, max: number, scope?: Scope): Promise<Flow> {
+  return flowOf(await outwardScene<Words>(api), max, scope)
 }

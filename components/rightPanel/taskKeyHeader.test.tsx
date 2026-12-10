@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 // STEP4 #8 (projects A8K): the task's key is the header path's last crumb, a
 // button that copies it; the panel's previous and next walk the list it was
@@ -14,13 +14,27 @@ vi.mock("@/components/later/SaveForLater", () => ({
   SaveForLaterButton: ({ className }: { className?: string }) => <button type="button" aria-label="Save for later" className={className} />,
 }))
 vi.mock("@/components/ui/graphics/ProjectTile", () => ({ ProjectTile: () => <span data-project-tile="" /> }))
+// More opens once the Work Commands' words are in (lib/work/workCode loadWorkWords), whatever an earlier test loaded:
+// `late` stands for a chunk that lands a little after More is pressed, `lost` for one that can't load (offline).
+const chunk = vi.hoisted(() => ({ lost: false, late: false, landed: false }))
+vi.mock("@/lib/work/workCode", async (original) => {
+  const real = await original<typeof import("@/lib/work/workCode")>()
+  const late = () => new Promise((r) => setTimeout(r, 400)).then(() => ((chunk.landed = true), real.loadWorkWords()))
+  return {
+    ...real,
+    loadWorkWords: () => (chunk.lost ? Promise.reject(new Error("offline")) : chunk.late ? late() : real.loadWorkWords()),
+    workWordsNow: () => (chunk.lost || (chunk.late && !chunk.landed) ? undefined : real.workWordsNow()),
+  }
+})
 
 import { RightPanelTaskHeader } from "./RightPanelTaskHeader"
 import { pageGroups } from "@/lib/shortcuts/pageGroups"
+import { commandShortcutRows, keyHint, keyShortcuts, workCommand } from "@/lib/work/workWords"
 
 afterEach(() => {
   cleanup()
   copy.mockReset()
+  Object.assign(chunk, { lost: false, late: false, landed: false })
 })
 
 const base = { isAdmin: true, canMarkComplete: true, onMarkComplete: () => {}, taskUUID: "t1", taskName: "Write the FAQ", projectName: "Q4 launch", projectUUID: "p1" }
@@ -46,12 +60,17 @@ describe("the task's key in its header", () => {
   })
 
   // As Linear's ⌘. copies an issue's ID: from anywhere on the open task, and
-  // the keys list says so while it's open.
-  it("copies itself on Ctrl/⌘ + ., listed in the keys list while the task is open", () => {
-    const listed = () => pageGroups().some((g) => g.rows.some((r) => r.does === "Copy the task's key" && r.keys === "Ctrl/⌘ + ."))
+  // the keys list says so while it's open. The key is read in the keys' chunk
+  // (lib/work/listCommands), so a press before it lands is held and answered
+  // once it has; the open task's group names its commands, and the list makes
+  // their rows from the commands' words as it opens.
+  it("copies itself on Ctrl/⌘ + ., listed in the keys list while the task is open", async () => {
+    const listed = () =>
+      pageGroups().some((g) => g.commands?.includes("task") && commandShortcutRows(...g.commands).some((r) => r.does === "Copy the task's key" && r.keys === "Ctrl/⌘ + ."))
     const { unmount } = render(<RightPanelTaskHeader {...base} taskKey="Q4-12" />)
     fireEvent.keyDown(window, { key: ".", ctrlKey: true })
-    expect(copy).toHaveBeenCalledWith("Q4-12", "Copied Q4-12")
+    await waitFor(() => expect(copy).toHaveBeenCalledWith("Q4-12", "Copied Q4-12"))
+    expect(copy).toHaveBeenCalledTimes(1)
     expect(listed()).toBe(true)
     unmount()
     expect(listed()).toBe(false)
@@ -107,10 +126,10 @@ describe("the task's key in its header", () => {
     expect(chevron()).not.toContain("@max-[40rem]/taskhead:hidden")
   })
 
-  it("ends Ask for approval, Link to GitHub and Create branch in an ellipsis, as each asks for more before it acts", () => {
+  it("ends Ask for approval, Link to GitHub and Create branch in an ellipsis, as each asks for more before it acts", async () => {
     render(<RightPanelTaskHeader {...base} taskKey="Q4-12" onDeleteTask={() => {}} />)
     fireEvent.keyDown(screen.getByRole("button", { name: "More task actions" }), { key: "Enter" })
-    expect(screen.getByRole("menuitem", { name: "Ask for approval…" })).toBeTruthy()
+    expect(await screen.findByRole("menuitem", { name: "Ask for approval…" })).toBeTruthy()
     expect(screen.getByRole("menuitem", { name: "Link to GitHub…" })).toBeTruthy()
     expect(screen.getByRole("menuitem", { name: "Create branch…" })).toBeTruthy()
   })
@@ -187,41 +206,81 @@ describe("the task's key in its header", () => {
     expect(screen.queryByRole("tooltip")).toBeNull()
   })
 
-  it("offers a done task's Mark as not done on hover only where it fits", () => {
-    render(<RightPanelTaskHeader {...base} canMarkComplete={false} onReopen={() => {}} taskKey="Q4-12" />)
-    expect(screen.getByText("Completed").className).toContain("@[9.75rem]/complete:group-hover/done:hidden")
-    expect(screen.getByText("Mark as not done").className.split(" ")).toEqual(expect.arrayContaining(["hidden", "@[9.75rem]/complete:group-hover/done:inline"]))
+  it("offers a done task's Mark as not done to a resting mouse, in full only where it fits", () => {
+    const onReopen = vi.fn()
+    render(<RightPanelTaskHeader {...base} canMarkComplete={false} onReopen={onReopen} taskKey="Q4-12" />)
+    expect(screen.queryByText("Mark as not done")).toBeNull()
+    // A mouse coming to rest on it (jsdom has no PointerEvent: a mouse event that says what pointed).
+    const over = new MouseEvent("pointerover", { bubbles: true })
+    Object.defineProperty(over, "pointerType", { value: "mouse" })
+    fireEvent(screen.getByRole("button", { name: "Task completed" }), over)
+    expect(screen.getByText("Mark as not done").className.split(" ")).toEqual(expect.arrayContaining(["hidden", "@[9.75rem]/complete:inline"]))
+    expect(screen.getByText("Undo").className).toContain("@[9.75rem]/complete:hidden")
+    fireEvent.click(screen.getByRole("button", { name: "Mark as not done" }))
+    expect(onReopen).toHaveBeenCalledTimes(1)
   })
 
-  it("folds the link into More on a narrow header, where More always offers it", () => {
+  it("folds the link into More on a narrow header, where More always offers it", async () => {
     render(<RightPanelTaskHeader {...base} taskKey="Q4-12" onDeleteTask={() => {}} />)
     expect(screen.getByRole("button", { name: "Copy task link" }).className).toContain("@max-[30rem]/taskhead:hidden")
     fireEvent.keyDown(screen.getByRole("button", { name: "More task actions" }), { key: "Enter" })
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy link" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }))
     expect(copy.mock.calls[0][0]).toMatch(/\/app\/task\/Q4-12$/)
   })
 
   // 24 Oct, D4: the Connected icon took the 452 px header's last 30 px, and
   // Mark complete went to its glyph. The full page folds as the link does.
-  it("folds the full page into More on a narrow header too, where More always offers it", () => {
+  it("folds the full page into More on a narrow header too, where More always offers it", async () => {
     render(<RightPanelTaskHeader {...base} taskKey="Q4-12" onDeleteTask={() => {}} />)
     expect(screen.getByRole("link", { name: "Open the full page" }).className).toContain("@max-[30rem]/taskhead:hidden")
     const more = screen.getByRole("button", { name: "More task actions" })
     expect(more.className).not.toContain("@[30rem]/taskhead:hidden")
     fireEvent.keyDown(more, { key: "Enter" })
-    expect(screen.getByRole("menuitem", { name: "Open the full page" }).getAttribute("href")).toBe("/app/task/Q4-12")
+    expect((await screen.findByRole("menuitem", { name: "Open the full page" })).getAttribute("href")).toBe("/app/task/Q4-12")
+  })
+
+  // CODE-REVIEWER-849 item 2: More opened before its words' chunk had landed, so Copy link and Delete task were
+  // missing (and popped in under the focus), and missing for good where the chunk can't load. It opens once they're
+  // in; where they can't load, it says so, and its other actions are there.
+  it("opens with Copy link and Delete task in it when their words land after the press", async () => {
+    chunk.late = true
+    render(<RightPanelTaskHeader {...base} taskKey="Q4-12" canDelete onDeleteTask={() => {}} />)
+    fireEvent.keyDown(screen.getByRole("button", { name: "More task actions" }), { key: "Enter" })
+    const menu = await screen.findByRole("menu")
+    expect(within(menu).getByRole("menuitem", { name: "Copy link" })).toBeTruthy()
+    expect(within(menu).getByRole("menuitem", { name: /Delete task/ })).toBeTruthy()
+  })
+
+  it("says why where Copy link's and Delete task's words can't load, and offers them once they can", async () => {
+    chunk.lost = true
+    render(<RightPanelTaskHeader {...base} taskKey="Q4-12" canDelete onDeleteTask={() => {}} />)
+    const more = screen.getByRole("button", { name: "More task actions" })
+    fireEvent.keyDown(more, { key: "Enter" })
+    expect(await screen.findByText("Some of this menu didn't load. Check your connection and try again.")).toBeTruthy()
+    expect(screen.getByRole("menuitem", { name: "Open the full page" })).toBeTruthy()
+    expect(screen.queryByRole("menuitem", { name: "Copy link" })).toBeNull()
+    fireEvent.keyDown(document.activeElement ?? more, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+    chunk.lost = false
+    fireEvent.keyDown(more, { key: "Enter" })
+    expect(await screen.findByRole("menuitem", { name: "Copy link" })).toBeTruthy()
+    expect(screen.getByRole("menuitem", { name: /Delete task/ })).toBeTruthy()
+    expect(screen.queryByText(/didn't load/)).toBeNull()
   })
 
   // CR-20: someone who can't edit had no More, so their seven icons left
   // "Completed" no more room than the editor's had.
-  it("folds them for someone who can't edit too, whose More shows only where they fold", () => {
+  it("folds them for someone who can't edit too, whose More shows only where they fold", async () => {
     render(<RightPanelTaskHeader {...base} isAdmin={false} taskKey="Q4-12" onDeleteTask={() => {}} />)
     expect(screen.getByRole("button", { name: "Copy task link" }).className).toContain("@max-[30rem]/taskhead:hidden")
     expect(screen.getByRole("link", { name: "Open the full page" }).className).toContain("@max-[30rem]/taskhead:hidden")
     const more = screen.getByRole("button", { name: "More task actions" })
     expect(more.className).toContain("@[30rem]/taskhead:hidden")
     fireEvent.keyDown(more, { key: "Enter" })
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy link", "Open the full page"])
+    await screen.findByRole("menuitem", { name: "Copy link" })
+    // Copy link wears its key's hint, right-aligned (lib/work/workWords), hidden from its name.
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([`Copy link${keyHint(workCommand("copy-link"))}`, "Open the full page"])
+    expect(screen.getByRole("menuitem", { name: "Copy link" }).getAttribute("aria-keyshortcuts")).toBe(keyShortcuts(workCommand("copy-link")))
     expect(screen.queryByRole("separator")).toBeNull()
   })
 

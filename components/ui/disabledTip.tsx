@@ -38,6 +38,16 @@ import { isBusyPointer, watchScrolling } from "@/lib/ui/scrollState"
  */
 export default function DisabledTip({ reason, control }: { reason: string; control: Control }) {
   const [code, set] = React.useState<typeof import("@/components/ui/tooltipBridge") | null>(null)
+  // Radix opens the tip for a mouse's pointer and the keys' focus, never a finger, and the control takes a tap and
+  // does nothing: on a phone a dimmed control never said why (UX review 7 Dec, A33). A tap shows it for TAP_TIP_MS.
+  const [open, setOpen] = React.useState(false)
+  const shut = React.useRef(0)
+  const tapped = React.useCallback(() => {
+    window.clearTimeout(shut.current)
+    setOpen(true)
+    shut.current = window.setTimeout(() => setOpen(false), TAP_TIP_MS)
+  }, [])
+  React.useEffect(() => () => window.clearTimeout(shut.current), [])
   React.useEffect(() => {
     let live = true
     void warmTooltip().then((c) => live && c && set(c))
@@ -47,9 +57,9 @@ export default function DisabledTip({ reason, control }: { reason: string; contr
   const { Provider, Root, Trigger, TooltipChip } = code
   return (
     <Provider delayDuration={400} skipDelayDuration={300}>
-      <Root>
+      <Root open={open} onOpenChange={setOpen}>
         <Trigger asChild>
-          <OnControl control={control} />
+          <OnControl control={control} onTap={tapped} />
         </Trigger>
         <TooltipChip className="max-w-[240px] text-center">{reason}</TooltipChip>
       </Root>
@@ -76,6 +86,9 @@ type TriggerProps = Partial<Record<Handler, (e: Event) => void>> & { "aria-descr
 type Control = string | React.RefObject<HTMLElement | null>
 const nodeOf = (control: Control) =>
   typeof control === "string" ? document.querySelector<HTMLElement>(`[data-tip-control="${CSS.escape(control)}"]`) : control.current
+
+/** How long a tap's tip stays: long enough to read a line, then it goes by itself. */
+export const TAP_TIP_MS = 2500
 
 /** How soon after the tip comes a pointerenter with no pointermove still means the control was drawn under a resting pointer. */
 const DRAWN_UNDER_MS = 1000
@@ -119,15 +132,17 @@ function assign(ref: React.ForwardedRef<HTMLElement>, node: HTMLElement): () => 
  * under a resting pointer, and those get no tip: that is why Radix waits for
  * pointermove.
  */
-const OnControl = React.forwardRef<HTMLElement, TriggerProps & { control: Control }>(function OnControl(
-  { control, "aria-describedby": describedBy, ...handlers },
+const OnControl = React.forwardRef<HTMLElement, TriggerProps & { control: Control; onTap: () => void }>(function OnControl(
+  { control, onTap, "aria-describedby": describedBy, ...handlers },
   ref,
 ) {
   const latest = React.useRef(handlers)
   const refNow = React.useRef(ref)
+  const tapNow = React.useRef(onTap)
   React.useLayoutEffect(() => {
     latest.current = handlers
     refNow.current = ref
+    tapNow.current = onTap
   })
 
   // The node is Radix's trigger and its tip's anchor. Radix's composed ref is a new function on each of its renders,
@@ -163,6 +178,13 @@ const OnControl = React.forwardRef<HTMLElement, TriggerProps & { control: Contro
       off.push(() => target.removeEventListener(type, fn, options))
     }
     for (const [type, name] of Object.entries(HANDLERS) as [keyof typeof HANDLERS, Handler][]) on(node, type, (e) => call(name, e))
+    // A finger's tap: after Radix's own click (which closes the tip), so the tap's tip stays open.
+    let finger = false
+    on(node, "pointerdown", (e) => void (finger = (e as PointerEvent).pointerType === "touch" || (e as PointerEvent).pointerType === "pen"))
+    on(node, "click", () => {
+      if (finger) tapNow.current()
+      finger = false
+    })
 
     watchScrolling()
     const came = performance.now()

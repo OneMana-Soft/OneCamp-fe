@@ -13,6 +13,11 @@ import { createSelectionStore, type SelectionStore } from "@/lib/listSelection"
 import { BUILT_IN_STATUSES } from "@/lib/taskStatus"
 import type { ListReorder } from "@/components/task/reorderSlot"
 import type { TaskInfoInterface } from "@/types/task"
+import { loadMenuOnDemand } from "@/components/ui/menuOnDemandLazy"
+
+// The menus' code is in before the first press: a press made earlier is kept
+// and opens the menu when the code lands (components/ui/menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 // A windowed list's renders (FLUIDITY-LEAD-10's rounds on Part B, 22 Oct
 // 2026): renders per J rose from 78.9 to 93.3 and a page of tasks from 1,790

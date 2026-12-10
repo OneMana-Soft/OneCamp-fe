@@ -97,6 +97,8 @@ export default function EffectsChooser({ control, controls, problem, columns, Co
         onNoise={control.setNoise}
         onTouchUp={control.setTouchUp}
         onLowLight={control.setLowLight}
+        onStudio={control.setStudio}
+        studioActing={control.studioActing}
         busy={control.busy}
         columns={columns}
         note={control.lightened ? LIGHTER_NOTE : null}

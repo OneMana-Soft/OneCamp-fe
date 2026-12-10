@@ -54,7 +54,7 @@ describe("the Triage tab's chunks", () => {
   it("load the sheet through the rule dialogs' one loader", () => {
     const host = readFileSync("components/project/ProjectToolButtons.tsx", "utf8")
     const entry = readFileSync(ENTRY, "utf8")
-    for (const f of [host, entry]) expect(f).toMatch(/dynamic\(\(\) => loadRuleDialogs\(\)\.then\(\(m\) => m\.TriageSettings\)/)
+    for (const f of [host, entry]) expect(f).toMatch(/(?:dynamic|lazyDialog)\(\(\) => loadRuleDialogs\(\)\.then\(\(m\) => m\.TriageSettings\)/)
     expect(`${host}\n${entry}`).not.toMatch(/import\("@\/components\/work\/triage\/TriageSettings"\)/)
     // linear-21 H4: the group draws the sheet with the rules on arriving work beside it (TriageSheet).
     expect(readFileSync("components/project/projectRuleDialogs.ts", "utf8")).toMatch(/export \{ TriageSheet as TriageSettings \} from "@\/components\/work\/triage\/TriageSheet"/)
@@ -70,5 +70,34 @@ describe("the Triage tab's chunks", () => {
     expect(sheet).toMatch(/\$\{GetEndpointUrl\.GetProjectMembers\}\/\$\{projectId\}/)
     expect(readFileSync("components/work/rules/ProjectRulesDialog.tsx", "utf8")).toMatch(/\$\{GetEndpointUrl\.GetProjectMembers\}\/\$\{projectId\}/)
     expect(reach(["components/work/rules/PeopleChips.tsx", "lib/work/triageRota.ts"], CORE)).toEqual([])
+  })
+  // linear-21 mail door: the mailbox section rides in the sheet's chunk, core-free. The doors' words
+  // (one map, "mail" among them) live in lib/work/triageSources, read only by the lazy queue, rules
+  // dialog and sentences: lib/work/triage is in the project and task pages' first loads (triageShown).
+  it("keep the mailbox section and the doors' words out of every first screen and off the shared core", () => {
+    const MAIL = "components/work/triage/TriageMailbox.tsx"
+    const WORDS = "lib/work/triageSources.ts"
+    expect([MAIL, WORDS, "lib/work/triageMail.ts"].map((f) => `${f} ${existsSync(f)}`)).toEqual([MAIL, WORDS, "lib/work/triageMail.ts"].map((f) => `${f} true`))
+    expect(readFileSync(SETTINGS, "utf8")).toMatch(/from "@\/components\/work\/triage\/TriageMailbox"/)
+    expect(reach([MAIL, WORDS], CORE)).toEqual([])
+    expect(reach(FIRST_SCREENS, [MAIL, WORDS, "lib/work/triageMail.ts"])).toEqual([])
+    expect(readFileSync("lib/work/triage.ts", "utf8")).not.toMatch(/sourceWord|SOURCES/)
+    expect(readFileSync(WORDS, "utf8")).toMatch(/mail: \["Mail", "email"\]/)
+  })
+})
+
+// The chat door (forms06): what Send to triage says once the server has it is a chunk of its own, fetched with the
+// request; the task form, on /app/create/task with no message, carries none of it on its first load.
+describe("Send to triage's words", () => {
+  const FORM = "components/task/taskCreateForm.tsx"
+  const SAID = "lib/task/sentToTriage.ts"
+  it("are fetched with the request, never imported by the form", () => {
+    expect(reach([FORM], [SAID])).toEqual([])
+    expect(readFileSync(FORM, "utf8")).toMatch(/import\("@\/lib\/task\/sentToTriage"\)/)
+    expect(readFileSync(FORM, "utf8")).not.toMatch(/Sent to triage"|until someone takes it up/)
+  })
+
+  it("reach none of the shared core", () => {
+    expect(reach([SAID], CORE)).toEqual([])
   })
 })

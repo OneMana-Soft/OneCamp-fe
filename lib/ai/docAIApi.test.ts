@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import axios from "axios"
 import { OWN_ERRORS } from "@/lib/axiosInstance"
 
 const get = vi.fn()
@@ -6,8 +7,10 @@ const post = vi.fn()
 vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({
   default: { get: (...a: unknown[]) => get(...a), post: (...a: unknown[]) => post(...a) },
 }))
+// The reader is somewhere other than the runner, so a passing test can't be the runner's own zone.
+vi.mock("@/lib/utils/timeZone", async (actual) => ({ ...(await actual<typeof import("@/lib/utils/timeZone")>()), browserTZ: () => "Asia/Kolkata" }))
 
-import { DOC_AI_PATHS, getDocAIModel, getDocAIStarters, recordAppliedEdit, revertAgentEdit } from "./docAIApi"
+import { DOC_AI_PATHS, findDocTasks, getDocAIModel, getDocAIStarters, recordAppliedEdit, revertAgentEdit } from "./docAIApi"
 
 // Doc AI's routes beside the stream (router/docsAI.go): their answers in
 // words a person can act on, and the record's body without the text.
@@ -35,6 +38,15 @@ describe("doc AI's routes", () => {
     get.mockResolvedValueOnce({ data: { data: { project: null } } })
     expect(await getDocAIStarters("a b")).toBeNull()
     expect(get.mock.calls[0][0]).toBe("/doc/ai/starters?doc_uuid=a%20b")
+  })
+
+  // V-1688: a doc's "by Friday" is the reader's Friday: the server counts
+  // relative due dates in the zone the request names, else from UTC.
+  it("finds a doc's tasks in the reader's zone, keeping its own errors", async () => {
+    post.mockResolvedValueOnce({ data: { data: { enabled: true, tasks: [] } } })
+    await findDocTasks("d1")
+    expect(axios.getUri({ url: post.mock.calls[0][0], ...post.mock.calls[0][2] })).toBe("/doc/ai/tasks?tz=Asia%2FKolkata")
+    expect(post.mock.calls[0][2]).toMatchObject(OWN_ERRORS)
   })
 
   it("records an accepted edit by its counts and fingerprints, never its text", async () => {

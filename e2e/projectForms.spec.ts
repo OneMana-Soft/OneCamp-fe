@@ -1,6 +1,8 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test"
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test"
 
 import { SAM, stubBackend } from "./stubbedApp"
+import { finger } from "./finger"
+import { browserBack, pressHydrated } from "./inAppHistory"
 import { FORM_ID, VENDORS, bugForm, launchForm, submissions, tables, vendorColumns, vendorForm } from "./demoForm"
 
 // A project's intake forms (package 9 R4) in a real browser on the stubbed
@@ -19,7 +21,7 @@ const fields = [
   { id: "6b1d2c3e-4f50-4617-8829-3a4b5c6d7e02", project_id: P, name: "Budget", type: "money", options: [], currency: "USD", on_card: false, position: 1, filter_id: "f2" },
 ]
 
-async function openForms(page: Page, testInfo: TestInfo, theme: "light" | "dark", saved: unknown[] = []) {
+async function openForms(page: Page, testInfo: TestInfo, theme: "light" | "dark", saved: unknown[] = [], behind = false) {
   await page.addInitScript((t) => {
     localStorage.setItem("ui-theme", t)
     localStorage.setItem("oc_keys_tip_seen", "1")
@@ -47,8 +49,15 @@ async function openForms(page: Page, testInfo: TestInfo, theme: "light" | "dark"
     [`/tables/${VENDORS}/fields`]: { msg: "ok", data: vendorColumns },
     "/tables": { msg: "ok", data: tables },
     "/notices": { msg: "ok", data: { notices: [] } },
+    // The projects' list and the project's own list, for a page in the app behind it (`behind`).
+    "/project/overview": { msg: "ok", data: { projects: [{ project_uuid: P, project_name: "Q4 launch", is_admin: 1, open: 0, done: 0, overdue: 0, due_soon: 0 }] } },
+    [`/project/taskList/${P}`]: { msg: "ok", data: { ...project, project_task_count: 0, project_tasks: [] }, pageCount: 1 },
   })
-  await page.goto(`/app/project/${P}?tab=kanban`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+  if (behind) {
+    // A page of the app's own behind the project, for Back to go to: the projects' list, and the project from it.
+    await page.goto("/app/project", { waitUntil: "domcontentloaded", timeout: 120_000 })
+    await pressHydrated(page, page.locator(`a[href="/app/project/${P}"]:visible`).first(), new RegExp(`/app/project/${P}(\\?|$)`))
+  } else await page.goto(`/app/project/${P}?tab=kanban`, { waitUntil: "domcontentloaded", timeout: 120_000 })
   // The header's menu on a computer, the tabs' on a phone: the one in view.
   await page.locator('button[aria-label="Project actions"]:visible').first().click({ timeout: 60_000 })
   await page.getByRole("menuitem", { name: "Intake forms" }).click()
@@ -227,6 +236,92 @@ for (const theme of ["light", "dark"] as const) {
         await noSideScroll(page)
         await atRest(page)
         await shot(page, "forms-answers-questions", theme)
+      })
+
+      // UX review A19: a form's edits went with Back or a close, nothing keeping them. With edits, Back (and Escape
+      // on a computer) asks first: Keep editing keeps the builder and the edit, Discard drops them, and
+      // nothing is sent. With no edits, Back goes at once.
+      test("Back or Escape with edits asks first, and Keep editing keeps them", async ({ page }, testInfo) => {
+        test.setTimeout(180_000)
+        const saved: unknown[] = []
+        await openForms(page, testInfo, theme, saved)
+        const press = (l: Locator) => (phone ? l.tap() : l.click())
+        await press(page.getByRole("button", { name: "Edit Launch requests" }))
+        const about = await openCard(page, /^Section: About you/)
+        const title = about.getByLabel("Section title")
+        await title.fill("About you and your team")
+        const ask = page.getByRole("alertdialog", { name: "Discard your unsaved changes to this form?" })
+        // The editor's sheet on a phone (ResponsiveSheet), which a swipe down closes.
+        const sheet = page.locator("[data-responsive-sheet]").last()
+        const swipeDown = async () => {
+          const box = (await sheet.boundingBox())!
+          const f = await finger(page)
+          const x = box.x + box.width / 2
+          await f.down(x, box.y + 12)
+          for (let i = 1; i <= 8; i++) await f.move(x, box.y + 12 + i * 45)
+          await f.up()
+        }
+        const closes: [string, () => Promise<unknown>][] = [["Back", () => press(page.getByRole("button", { name: "Back" }))]]
+        if (!phone) closes.push(["Escape", () => page.keyboard.press("Escape")])
+        else closes.push(["a swipe down", swipeDown])
+        for (const [how, close] of closes) {
+          const top = phone ? (await sheet.boundingBox())!.y : 0
+          await close()
+          await expect(ask, how).toBeVisible()
+          await expect(ask).toContainText("There's no other copy.")
+          if (how === "Back") await shot(page, "forms-unsaved-ask", theme)
+          await press(ask.getByRole("button", { name: "Keep editing" }))
+          await expect(ask).toHaveCount(0)
+          await expect(title, how).toHaveValue("About you and your team")
+          // Kept where it was: a refused swipe left the sheet where the finger let go (CODE-REVIEWER-893).
+          if (phone) await expect.poll(async () => Math.round((await sheet.boundingBox())!.y - top), { message: `${how}: the sheet back where it was`, timeout: 3000 }).toBe(0)
+        }
+        await press(page.getByRole("button", { name: "Back" }))
+        await press(ask.getByRole("button", { name: "Discard", exact: true }))
+        await expect(page.getByRole("button", { name: "Edit Launch requests" })).toBeVisible()
+        // Opened again, the form has no edits: Back goes at once.
+        await press(page.getByRole("button", { name: "Edit Launch requests" }))
+        await press(page.getByRole("button", { name: "Back" }))
+        await expect(ask).toHaveCount(0)
+        await expect(page.getByRole("button", { name: "Edit Launch requests" })).toBeVisible()
+        expect(saved).toEqual([])
+      })
+
+      // CR-893 / DR-4 (9 Dec): the browser's Back and a move made in code (the command palette's) dropped a form's
+      // edits with no word. Every way out asks now, in the house's words (components/ui/unsavedGuard): Keep
+      // editing keeps the page, its address and the edit; Discard goes where the person was going.
+      test("Back and a move from the palette with edits ask first; Keep editing stays, Discard goes", async ({ page }, testInfo) => {
+        test.setTimeout(240_000)
+        await openForms(page, testInfo, theme, [], true)
+        const here = page.url()
+        const press = (l: Locator) => (phone ? l.tap() : l.click())
+        await press(page.getByRole("button", { name: "Edit Launch requests" }))
+        const about = await openCard(page, /^Section: About you/)
+        const title = about.getByLabel("Section title")
+        await title.fill("About you and your team")
+        const ask = page.getByRole("alertdialog", { name: "Discard your unsaved changes to this form?" })
+        const kept = async (how: string) => {
+          await expect(ask, how).toBeVisible()
+          await expect(ask).toContainText("There's no other copy.")
+          if (how === "Back") await shot(page, "forms-back-ask", theme)
+          await press(ask.getByRole("button", { name: "Keep editing" }))
+          await expect(ask).toHaveCount(0)
+          await expect(page, how).toHaveURL(here)
+          await expect(title, how).toHaveValue("About you and your team")
+        }
+        await browserBack(page)
+        await kept("Back")
+        await page.keyboard.press("ControlOrMeta+k")
+        const palette = page.getByRole("dialog", { name: "Search, jump, or ask" })
+        await expect(palette).toBeVisible({ timeout: 30_000 })
+        await palette.locator("[cmdk-input]").fill("Home")
+        await press(palette.locator("[cmdk-item]").filter({ hasText: /^Home/ }).first())
+        await kept("the palette's Home")
+        await browserBack(page)
+        await expect(ask).toBeVisible()
+        await press(ask.getByRole("button", { name: "Discard", exact: true }))
+        await expect(page).toHaveURL(/\/app\/project$/)
+        await expect(page.locator("[data-project-forms]")).toHaveCount(0)
       })
 
       test("a question takes files: its card says where they go, and an answer lists them", async ({ page }, testInfo) => {

@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test"
+import { computerOnly } from "./devices"
 import { docInfo, stubBackend } from "./stubbedApp"
 import { animationsSettled } from "./settled"
+import { toast } from "./toasts"
 
 // Split view, rearranged (20 Oct 2026; release-1010/design/split/ANALYSIS.md):
 // a view moves by dragging its bar (the page by the grip at its top), by
@@ -78,6 +80,7 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
 
 test.describe("on a computer", () => {
   test.use({ viewport: { width: 1440, height: 900 } })
+  test.beforeEach(() => computerOnly())
 
   test("a pane dragged by its bar to the page's left stays there, and after a reload", async ({ page }, testInfo) => {
     test.setTimeout(180_000)
@@ -259,7 +262,7 @@ test.describe("at 1280, one side view fits", () => {
     await page.keyboard.press("Control+Alt+Backslash")
     await expect(sheet(page, key(B))).toBeVisible()
     await expect(sheet(page, key(A))).toHaveCount(0)
-    await expect(page.getByText("Closed Launch plan to make room", { exact: true })).toBeVisible()
+    await expect(toast(page, "Closed Launch plan to make room")).toBeVisible()
     await page.getByRole("button", { name: "Undo" }).last().click()
     await expect(sheet(page, key(A))).toBeVisible()
     await expect(page.locator(`section[data-split-sheet="${key(B)}"]`)).toHaveCount(0)

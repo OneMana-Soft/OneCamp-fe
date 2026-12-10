@@ -2,8 +2,8 @@ import { displayNameOf } from "@/lib/personName"
 import React, { useEffect, useRef, useState } from "react";
 import { useModEnter } from "@/hooks/useModKey";
 import { fieldKeyDown } from "@/lib/keys/ime";
-import { ProjectInfoListRawInterface, type ProjectInfoInterface } from "@/types/project";
-import { listOnceRead } from "@/lib/utils/listOf";
+import { useProjectsForNewTask } from "@/hooks/useProjectsForNewTask";
+import { ProjectsForNewTaskNote } from "@/components/task/ProjectsForNewTaskNote";
 import { botSubtitle } from "@/lib/botCopy";
 import { priorities } from "@/types/table";
 import { useUploadFile } from "@/hooks/useUploadFile";
@@ -38,6 +38,7 @@ import { ProjectTile } from "@/components/ui/graphics/ProjectTile";
 import { PriorityGlyph, StatusGlyph } from "@/components/ui/graphics/glyphs";
 import { Switch } from "@/components/ui/switch";
 import { PriorityMenuContent, StatusMenuContent, menuSurface } from "@/components/task/StatusMenu";
+import { ErrorState } from "@/components/ui/error-state";
 import { statusKindOf } from "@/components/task/taskStatusCell";
 import { priorityLevel } from "@/lib/tasks/priority";
 import { useProjectStatuses } from "@/hooks/useProjectStatuses";
@@ -49,6 +50,7 @@ import { shortDate } from "@/lib/utils/date/shortDate";
 import { Calendar } from "@/components/ui/calendar";
 import type { TaskDraft } from "@/lib/task/messageToTask";
 import { lastTaskProject, rememberTaskProject, startingProject } from "@/lib/task/startingProject";
+import { meFirst } from "@/lib/people/meFirst";
 import { myTaskAssignee } from "@/lib/task/myTaskAssignee";
 import type { PlacedAddress } from "@/lib/task/newTaskAddress";
 import { AgentWho, LeftOff, TemplateAsks, TemplateChip, TemplateNote, TypeChip, templateKit, type FieldAnswer } from "@/components/task/taskTemplateChips";
@@ -65,8 +67,11 @@ type TaskCreateFormProps = {
   prefill?: TaskDraft;
   /** What a link to a new task names (hooks/useTaskAddress). */
   address?: PlacedAddress;
-  /** Called with the new task once the server has made it. */
-  onCreated?: (task: { taskUUID: string; name: string }) => void;
+  /** Called with the new task once the server has made it; triage when it was sent to its project's triage. */
+  onCreated?: (task: { taskUUID: string; name: string; triage?: boolean }) => void;
+  /** The message the task can be sent to its project's triage from (the chat door): "Send to triage" shows beside
+   *  Create where the project picked takes triage, and Create still makes it on the board. */
+  sendToTriage?: { kind: "post" | "chat"; id: string };
   /** Shown under the name, e.g. a suggested name; `use` puts one in the field. */
   renderNameHint?: (current: string, use: (name: string) => void) => React.ReactNode;
   /** Assign the task to the person making it, once a project they're in is picked. */
@@ -89,7 +94,7 @@ const FORM_KEYS = {
 } as const satisfies Record<Exclude<keyof Prefill, "status">, keyof CreateTaskFormData>;
 const FILLS: (keyof Prefill)[] = ["name", "description", "priority", "tags", "status", "assignee", "start", "due"];
 
-const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create task", onSuccess, prefill, address, onCreated, renderNameHint, assignToMe: fromMyTasks, defaultProjectId, pickTemplate }) => {
+const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create task", onSuccess, prefill, address, onCreated, renderNameHint, assignToMe: fromMyTasks, defaultProjectId, pickTemplate, sendToTriage }) => {
   // A link's assignee=me is My Tasks' rule.
   const assignToMe = fromMyTasks || !!address?.toMe;
   const [popOpenProjectName, setPopOpenProjectName] = useState(false);
@@ -118,7 +123,8 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
   
   // We only read initial state from Redux if needed, but we stop syncing every keystroke back to Redux
   const dialogInputState = useSelector((state: RootState) => state.createTaskDialog.dialogInputState);
-  const projectsInfo = useFetch<ProjectInfoListRawInterface>(GetEndpointUrl.projectListByAdminUID);
+  // The projects you may add tasks to, a member's as well as an admin's (UX-PROJECTS-H2).
+  const { projects: projectChoices, status: projectsStatus, retry: retryProjects } = useProjectsForNewTask();
 
   const {
     register,
@@ -151,13 +157,14 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
   // The project picked, as the latest list has it: its name, and its members
   // for the assignee picker. A copy kept in state stayed as an older list had
   // it (SWR shows its cached answer while it asks again).
-  const projectChoices = listOnceRead<ProjectInfoListRawInterface, ProjectInfoInterface>(projectsInfo.data, (a) => a.data)
   const selectedProject = projectChoices?.find((p) => p.project_uuid === taskProjectUUID) ?? null
 
   // From My Tasks a task is yours, or it would vanish from the list you made
   // it in. Applied once a project you belong to is picked; you can change it.
   // The rule is myTaskAssignee, which a pick that finishes Create also applies.
-  const self = useFetchOnlyOnce<UserProfileInterface>(assignToMe ? GetEndpointUrl.SelfProfile : "");
+  // Who you are is the shell's own read (the same key), so it asks nothing new:
+  // the people list shows you first, as Me, and I gives you the task.
+  const self = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile);
   const selfUUID = self.data?.data?.user_uuid;
   useEffect(() => {
     if (!taskProjectUUID) return;
@@ -173,7 +180,7 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
   // can come from an older list, so when the list that comes back no longer
   // has the project picked (deleted, or no longer one you run), it's picked
   // again the same way. The caller's project stays: the list holds only the
-  // projects you run. A link's project starts it when it's one of them; any
+  // projects you may add tasks to. A link's project starts it when it's one of them; any
   // other starts empty, so Create asks.
   useEffect(() => {
     if (!projectChoices) return
@@ -240,6 +247,13 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
   const { optimisticCreateTask, optimisticDeleteTask, revalidateTaskKeys } = useTaskUpdate();
 
   const handleCreateTask = async (data: CreateTaskFormData) => {
+    // Send to triage (the chat door) is Create with the message: the same
+    // task and what follows it (its type, its estimate, the reply under the
+    // message). It waits in triage, off the board, so no row goes on the lists
+    // ahead of the server, which says whether it waits (a full triage makes it
+    // the team's work at once).
+    const triage = toTriage.current && triageHere ? sendToTriage : undefined;
+    toTriage.current = false;
     if (template && data.task_project_uuid) return makeFromChosen(data, data.task_project_uuid, template);
     const payload: CreateTaskInterface = {
       task_name: data.task_name,
@@ -253,40 +267,46 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
       task_start_date: data.task_start_date ? data.task_start_date.toISOString() : undefined,
       task_github_issue_url: data.task_github_issue_url || undefined,
       task_status: status,
+      task_send_to_triage: triage,
     };
+    // Sent to triage, its words come with the request (lib/task/sentToTriage), off every first load.
+    const words = triage && import("@/lib/task/sentToTriage").catch(() => null);
     // On the lists at once, as the server will make it.
-    const tempTask = taskFromCreate(`temp-${Date.now()}`, payload as unknown as Record<string, unknown>);
-    optimisticCreateTask(tempTask, data.task_project_uuid);
+    const tempTask = triage ? null : taskFromCreate(`temp-${Date.now()}`, payload as unknown as Record<string, unknown>);
+    if (tempTask) optimisticCreateTask(tempTask, data.task_project_uuid);
 
     post
-      .makeRequest<CreateTaskInterface, { task_uuid?: string }>({
+      .makeRequest<CreateTaskInterface, { task_uuid?: string; triage?: boolean }>({
         apiEndpoint: PostEndpointUrl.CreateTask,
-        showToast: true,
+        showToast: !triage,
+        showErrorToast: true,
         payload,
       })
       .then((res) => {
         // Kept on this device with no network (lib/offline): the lists show
         // it under the id it waits under, so this row goes.
         const kept = madeOffline(res?.task_uuid);
-        if (kept) optimisticDeleteTask(tempTask.task_uuid, data.task_project_uuid);
+        if (kept && tempTask) optimisticDeleteTask(tempTask.task_uuid, data.task_project_uuid);
+        if (words && !kept) void words.then((m) => m?.saySent(toast, !!res?.triage, selectedProject?.project_name));
         // A type other than Task is set once the task exists (a template's make sets its own).
         const made = !kept && type?.builtin !== "task" && type ? res?.task_uuid : undefined;
         if (made && type) {
           const failed = () => toast({ variant: "destructive", title: `${type.name} wasn't set as its type`, description: "The task was made as a Task. Set its type on the task." });
           void kit().then((k) => k?.setTaskType(made, type.id).catch(failed));
         }
-        afterMade(res?.task_uuid, kept, data);
-      });
+        afterMade(res?.task_uuid, kept, data, undefined, triage && !!res?.triage);
+        // Refused: its toast has said why, and the form stays as it was.
+      }, () => undefined);
   };
 
   // What follows a task made, plain or through a template (with what the
   // project couldn't take of it); says whether the form stays open.
-  const afterMade = (taskUUID: string | undefined, kept: boolean, data: CreateTaskFormData, leftOff?: string[]): boolean => {
+  const afterMade = (taskUUID: string | undefined, kept: boolean, data: CreateTaskFormData, leftOff?: string[], triage?: boolean): boolean => {
     dispatch(clearCreateTaskInputState());
     revalidateTaskKeys(data.task_project_uuid);
     rememberTaskProject(data.task_project_uuid);
     // A reply under the message would link a task only this device has yet.
-    if (taskUUID && onCreated && !kept) onCreated({ taskUUID, name: data.task_name });
+    if (taskUUID && onCreated && !kept) onCreated({ taskUUID, name: data.task_name, triage });
     // An estimate has its own endpoint: set once the task exists.
     const minutes = estimateMinutes(estimate);
     if (taskUUID && minutes) {
@@ -315,6 +335,8 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
   // and a pick in the picker opened by hand only picks.
   const createOnPick = useRef(false);
   const submitCreate = handleSubmit(handleCreateTask, (invalid: FieldErrors<CreateTaskFormData>) => {
+    // A refused Send to triage ends here: the next Create is a plain one.
+    toTriage.current = false;
     // The GitHub link sits behind an icon: a mistake in it opens it.
     if (invalid.task_github_issue_url) setPopOpenGitHub(true);
     if (invalid.task_project_uuid && Object.keys(invalid).length === 1) {
@@ -350,8 +372,11 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
   const githubWatch = watch("task_github_issue_url");
 
   const needsProject = !selectedProject;
+  // None to add a task to: the top bar says why, and Create can't open an empty picker.
+  const noProjects = projectsStatus === "ready" && !projectChoices?.length;
   const pickProjectFirst = needsProject ? "Pick a project first" : undefined;
-  const { options: statusOpts, isLoading: statusesLoading } = useProjectStatuses(taskProjectUUID || undefined);
+  // Read quietly: the Status menu says a failure itself (ErrorState, Try again), as the Type menu does.
+  const { options: statusOpts, isLoading: statusesLoading, isError: statusesFailed, refresh: readStatuses } = useProjectStatuses(taskProjectUUID || undefined, OWN_ERRORS);
   const statusOption = statusOpts.find((o) => o.value === status) ?? statusOpts.find((o) => o.value === "todo");
   const [descriptionKey, setDescriptionKey] = useState(0);
 
@@ -362,6 +387,10 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
   const [template, setTemplate] = useState<TaskTemplate | null>(null);
   const byHand = useRef(false);
   const [type, setType] = useState<ProjectType | undefined>(undefined);
+  // The chat door: offered where the project picked takes triage (New task's list says, the server decides), a template aside.
+  const triageHere = !!sendToTriage && !template && !!selectedProject?.project_triage?.on
+  // Which button sent the form: Send to triage, or Create.
+  const toTriage = useRef(false)
   const typeByHand = useRef(false);
   const typeFromTemplate = useRef<string | undefined>(undefined);
   const filled = useRef<Filled>({});
@@ -536,7 +565,7 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
   }, [created]);
 
   // The chips' keys (W36, as Linear's): S, P, A, D, L and E open their
-  // pickers, while focus is on the dialog rather than in the title or the
+  // pickers, I gives the task to you, while focus is on the dialog rather than in the title or the
   // description. Cmd or Ctrl and Enter creates from anywhere in it.
   const onKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -551,6 +580,8 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
       t: () => { if (templates?.templates.length) setPopOpenTemplate(true); },
       p: () => setPopOpenPriority(true),
       a: () => !needsProject && setPopOpenUserName(true),
+      // I: the task is yours, when the project has you (Linear's).
+      i: () => { if (selfUUID && selectedProject?.project_members.some((m) => m.user_uuid === selfUUID)) setValue("task_assignee_uuid", selfUUID, { shouldValidate: true }); },
       d: () => setPopOpenDue(true),
       l: () => setPopOpenLabels(true),
       e: () => setPopOpenEstimate(true),
@@ -574,8 +605,8 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
           project picker, and the pick there finishes the create. */}
       <form onSubmit={submitCreate} onKeyDown={onKeyDown} className="flex flex-col">
         {/* The top bar: the project chip, then where this is. */}
-        <div className="flex h-11 items-center gap-1.5 pl-3 pr-12">
-          {projectChoices ? (
+        <div className={cn("flex items-center gap-1.5 pl-3 pr-12", projectChoices?.length || projectsStatus === "loading" ? "h-11" : "min-h-11 py-1")}>
+          {projectChoices?.length ? (
             <Controller
               control={control}
               name="task_project_uuid"
@@ -624,8 +655,10 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
                 </Popover>
               )}
             />
-          ) : (
+          ) : projectsStatus === "loading" ? (
             <span className="text-ui-sm text-ink-3">Loading your projects…</span>
+          ) : (
+            <ProjectsForNewTaskNote status={projectsStatus} none={noProjects} retry={retryProjects} className="min-w-0 flex-1" />
           )}
           {templates && templates.templates.length > 0 && (
             <TemplateChip chip={chip} list={templates.templates} chosen={template} open={popOpenTemplate} onOpenChange={setPopOpenTemplate} onPick={(id) => void applyTemplate(id, true)} />
@@ -681,14 +714,19 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
               </button>
             </PopoverTrigger>
             <PopoverContent className={menuSurface} align="start" portalled={false}>
-              <StatusMenuContent
-                options={statusOpts}
-                current={status}
-                onSelect={(v) => {
-                  setStatus(v);
-                  setPopOpenStatus(false);
-                }}
-              />
+              {statusesFailed ? (
+                // The project's statuses didn't read: the options are only the built-in six, so say it with Try again (UX review A27).
+                <ErrorState compact subject="this project's statuses" onRetry={() => void readStatuses()} className="px-2" />
+              ) : (
+                <StatusMenuContent
+                  options={statusOpts}
+                  current={status}
+                  onSelect={(v) => {
+                    setStatus(v);
+                    setPopOpenStatus(false);
+                  }}
+                />
+              )}
             </PopoverContent>
           </Popover>
 
@@ -751,20 +789,26 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
                     <CommandList>
                       <CommandEmpty>No member found</CommandEmpty>
                       <CommandGroup className="p-0">
-                        {(selectedProject?.project_members ?? []).map((member) => (
-                          <CommandItem
-                            key={member.user_uuid}
-                            value={member.user_uuid}
-                            className="h-[30px] gap-2 rounded-md"
-                            onSelect={(value) => {
-                              field.onChange(value);
-                              setPopOpenUserName(false);
-                            }}
-                          >
-                            <IdentityMark variant="avatar" id={avatarSeed(member)} label={displayNameOf(member)} size={18} />
-                            <span>{displayNameOf(member)}</span>
-                          </CommandItem>
-                        ))}
+                        {/* You first, as Me (I), then the rest by name; a name finds its row. */}
+                        {meFirst(selectedProject?.project_members ?? [], selfUUID).map((member) => {
+                          const me = member.user_uuid === selfUUID;
+                          return (
+                            <CommandItem
+                              key={member.user_uuid}
+                              value={member.user_uuid}
+                              keywords={me ? [displayNameOf(member), "me"] : [displayNameOf(member)]}
+                              className="h-[30px] gap-2 rounded-md"
+                              onSelect={(value) => {
+                                field.onChange(value);
+                                setPopOpenUserName(false);
+                              }}
+                            >
+                              <IdentityMark variant="avatar" id={avatarSeed(member)} label={displayNameOf(member)} size={18} />
+                              <span>{me ? "Me" : displayNameOf(member)}</span>
+                              {me && <kbd className="kbd ml-auto pointer-coarse:hidden">I</kbd>}
+                            </CommandItem>
+                          );
+                        })}
                       </CommandGroup>
                     </CommandList>
                   </Command>
@@ -934,8 +978,9 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
         )}
         {created && <LeftOff lines={created.leftOff} />}
 
-        {/* The foot: attach and GitHub on the left; Create more and Create on the right. */}
-        <div className="flex h-[52px] items-center gap-1 border-t border-line pl-3 pr-3">
+        {/* The foot: attach and GitHub on the left; Create more and Create on the right. With
+            Send to triage beside Create, a phone gives the two a row of their own at the foot. */}
+        <div className={cn("flex h-[52px] items-center gap-1 border-t border-line pl-3 pr-3", triageHere && "max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-2.5")}>
           {/* Files go to the project, so they wait for one, and say so in
               the layer's tip while the button keeps its focus (disabledReason). */}
           <Button type="button" variant="ghost" size="icon" className="size-8 text-ink-3 hover:text-foreground" disabled={needsProject} disabledReason={pickProjectFirst} title={needsProject ? undefined : "Attach a file"} aria-label="Attach a file" onClick={() => fileInputRef.current?.click()}>
@@ -989,13 +1034,29 @@ const TaskCreateForm: React.FC<TaskCreateFormProps> = ({ submitLabel = "Create t
             <Switch checked={createMore} onCheckedChange={setCreateMore} aria-label="Create more" />
             <span>Create more</span>
           </label>
-          <Button type="submit" size="sm" busy={post.isSubmitting} className="gap-2">
-            {submitLabel}
-            {/* The platform's own chord: Ctrl on Linux and Windows (PTC-27). */}
-            <span className="kbd hidden h-4 min-w-0 border-0 bg-white/20 px-1 text-[inherit] shadow-none sm:inline-flex" aria-hidden>
-              {saveKeys}
-            </span>
-          </Button>
+          <div className={cn("flex gap-1", triageHere && "max-sm:w-full max-sm:*:h-9 max-sm:*:flex-1")}>
+            {triageHere && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={post.isSubmitting || noProjects}
+                onClick={() => {
+                  toTriage.current = true;
+                  void submitCreate();
+                }}
+              >
+                Send to triage
+              </Button>
+            )}
+            <Button type="submit" size="sm" busy={post.isSubmitting} disabled={noProjects} className="gap-2">
+              {submitLabel}
+              {/* The platform's own chord: Ctrl on Linux and Windows (PTC-27). */}
+              <span className="kbd hidden h-4 min-w-0 border-0 bg-white/20 px-1 text-[inherit] shadow-none sm:inline-flex" aria-hidden>
+                {saveKeys}
+              </span>
+            </Button>
+          </div>
         </div>
       </form>
     </div>

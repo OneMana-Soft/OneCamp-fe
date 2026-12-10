@@ -43,6 +43,7 @@ import { statusHueOf } from "@/lib/taskStatus"
 import { shortDate } from "@/lib/utils/date/shortDate"
 import { cn } from "@/lib/utils/helpers/cn"
 import { useMyMilestones } from "@/hooks/useMyMilestones"
+import { useWorkload } from "@/hooks/useWorkload"
 import { LazyForecastWhenOf } from "@/components/project/LazyForecastLines"
 import { useProjectForecasts } from "@/hooks/useProjectForecasts"
 import type { ForecastPages } from "@/lib/work/forecastsRead"
@@ -579,6 +580,12 @@ export function ProjectsOverview() {
   useEffect(() => {
     if (isView(asked)) setView(asked)
   }, [asked, setView])
+  // Who is away, for the Timeline view's sky bands (V-1704): the read the
+  // Workload view makes (one cache), made here and only while the Timeline
+  // view is shown. Its chunk is handed what came back, as it is the projects
+  // and their milestones, so it reads nothing itself. It is on the side: a
+  // failed read draws no band and says nothing.
+  const { data: workload } = useWorkload({ quiet: true, on: view === "timeline" })
   useEffect(() => runWhenSettled([Timeline.prefetch]), [])
   const choose = (v: OverviewView | "dashboards") => {
     if (v === "dashboards") return router.push(app_dashboards_path)
@@ -757,7 +764,7 @@ export function ProjectsOverview() {
     body = (
       <Timeline.View
         fallback={<WorkRowsLoading kind="projects" compact={!isDesktop} />}
-        render={(m) => <m.ProjectsTimeline projects={shown} compact={!isDesktop} tools={viewTools} milestones={milestones} />}
+        render={(m) => <m.ProjectsTimeline projects={shown} compact={!isDesktop} tools={viewTools} milestones={milestones} workload={workload} />}
       />
     )
   } else if (view === "workload") {

@@ -5,6 +5,7 @@ import { displayNameOf } from "../lib/personName"
 import { NOTE_COLOURS } from "../lib/board/notes"
 import { SHOT_THEMES, reviewShot } from "./stubbedApp"
 import { boardDoc, boardDocName, boardFixtures, note, ordered } from "../scripts/fluidity/fakeBoard.mjs"
+import { toast } from "./toasts"
 
 // Private mode on a board (miro-25): any editor starts a round from the facilitation bar; while it runs, a note
 // someone makes or edits stays in their own tab. The collaboration server (and so every other screen, the AI and any
@@ -281,7 +282,7 @@ test("on a phone, an editor starts private mode from the bar and ends it from it
   await ann.context.close()
 })
 
-const PROJECTS: Array<[RegExp, unknown]> = [[/\/project\/projectListByAdminUID$/, { msg: "ok", data: [{ project_uuid: "p0a4d000-0000-4000-8000-0000000000d5", project_name: "Offsite" }] }]]
+const PROJECTS: Array<[RegExp, unknown]> = [[/\/project\/forNewTask$/, { msg: "ok", data: [{ project_uuid: "p0a4d000-0000-4000-8000-0000000000d5", project_name: "Offsite" }] }]]
 
 for (const theme of SHOT_THEMES)
   test(`on a computer (${theme}), a teammate's held note is the note face down, its author's Make tasks leaves it out, and a browser that can't keep the words says so`, async ({ browser }) => {
@@ -296,7 +297,7 @@ for (const theme of SHOT_THEMES)
     await addNote(sam.page, SECRET)
     // Sam's browser can't keep his words: he is told once, and the note still reaches nobody.
     // (exact: the toast's title, not the live region that reads it out)
-    const told = sam.page.getByText("This browser can't keep your private notes", { exact: true })
+    const told = toast(sam.page, "This browser can't keep your private notes")
     await expect(told).toBeVisible({ timeout: 10_000 })
     await expect(told).toHaveCount(1)
     // Work at risk: the toast is the amber warning, not the success check.

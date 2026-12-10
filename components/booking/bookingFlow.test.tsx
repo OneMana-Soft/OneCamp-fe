@@ -370,3 +370,21 @@ describe("a calendar that couldn't be checked", () => {
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Jordan")
   })
 })
+
+// gcal-7 H4w P: a team page names its hosts who accepted, under the owner's
+// name; names only, never anyone's events.
+describe("a team page", () => {
+  it("says who hosts it with the owner", async () => {
+    getBookingPage.mockResolvedValue({ ok: true, data: { ...PAGE, host_names: ["Ana", "Ben", "Cleo"] } })
+    await open()
+    const aside = document.querySelector("[data-host-aside]") as HTMLElement
+    expect(aside.textContent).toContain("Sam Rivera")
+    expect(screen.getByText("with Ana, Ben and Cleo")).toBeTruthy()
+  })
+
+  it("says nothing of hosts when it has none", async () => {
+    getBookingPage.mockResolvedValue({ ok: true, data: { ...PAGE, host_names: [] } })
+    await open()
+    expect(screen.queryByText(/^with /)).toBeNull()
+  })
+})

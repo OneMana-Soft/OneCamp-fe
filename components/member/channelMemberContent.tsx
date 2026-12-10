@@ -1,9 +1,8 @@
 "use client"
 import {useFetch} from "@/hooks/useFetch";
-import { OWN_ERRORS } from "@/lib/axiosInstance";
-import {ChannelInfoInterfaceResp, ChannelMemberUpdateInterface} from "@/types/channel";
+import {ChannelMemberUpdateInterface} from "@/types/channel";
 import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints";
-import { PeopleGet } from "@/services/endpoints/people";
+import { useChannelMemberList } from "@/components/member/useChannelMemberList";
 import {usePost} from "@/hooks/usePost";
 import {UserListInterfaceResp} from "@/types/user";
 import {openUI} from "@/store/slice/uiSlice";
@@ -17,7 +16,7 @@ import {useDispatch} from "react-redux";
  */
 export function useChannelMembers(channelId: string) {
     // Its reader, the Details sheet, says a failed read in place.
-    const channelInfo = useFetch<ChannelInfoInterfaceResp>(channelId ? PeopleGet.ChannelMemberInfoWithAdminFlagInfo + '/' + channelId : '', undefined, undefined, OWN_ERRORS)
+    const channelInfo = useChannelMemberList(channelId)
     const post = usePost()
 
     const dispatch = useDispatch()

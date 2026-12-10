@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Request, type TestInfo } from "@playwright/test"
 
 import { reviewShot, SAM, stubBackend, type Answers } from "./stubbedApp"
+import { expectTouchSize } from "./touchTarget"
 
 // The one Event Form (calendar FORM): the full dialog, the event's panel and
 // a phone's page edit with the same form. A new event takes a guest marked
@@ -627,6 +628,50 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
+// Custom repeat is a dialog drawn inside New event's form, and React carried
+// its own form's submit through the dialog's portal to the event's: Done made
+// the event at once, with the rule from before the pick (CODE-REVIEWER-894, 9
+// Dec). The dialog's edge stops it: Done closes Custom repeat and sends
+// nothing, New event stays open, and Create event makes the event once.
+// And Done's rule sticks: inside a form, Radix's select draws a native select
+// that answered the new value with "" before its row was there, and the Repeat
+// row read "" as Doesn't repeat (REPEATSEL-1, 9 Dec: components/ui/select.tsx
+// takes no "" as a pick).
+for (const theme of ["light", "dark"] as const) {
+  for (const phone of [false, true]) {
+    test.describe(`Custom repeat in New event ${phone ? "on a phone" : "at 1280"}, ${theme}`, () => {
+      test.use(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: theme } : { viewport: { width: 1280, height: 900 }, colorScheme: theme })
+      const press = (l: Locator) => (phone ? l.tap() : l.click())
+
+      test("Done sets the rule and sends nothing, New event stays open, and the event is made once with it", async ({ page }, testInfo) => {
+        test.setTimeout(180_000)
+        const writes = await openApp(page, testInfo)
+        await expect(page.locator(`[data-event-uuid="${LAUNCH}"]`).first()).toBeVisible({ timeout: 60_000 })
+        await press(page.getByRole("button", { name: "New event" }))
+        const form = page.locator("[data-event-dialog]")
+        await form.getByRole("textbox", { name: "Title" }).fill("Planning")
+        const repeat = form.getByRole("combobox", { name: "Repeat" })
+        await repeat.scrollIntoViewIfNeeded()
+        await press(repeat)
+        await press((phone ? page.locator("[data-sheet-panel]") : page).getByRole("option", { name: "Custom…" }))
+        const custom = page.locator("[data-custom-repeat]")
+        await custom.getByRole("spinbutton", { name: "Every" }).fill("2")
+        await reviewShot(page, "custom-repeat-in-new-event", theme)
+        await press(custom.getByRole("button", { name: "Done" }))
+        await expect(custom).toHaveCount(0)
+        await expect(repeat).toHaveText(/2 weeks/)
+        await expect(form).toBeVisible()
+        expect(writes.filter((w) => w.method === "POST")).toHaveLength(0)
+        await press(form.getByRole("button", { name: "Create event" }))
+        await expect(form).toHaveCount(0, { timeout: 20_000 })
+        const made = writes.filter((w) => w.method === "POST" && w.url.endsWith("/calendar/events"))
+        expect(made).toHaveLength(1)
+        expect(made[0].body).toMatchObject({ title: "Planning", recurrence: { rule: expect.stringContaining("INTERVAL=2") } })
+      })
+    })
+  }
+}
+
 // A select in a sheet is a panel of that sheet, with Back and its name: a
 // phone never stacks a second sheet over the one it is in (components/ui/select,
 // through the combobox's sheet panels).
@@ -658,3 +703,126 @@ test.describe("a select in the new event's sheet, on a phone", () => {
     expect(created?.body).toMatchObject({ title: "Pricing walkthrough", transparency: "transparent" })
   })
 })
+
+/**
+ * Watches the page for an overlay's exit: each dialog or sheet whose data-state turns "closed" while it is still
+ * drawn, with whether it takes a press then. The shell drew its overlays as `{ui.X.isOpen && <X />}`, so a close
+ * took one out at once, no exit drawn (UX review 7 Dec, A33): nothing was ever seen closed.
+ */
+async function watchExits(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { exits: string[] }
+    w.exits = []
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement
+        if (el.getAttribute("data-state") !== "closed" || !/^(dialog|alertdialog)$/.test(el.getAttribute("role") ?? "")) continue
+        w.exits.push(getComputedStyle(el).pointerEvents)
+      }
+    }).observe(document.body, { attributes: true, attributeFilter: ["data-state"], subtree: true })
+  })
+}
+const exits = (page: Page) => page.evaluate(() => (window as unknown as { exits: string[] }).exits)
+
+for (const theme of ["light", "dark"] as const) {
+  test.describe(`the shell's overlays close with their exit, at 1280, ${theme}`, () => {
+    test.use({ viewport: { width: 1280, height: 900 }, colorScheme: theme })
+
+    test("the app's new-event dialog fades out, taking no press as it goes", async ({ page }, testInfo) => {
+      test.setTimeout(180_000)
+      await openApp(page, testInfo)
+      await expect(page.locator(`[data-event-uuid="${LAUNCH}"]`).first()).toBeVisible({ timeout: 60_000 })
+      await page.keyboard.press("ControlOrMeta+k")
+      const palette = page.getByRole("dialog", { name: "Search, jump, or ask" })
+      await expect(palette).toBeVisible({ timeout: 30_000 })
+      await palette.locator("[cmdk-input]").fill("Create calendar event")
+      await palette.getByRole("option", { name: /^Create calendar event/ }).first().click()
+      const dialog = page.locator("[data-event-dialog]")
+      await expect(dialog.getByRole("textbox", { name: "Title" })).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(400)
+      await watchExits(page)
+      await page.keyboard.press("Escape")
+      await expect.poll(() => exits(page), { timeout: 5_000 }).toContain("none")
+      expect(await exits(page)).not.toContain("auto")
+      await expect(dialog).toHaveCount(0, { timeout: 5_000 })
+    })
+  })
+
+  test.describe(`the shell's overlays close with their exit, on a phone, ${theme}`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: theme })
+
+    test("Calendar options slides away, taking no press as it goes", async ({ page }, testInfo) => {
+      test.setTimeout(180_000)
+      await openApp(page, testInfo, "/app/calendar?date=2026-10-21&view=agenda")
+      await page.getByRole("button", { name: "Calendar options" }).tap({ timeout: 60_000 })
+      const sheet = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Show my calendar in another app" }) })
+      await expect(sheet).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(600)
+      await watchExits(page)
+      await page.keyboard.press("Escape")
+      await expect.poll(() => exits(page), { timeout: 5_000 }).toContain("none")
+      expect(await exits(page)).not.toContain("auto")
+      await expect(sheet).toHaveCount(0, { timeout: 5_000 })
+      await shot(page, "options-closed", theme)
+    })
+
+    // wZ40y (9 Dec): the sheet took no press as it went, but its scrim did (Radix draws vaul's overlay with an inline
+    // pointer-events: auto), so for the whole exit a tap on the page fell on the scrim and did nothing: Cancel reply
+    // under a message's sheet. The scrim's exit takes no press either (app/overlay.css): the tap lands where it falls.
+    test("a tap on the page as Calendar options slides away lands on the page", async ({ page }, testInfo) => {
+      test.setTimeout(180_000)
+      await openApp(page, testInfo, "/app/calendar?date=2026-10-21&view=agenda")
+      const options = page.getByRole("button", { name: "Calendar options" })
+      await expect(options).toBeVisible({ timeout: 60_000 })
+      // Where it is, read now: the open sheet hides the page from the accessibility tree.
+      const at = (await options.boundingBox())!
+      await options.tap()
+      const sheet = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Show my calendar in another app" }) })
+      await expect(sheet).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(600)
+      // What each click lands on, and whether a sheet's scrim was on its way out then.
+      await page.evaluate(() => {
+        const w = window as unknown as { taps: { on: string; scrimGoing: boolean }[] }
+        w.taps = []
+        addEventListener(
+          "click",
+          (e) => {
+            const t = e.target as Element
+            const on = t.closest("[data-vaul-overlay]") ? "a scrim" : (t.closest("button")?.getAttribute("aria-label") ?? t.tagName)
+            w.taps.push({ on, scrimGoing: !!document.querySelector('[data-vaul-overlay][data-state="closed"]') })
+          },
+          true,
+        )
+      })
+      await page.keyboard.press("Escape")
+      await expect(page.locator('[data-vaul-overlay][data-state="closed"]')).toHaveCount(1)
+      await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2)
+      const taps = () => page.evaluate(() => (window as unknown as { taps: unknown[] }).taps)
+      await expect.poll(taps, { timeout: 5_000 }).toEqual([{ on: "Calendar options", scrimGoing: true }])
+      // And it did what it says: the options open again.
+      await expect(sheet).toBeVisible({ timeout: 10_000 })
+    })
+
+    // UX review 7 Dec, A33: the event form's date and time picker had 32 px days, 24 px arrows, 28 px times and a
+    // 13 px field (iOS zooms the page into it). In the phone's sheet each is a finger's 44 px, and the field 16 px.
+    test("the date and time picker is a finger's size, its field 16 px", async ({ page }, testInfo) => {
+      test.setTimeout(180_000)
+      await openApp(page, testInfo, `/app/calendar/event/${LAUNCH}`)
+      await expect(page.getByRole("heading", { name: "Launch review" })).toBeVisible({ timeout: 60_000 })
+      await page.getByRole("button", { name: "Edit event" }).tap()
+      const start = page.locator("[data-event-edit]").getByRole("button", { name: /^Start, / })
+      await expect(start).toBeVisible({ timeout: 20_000 })
+      expectTouchSize((await start.boundingBox())?.height, "the Start picker under a finger")
+      await start.tap()
+      const field = page.getByRole("textbox", { name: "Type a date and time" })
+      await expect(field).toBeVisible({ timeout: 20_000 })
+      expect(await field.evaluate((el) => getComputedStyle(el).fontSize)).toBe("16px")
+      expectTouchSize((await field.boundingBox())?.height, "the typed field under a finger")
+      const day = page.getByRole("grid").getByRole("gridcell", { name: "22", exact: true }).first()
+      expectTouchSize((await day.boundingBox())?.height, "a day under a finger")
+      expectTouchSize((await page.locator('[name="previous-month"]').boundingBox())?.height, "the month's arrow under a finger")
+      expectTouchSize((await page.getByRole("option").first().boundingBox())?.height, "a time under a finger")
+      await shot(page, "picker-phone", theme)
+    })
+  })
+}

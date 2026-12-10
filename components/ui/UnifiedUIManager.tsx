@@ -4,88 +4,98 @@ import { useEffect, useState } from "react";
 import { installAnchorTracking } from "@/lib/hub/lastAnchor";
 import { useSelector, useDispatch } from "react-redux";
 import { RootState } from "@/store/store";
-import dynamic from "next/dynamic";
 import { closeUI } from "@/store/slice/uiSlice";
 import { appMutate as mutate } from "@/lib/swrMutate";
 // Not lazy (fluid-16): drawers/accountSheetOpen.test.tsx
 import { UserProfileDrawer } from "@/components/drawers/userProfileDrawer";
 import { useReturnFocus } from "@/components/ui/returnFocus";
 import { lazyDialog } from "@/lib/lazy/lazyDialog";
+import { lazyPart } from "@/lib/lazy/lazyPart";
+import { Kept } from "@/components/ui/keptOverlay";
 import { whenIdle } from "@/lib/whenIdle";
+import axiosInstance from "@/lib/axiosInstance";
 
-// Lazy load dialogs/drawers to keep bundle size small
-const CreateChannelDialog = dynamic(() => import("@/components/dialog/createChannelDialog"), { ssr: false });
-const CreateProjectDialog = dynamic(() => import("@/components/dialog/createProjectDialog"), { ssr: false });
-const CreateTeamDialog = dynamic(() => import("@/components/dialog/createTeamDialog"), { ssr: false });
-const CreateTaskDialog = dynamic(() => import("@/components/dialog/createTaskDialog"), { ssr: false });
-const CreateDocDialog = dynamic(() => import("@/components/dialog/createDocDialog"), { ssr: false });
-const AskApprovalSheet = dynamic(() => import("@/components/work/approvals/AskApprovalSheet"), { ssr: false });
-const EditProfileDialog = dynamic(() => import("@/components/dialog/editProfileDailog"), { ssr: false });
-const OtherProfileDialog = dynamic(() => import("@/components/dialog/otherUserProfileDialog"), { ssr: false });
-const UpdateStatusDialog = dynamic(() => import("@/components/dialog/updateUserStatusDialog"), { ssr: false });
+// Every overlay is fetched the first time it opens, through lazyDialog: a chunk
+// that can't come (offline, or a deploy took the old build's file away) says
+// "Couldn't open …" in a toast and closes the overlay, where next/dynamic threw
+// to the shell's error boundary and took the whole app to its crash screen
+// (lib/lazy/overlayRegistryGuard).
+const CreateChannelDialog = lazyDialog(() => import("@/components/dialog/createChannelDialog").then((m) => m.default), "the new channel form");
+const CreateProjectDialog = lazyDialog(() => import("@/components/dialog/createProjectDialog").then((m) => m.default), "the new project form");
+const CreateTeamDialog = lazyDialog(() => import("@/components/dialog/createTeamDialog").then((m) => m.default), "the new team form");
+const CreateTaskDialog = lazyDialog(() => import("@/components/dialog/createTaskDialog").then((m) => m.default), "the new task form");
+const CreateDocDialog = lazyDialog(() => import("@/components/dialog/createDocDialog").then((m) => m.default), "the new doc form");
+const AskApprovalSheet = lazyDialog(() => import("@/components/work/approvals/AskApprovalSheet").then((m) => m.default), "the approval request");
+const EditProfileDialog = lazyDialog(() => import("@/components/dialog/editProfileDailog").then((m) => m.default), "your profile");
+const OtherProfileDialog = lazyDialog(() => import("@/components/dialog/otherUserProfileDialog").then((m) => m.default), "the profile");
+const UpdateStatusDialog = lazyDialog(() => import("@/components/dialog/updateUserStatusDialog").then((m) => m.default), "your status");
 // V-978: "Couldn't open the confirmation" names it whatever it confirms; warmed when idle.
 const ConfirmAlertDialog = lazyDialog(() => import("@/components/dialog/confirmAlertDialog").then(mod => mod.ConfirmAlertDialog), "the confirmation");
-const DocShareDialog = dynamic(() => import("@/components/dialog/docShareDialog").then(mod => mod.DocShareDialog), { ssr: false });
-const CreateChatMessageDialog = dynamic(() => import("@/components/dialog/createChatMessageDialog"), { ssr: false });
-const ChannelDetailsSheet = dynamic(() => import("@/components/channel/details/channelDetailsSheet"), { ssr: false });
-const ChannelCheckInsDialog = dynamic(() => import("@/components/dialog/channelCheckInsDialog"), { ssr: false });
-const ConversationDetailsSheet = dynamic(() => import("@/components/conversation/details/conversationDetailsSheet"), { ssr: false });
-const MediaLightboxDialog = dynamic(() => import("@/components/dialog/attachmentLightboxDialog").then(mod => mod.MediaLightboxDialog), { ssr: false });
-const ForwardMessage = dynamic(() => import("@/components/dialog/forwardMessage").then(mod => mod.ForwardMessage), { ssr: false });
-const EditTeamNameDialog = dynamic(() => import("@/components/dialog/editTeamNameDialog"), { ssr: false });
-const EditProjectMemberDialog = dynamic(() => import("@/components/dialog/editProjectMembers"), { ssr: false });
-const EditProjectNameDialog = dynamic(() => import("@/components/dialog/editProjectNameDialog"), { ssr: false });
-const RecordingPlayerDialog = dynamic(() => import("@/components/dialog/RecordingPlayerDialog").then(mod => mod.RecordingPlayerDialog), { ssr: false });
-const UpdateDocTitleDialog =  dynamic(() => import("@/components/dialog/updateDocTitleDialog"), { ssr: false });
-const AdminTeamMembersDialog = dynamic(() => import("@/components/dialog/adminTeamMembersDialog"), { ssr: false });
-const AddInvitationDialog = dynamic(() => import("@/components/admin/AddInvitationDialog").then(mod => mod.AddInvitationDialog), { ssr: false });
-const CreateCalendarEventDialog = dynamic(() => import("@/components/calendar/createCalendarEventDialog").then(mod => mod.CreateCalendarEventDialog), { ssr: false });
-const BoardVersionHistoryDialog = dynamic(() => import("@/components/dialog/boardVersionHistoryDialog"), { ssr: false });
-const BoardShareDialog = dynamic(() => import("@/components/dialog/boardShareDialog").then(mod => mod.BoardShareDialog), { ssr: false });
-const BoardViewersDialog = dynamic(() => import("@/components/dialog/boardViewersDialog"), { ssr: false });
-const DocViewersDialog = dynamic(() => import("@/components/dialog/docViewersDialog"), { ssr: false });
-const TaskNameSuggestion = dynamic(() => import("@/components/ai/TaskNameSuggestion").then((m) => m.TaskNameSuggestion), { ssr: false });
-const ExtractTasksDialog = dynamic(() => import("@/components/ai/ExtractTasksDialog"), { ssr: false });
+const DocShareDialog = lazyDialog(() => import("@/components/dialog/docShareDialog").then(mod => mod.DocShareDialog), "the doc's sharing");
+const CreateChatMessageDialog = lazyDialog(() => import("@/components/dialog/createChatMessageDialog").then((m) => m.default), "the new message form");
+const ChannelDetailsSheet = lazyDialog(() => import("@/components/channel/details/channelDetailsSheet").then((m) => m.default), "the channel's details");
+const ChannelCheckInsDialog = lazyDialog(() => import("@/components/dialog/channelCheckInsDialog").then((m) => m.default), "the check-ins");
+const ConversationDetailsSheet = lazyDialog(() => import("@/components/conversation/details/conversationDetailsSheet").then((m) => m.default), "the conversation's details");
+const MediaLightboxDialog = lazyDialog(() => import("@/components/dialog/attachmentLightboxDialog").then(mod => mod.MediaLightboxDialog), "the preview");
+const ForwardMessage = lazyDialog(() => import("@/components/dialog/forwardMessage").then(mod => mod.ForwardMessage), "the forward form");
+// "Add as a request" (linear-25): every entry point opens this one dialog, loaded with its first opening.
+const AddRequestDialog = lazyDialog(() => import("@/components/customers/AddRequestDialog").then((m) => m.default), "the request form");
+const EditTeamNameDialog = lazyDialog(() => import("@/components/dialog/editTeamNameDialog").then((m) => m.default), "the team's name");
+const EditProjectMemberDialog = lazyDialog(() => import("@/components/dialog/editProjectMembers").then((m) => m.default), "the project's members");
+const EditProjectNameDialog = lazyDialog(() => import("@/components/dialog/editProjectNameDialog").then((m) => m.default), "the project's name");
+// It reads its own state from the slice; onClose is for when its code can't come.
+const RecordingPlayerDialog = lazyDialog<{ onClose: () => void }>(() => import("@/components/dialog/RecordingPlayerDialog").then(mod => mod.RecordingPlayerDialog), "the recording");
+const UpdateDocTitleDialog = lazyDialog(() => import("@/components/dialog/updateDocTitleDialog").then((m) => m.default), "the doc's title");
+const AdminTeamMembersDialog = lazyDialog(() => import("@/components/dialog/adminTeamMembersDialog").then((m) => m.default), "the team's members");
+const AddInvitationDialog = lazyDialog(() => import("@/components/admin/AddInvitationDialog").then(mod => mod.AddInvitationDialog), "the invitation form");
+const CreateCalendarEventDialog = lazyDialog(() => import("@/components/calendar/createCalendarEventDialog").then(mod => mod.CreateCalendarEventDialog), "the new event form");
+const BoardVersionHistoryDialog = lazyDialog(() => import("@/components/dialog/boardVersionHistoryDialog").then((m) => m.default), "the board's history");
+const BoardShareDialog = lazyDialog(() => import("@/components/dialog/boardShareDialog").then(mod => mod.BoardShareDialog), "the board's sharing");
+const BoardViewersDialog = lazyDialog(() => import("@/components/dialog/boardViewersDialog").then((m) => m.default), "the board's viewers");
+const DocViewersDialog = lazyDialog(() => import("@/components/dialog/docViewersDialog").then((m) => m.default), "the doc's viewers");
+// A hint inside the new task form, not an overlay: a lazy part, which draws nothing when its code can't come.
+const TaskNameSuggestion = lazyPart(() => import("@/components/ai/TaskNameSuggestion").then((m) => m.TaskNameSuggestion)).Part;
+const ExtractTasksDialog = lazyDialog(() => import("@/components/ai/ExtractTasksDialog").then((m) => m.default), "the task finder");
 
 // Admin card dialogs
-const WebhookCreateDialog = dynamic(() => import("@/components/admin/WebhookCreateDialog"), { ssr: false });
-const WebhookEditDialog = dynamic(() => import("@/components/admin/WebhookEditDialog"), { ssr: false });
-const WebhookDeleteDialog = dynamic(() => import("@/components/admin/WebhookDeleteDialog"), { ssr: false });
-const GitHubDisconnectDialog = dynamic(() => import("@/components/admin/GitHubDisconnectDialog"), { ssr: false });
-const GitHubUnlinkDialog = dynamic(() => import("@/components/admin/GitHubUnlinkDialog"), { ssr: false });
-const ArchiveEditPolicyDialog = dynamic(() => import("@/components/admin/ArchiveEditPolicyDialog"), { ssr: false });
-const ArchiveRunJobDialog = dynamic(() => import("@/components/admin/ArchiveRunJobDialog"), { ssr: false });
-const ArchiveRestoreDialog = dynamic(() => import("@/components/admin/ArchiveRestoreDialog"), { ssr: false });
-const GitHubIssueSearchDialog = dynamic(() => import("@/components/task/GitHubIssueSearchDialog"), { ssr: false });
-const CreateBranchDialog = dynamic(() => import("@/components/task/CreateBranchDialog"), { ssr: false });
+const WebhookCreateDialog = lazyDialog(() => import("@/components/admin/WebhookCreateDialog").then((m) => m.default), "the new webhook form");
+const WebhookEditDialog = lazyDialog(() => import("@/components/admin/WebhookEditDialog").then((m) => m.default), "the webhook");
+const WebhookDeleteDialog = lazyDialog(() => import("@/components/admin/WebhookDeleteDialog").then((m) => m.default), "the webhook's delete confirmation");
+const GitHubDisconnectDialog = lazyDialog(() => import("@/components/admin/GitHubDisconnectDialog").then((m) => m.default), "the disconnect confirmation");
+const GitHubUnlinkDialog = lazyDialog(() => import("@/components/admin/GitHubUnlinkDialog").then((m) => m.default), "the unlink confirmation");
+const ArchiveEditPolicyDialog = lazyDialog(() => import("@/components/admin/ArchiveEditPolicyDialog").then((m) => m.default), "the archive rule");
+const ArchiveRunJobDialog = lazyDialog(() => import("@/components/admin/ArchiveRunJobDialog").then((m) => m.default), "the archive run");
+const ArchiveRestoreDialog = lazyDialog(() => import("@/components/admin/ArchiveRestoreDialog").then((m) => m.default), "the restore form");
+const GitHubIssueSearchDialog = lazyDialog(() => import("@/components/task/GitHubIssueSearchDialog").then((m) => m.default), "the GitHub issue search");
+const CreateBranchDialog = lazyDialog(() => import("@/components/task/CreateBranchDialog").then((m) => m.default), "the new branch form");
 
 
 // Drawers
-const OrgDrawer = dynamic(() => import("@/components/drawers/orgDrawer").then(mod => mod.OrgDrawer), { ssr: false });
-const TaskDrawer = dynamic(() => import("@/components/drawers/taskDrawer").then(mod => mod.TaskDrawer), { ssr: false });
-const ChannelOptionsDrawer = dynamic(() => import("@/components/drawers/channelOptionsDrawer").then(mod => mod.ChannelOptionsDrawer), { ssr: false });
-const ChatOptionsDrawer = dynamic(() => import("@/components/drawers/chatOptionsDrawer").then(mod => mod.ChatOptionsDrawer), { ssr: false });
-const GroupChatOptionsDrawer = dynamic(() => import("@/components/drawers/groupChatOptionsDrawer").then(mod => mod.GroupChatOptionsDrawer), { ssr: false });
-const DocOptionsDrawer = dynamic(() => import("@/components/drawers/docOptionsDrawer").then(mod => mod.DocOptionsDrawer), { ssr: false });
-const EmojiPickerDrawer = dynamic(() => import("@/components/drawers/emojiPickerDrawer").then(mod => mod.EmojiPickerDrawer), { ssr: false });
-const TaskFilterDrawer = dynamic(() => import("@/components/drawers/taskFilterDrawer").then(mod => mod.TaskFilterDrawer), { ssr: false });
-const ProjectTaskFilterDrawer = dynamic(() => import("@/components/drawers/projectTaskFilterDrawer").then(mod => mod.ProjectTaskFilterDrawer), { ssr: false });
-const TeamOptionsDrawer = dynamic(() => import("@/components/drawers/teamOptionsDrawer").then(mod => mod.TeamOptionsDrawer), { ssr: false });
-const MyTaskOptionsDrawer = dynamic(() => import("@/components/drawers/myTaskOptionsDrawer").then(mod => mod.MyTaskOptionsDrawer), { ssr: false });
-const CalendarOptionsDrawer = dynamic(() => import("@/components/drawers/calendarOptionsDrawer").then(mod => mod.CalendarOptionsDrawer), { ssr: false });
+const OrgDrawer = lazyDialog(() => import("@/components/drawers/orgDrawer").then(mod => mod.OrgDrawer), "the workspace menu");
+const TaskDrawer = lazyDialog(() => import("@/components/drawers/taskDrawer").then(mod => mod.TaskDrawer), "the task's options");
+const ChannelOptionsDrawer = lazyDialog(() => import("@/components/drawers/channelOptionsDrawer").then(mod => mod.ChannelOptionsDrawer), "the channel's options");
+const ChatOptionsDrawer = lazyDialog(() => import("@/components/drawers/chatOptionsDrawer").then(mod => mod.ChatOptionsDrawer), "the chat's options");
+const GroupChatOptionsDrawer = lazyDialog(() => import("@/components/drawers/groupChatOptionsDrawer").then(mod => mod.GroupChatOptionsDrawer), "the group's options");
+const DocOptionsDrawer = lazyDialog(() => import("@/components/drawers/docOptionsDrawer").then(mod => mod.DocOptionsDrawer), "the doc's options");
+const EmojiPickerDrawer = lazyDialog(() => import("@/components/drawers/emojiPickerDrawer").then(mod => mod.EmojiPickerDrawer), "the emoji picker");
+const TaskFilterDrawer = lazyDialog(() => import("@/components/drawers/taskFilterDrawer").then(mod => mod.TaskFilterDrawer), "the task filters");
+const ProjectTaskFilterDrawer = lazyDialog(() => import("@/components/drawers/projectTaskFilterDrawer").then(mod => mod.ProjectTaskFilterDrawer), "the project's filters");
+const TeamOptionsDrawer = lazyDialog(() => import("@/components/drawers/teamOptionsDrawer").then(mod => mod.TeamOptionsDrawer), "the team's options");
+const MyTaskOptionsDrawer = lazyDialog(() => import("@/components/drawers/myTaskOptionsDrawer").then(mod => mod.MyTaskOptionsDrawer), "your tasks' options");
+const CalendarOptionsDrawer = lazyDialog(() => import("@/components/drawers/calendarOptionsDrawer").then(mod => mod.CalendarOptionsDrawer), "the calendar's options");
 
 
 // Mobile Long Press Drawers
-const ChannelMessageLongPressDrawer = dynamic(() => import("@/components/drawers/channelMessageLongPressDrawer").then(mod => mod.ChannelMessageLongPressDrawer), { ssr: false });
-const ChatMessageLongPressDrawer = dynamic(() => import("@/components/drawers/chatMessageLongPressDrawer").then(mod => mod.ChatMessageLongPressDrawer), { ssr: false });
-const GroupChatMessageLongPressDrawer = dynamic(() => import("@/components/drawers/groupChatMessageLongPressDrawer").then(mod => mod.GroupChatMessageLongPressDrawer), { ssr: false });
-const PostMessageLongPressDrawer = dynamic(() => import("@/components/drawers/postMessageLongPressDrawer").then(mod => mod.PostMessageLongPressDrawer), { ssr: false });
-const DmChatMessageLongPressDrawer = dynamic(() => import("@/components/drawers/dmChatMessageLongPressDrawer").then(mod => mod.DmChatMessageLongPressDrawer), { ssr: false });
-const DmGroupChatMessageLongPressDrawer = dynamic(() => import("@/components/drawers/dmGroupChatMessageLongPressDrawer").then(mod => mod.DmGroupChatMessageLongPressDrawer), { ssr: false });
-const PostCommentLongPressDrawer = dynamic(() => import("@/components/drawers/postCommentMessageLongPressDrawer").then(mod => mod.PostCommentMessageLongPressDrawer), { ssr: false });
-const DmChatCommentLongPressDrawer = dynamic(() => import("@/components/drawers/dmChatCommentMessageLongPressDrawer").then(mod => mod.DmChatCommentMessageLongPressDrawer), { ssr: false });
-const DocCommentLongPressDrawer = dynamic(() => import("@/components/drawers/docCommentMessageLongPressDrawer").then(mod => mod.DocCommentMessageLongPressDrawer), { ssr: false });
-const ProjectLongPressDrawer = dynamic(() => import("@/components/drawers/projectLongPressDrawer").then(mod => mod.ProjectLongPressDrawer), { ssr: false });
+const ChannelMessageLongPressDrawer = lazyDialog(() => import("@/components/drawers/channelMessageLongPressDrawer").then(mod => mod.ChannelMessageLongPressDrawer), "the message's actions");
+const ChatMessageLongPressDrawer = lazyDialog(() => import("@/components/drawers/chatMessageLongPressDrawer").then(mod => mod.ChatMessageLongPressDrawer), "the message's actions");
+const GroupChatMessageLongPressDrawer = lazyDialog(() => import("@/components/drawers/groupChatMessageLongPressDrawer").then(mod => mod.GroupChatMessageLongPressDrawer), "the message's actions");
+const PostMessageLongPressDrawer = lazyDialog(() => import("@/components/drawers/postMessageLongPressDrawer").then(mod => mod.PostMessageLongPressDrawer), "the post's actions");
+const DmChatMessageLongPressDrawer = lazyDialog(() => import("@/components/drawers/dmChatMessageLongPressDrawer").then(mod => mod.DmChatMessageLongPressDrawer), "the message's actions");
+const DmGroupChatMessageLongPressDrawer = lazyDialog(() => import("@/components/drawers/dmGroupChatMessageLongPressDrawer").then(mod => mod.DmGroupChatMessageLongPressDrawer), "the message's actions");
+const PostCommentLongPressDrawer = lazyDialog(() => import("@/components/drawers/postCommentMessageLongPressDrawer").then(mod => mod.PostCommentMessageLongPressDrawer), "the comment's actions");
+const DmChatCommentLongPressDrawer = lazyDialog(() => import("@/components/drawers/dmChatCommentMessageLongPressDrawer").then(mod => mod.DmChatCommentMessageLongPressDrawer), "the comment's actions");
+const DocCommentLongPressDrawer = lazyDialog(() => import("@/components/drawers/docCommentMessageLongPressDrawer").then(mod => mod.DocCommentMessageLongPressDrawer), "the comment's actions");
+const ProjectLongPressDrawer = lazyDialog(() => import("@/components/drawers/projectLongPressDrawer").then(mod => mod.ProjectLongPressDrawer), "the project's actions");
 
 export function UnifiedUIManager() {
   const dispatch = useDispatch();
@@ -101,305 +111,304 @@ export function UnifiedUIManager() {
 
   return (
     <>
-      {/* Dialogs */}
-      {ui.createChannel.isOpen && (
+      {/* Dialogs. Each one that takes an open prop is Kept: drawn through its exit, then gone (UX review 7 Dec, A33). */}
+      <Kept slot={ui.createChannel}>{(slot) => (
         <CreateChannelDialog
-          dialogOpenState={ui.createChannel.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('createChannel'))}
         />
-      )}
+      )}</Kept>
       
-      {ui.createProject.isOpen && (
+      <Kept slot={ui.createProject}>{(slot) => (
         <CreateProjectDialog
-          dialogOpenState={ui.createProject.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('createProject'))}
-          initialTemplateId={ui.createProject.data?.templateId}
+          initialTemplateId={slot.data?.templateId}
         />
-      )}
+      )}</Kept>
 
-      {ui.createTeam.isOpen && (
+      <Kept slot={ui.createTeam}>{(slot) => (
         <CreateTeamDialog
-          dialogOpenState={ui.createTeam.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('createTeam'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.createTask.isOpen && (
+      <Kept slot={ui.createTask}>{(slot) => (
         <CreateTaskDialog
-          dialogOpenState={ui.createTask.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('createTask'))}
-          fromMessage={ui.createTask.data?.draft && ui.createTask.data.source ? { draft: ui.createTask.data.draft, source: ui.createTask.data.source } : undefined}
-          assignToMe={!!ui.createTask.data?.assignToMe}
-          projectId={ui.createTask.data?.projectId}
-          address={ui.createTask.data?.address}
+          fromMessage={slot.data?.draft && slot.data.source ? { draft: slot.data.draft, source: slot.data.source } : undefined}
+          assignToMe={!!slot.data?.assignToMe}
+          projectId={slot.data?.projectId}
+          address={slot.data?.address}
           renderNameHint={
-            ui.createTask.data?.draft?.text
-              ? (current, use) => <TaskNameSuggestion text={ui.createTask.data!.draft!.text} current={current} onUse={use} />
+            slot.data?.draft?.text
+              ? (current, use) => <TaskNameSuggestion text={slot.data!.draft!.text} current={current} onUse={use} />
               : undefined
           }
         />
-      )}
+      )}</Kept>
 
-      {ui.createDoc.isOpen && (
+      <Kept slot={ui.createDoc}>{(slot) => (
         <CreateDocDialog
-          dialogOpenState={ui.createDoc.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('createDoc'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.selfUserProfile.isOpen && (
+      <Kept slot={ui.selfUserProfile}>{(slot) => (
         <EditProfileDialog
-          dialogOpenState={ui.selfUserProfile.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('selfUserProfile'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.otherUserProfile.isOpen && (
+      <Kept slot={ui.otherUserProfile}>{(slot) => (
         <OtherProfileDialog
-          key={ui.otherUserProfile.data.userUUID}
-          dialogOpenState={ui.otherUserProfile.isOpen}
+          key={slot.data.userUUID}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('otherUserProfile'))}
-          userUUID={ui.otherUserProfile.data.userUUID}
+          userUUID={slot.data.userUUID}
         />
-      )}
+      )}</Kept>
 
-      {ui.userStatusUpdate.isOpen && (
+      <Kept slot={ui.userStatusUpdate}>{(slot) => (
         <UpdateStatusDialog
-          dialogOpenState={ui.userStatusUpdate.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('userStatusUpdate'))}
-          userUUID={ui.userStatusUpdate.data.userUUID}
+          userUUID={slot.data.userUUID}
         />
-      )}
+      )}</Kept>
 
-      {ui.confirmAlert.isOpen && (
+      <Kept slot={ui.confirmAlert}>{(slot) => (
         <ConfirmAlertDialog
-          title={ui.confirmAlert.data.title}
-          description={ui.confirmAlert.data.description}
-          confirmText={ui.confirmAlert.data.confirmText}
-          cancelText={ui.confirmAlert.data.cancelText}
+          title={slot.data.title}
+          description={slot.data.description}
+          confirmText={slot.data.confirmText}
+          cancelText={slot.data.cancelText}
           // useConfirm({ destructive: true }) puts this on the data; it was
           // dropped here, so every "Delete…" confirm drew an orange button.
-          destructive={ui.confirmAlert.data.destructive === true}
-          icon={ui.confirmAlert.data.icon}
-          requireText={ui.confirmAlert.data.requireText}
-          onConfirm={ui.confirmAlert.data.onConfirm}
-          open={ui.confirmAlert.isOpen}
+          destructive={slot.data.destructive === true}
+          icon={slot.data.icon}
+          requireText={slot.data.requireText}
+          onConfirm={slot.data.onConfirm}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('confirmAlert'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.docShare.isOpen && (
+      <Kept slot={ui.docShare}>{(slot) => (
         <DocShareDialog
-          dialogOpenState={ui.docShare.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('docShare'))}
-          docId={ui.docShare.docId}
+          docId={slot.docId}
         />
-      )}
+      )}</Kept>
 
-      {ui.createChatMessage.isOpen && (
+      <Kept slot={ui.createChatMessage}>{(slot) => (
         <CreateChatMessageDialog
-          dialogOpenState={ui.createChatMessage.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('createChatMessage'))}
         />
-      )}
+      )}</Kept>
 
 
-      {ui.channelDetails.isOpen && (
+      <Kept slot={ui.channelDetails}>{(slot) => (
         <ChannelDetailsSheet
           {...channelBack}
-          channelId={ui.channelDetails.data.channelUUID}
-          open={ui.channelDetails.isOpen}
+          channelId={slot.data.channelUUID}
+          open={slot.isOpen}
           onOpenChange={(open) => { if (!open) dispatch(closeUI('channelDetails')) }}
         />
-      )}
+      )}</Kept>
 
-      {ui.channelCheckIns.isOpen && (
+      <Kept slot={ui.channelCheckIns}>{(slot) => (
         <ChannelCheckInsDialog
-          channelId={ui.channelCheckIns.data.channelUUID}
-          dialogOpenState={ui.channelCheckIns.isOpen}
+          channelId={slot.data.channelUUID}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('channelCheckIns'))}
         />
-      )}
+      )}</Kept>
 
       {/* A DM's or group's details and Add people (chat A9): data names it by
           its grouping id, a DM's with kind "dm". */}
-      {ui.editDmMember.isOpen && (
+      <Kept slot={ui.editDmMember}>{(slot) => (
           <ConversationDetailsSheet
               {...chatBack}
-              place={{ kind: ui.editDmMember.data.kind === "dm" ? "dm" : "group", id: ui.editDmMember.data.grpId }}
-              adding={!!ui.editDmMember.data.adding}
-              open={ui.editDmMember.isOpen}
+              place={{ kind: slot.data.kind === "dm" ? "dm" : "group", id: slot.data.grpId }}
+              adding={!!slot.data.adding}
+              open={slot.isOpen}
               onOpenChange={(open) => { if (!open) dispatch(closeUI('editDmMember')) }}
           />
-      )}
+      )}</Kept>
 
-      {ui.editProjectMember.isOpen && (
+      <Kept slot={ui.editProjectMember}>{(slot) => (
         <EditProjectMemberDialog
-          projectId={ui.editProjectMember.data.projectUUID}
-          dialogOpenState={ui.editProjectMember.isOpen}
+          projectId={slot.data.projectUUID}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('editProjectMember'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.attachmentLightbox.isOpen && (
+      <Kept slot={ui.attachmentLightbox}>{(slot) => (
         <MediaLightboxDialog
-          dialogOpenState={ui.attachmentLightbox.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('attachmentLightbox'))}
-          media={ui.attachmentLightbox.data.media}
-          allMedia={ui.attachmentLightbox.data.allMedia}
-          mediaGetUrl={ui.attachmentLightbox.data.mediaGetUrl}
-          source={ui.attachmentLightbox.data.source}
+          media={slot.data.media}
+          allMedia={slot.data.allMedia}
+          mediaGetUrl={slot.data.mediaGetUrl}
+          source={slot.data.source}
         />
-      )}
+      )}</Kept>
 
-      {ui.forwardMessage.isOpen && (
+      {ui.customerRequest.isOpen && ui.customerRequest.data && (
+        <AddRequestDialog data={ui.customerRequest.data} onClose={() => dispatch(closeUI('customerRequest'))} />
+      )}
+      {/* Only with a message named, by its kind (lib/chat/forwardSource). */}
+      <Kept slot={ui.forwardMessage}>{(slot) => slot.data && (
         <ForwardMessage
-          chatUUID={ui.forwardMessage.data.chatUUID}
-          chatMessageID={ui.forwardMessage.data.chatMessageID}
-          groupChatMsgID={ui.forwardMessage.data.groupChatMsgID}
-          channelUUID={ui.forwardMessage.data.channelUUID}
-          postUUID={ui.forwardMessage.data.postUUID}
+          source={slot.data}
           onOpenChange={() => dispatch(closeUI('forwardMessage'))}
-          open={ui.forwardMessage.isOpen}
+          open={slot.isOpen}
         />
-      )}
+      )}</Kept>
 
-      {ui.editTeamName.isOpen && (
+      <Kept slot={ui.editTeamName}>{(slot) => (
         <EditTeamNameDialog
-          dialogOpenState={ui.editTeamName.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('editTeamName'))}
-          teamId={ui.editTeamName.data.teamUUID}
+          teamId={slot.data.teamUUID}
         />
-      )}
+      )}</Kept>
 
-      {ui.editProjectName.isOpen && (
+      <Kept slot={ui.editProjectName}>{(slot) => (
         <EditProjectNameDialog
-          dialogOpenState={ui.editProjectName.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('editProjectName'))}
-          projectId={ui.editProjectName.data.projectUUID}
+          projectId={slot.data.projectUUID}
         />
-      )}
+      )}</Kept>
 
       {ui.recordingPlayer.isOpen && (
-        <RecordingPlayerDialog />
+        <RecordingPlayerDialog onClose={() => dispatch(closeUI('recordingPlayer'))} />
       )}
 
-      {ui.docUpdateTitle.isOpen && (
+      <Kept slot={ui.docUpdateTitle}>{(slot) => (
           <UpdateDocTitleDialog
-              dialogOpenState={ui.docUpdateTitle.isOpen}
+              dialogOpenState={slot.isOpen}
               setOpenState={() => dispatch(closeUI('docUpdateTitle'))}
-              docId={ui.docUpdateTitle.data.docId}
-              currentDocTitle={ui.docUpdateTitle.data.title}
+              docId={slot.data.docId}
+              currentDocTitle={slot.data.title}
           />
-      )}
+      )}</Kept>
 
-      {ui.teamMembers.isOpen && (
+      <Kept slot={ui.teamMembers}>{(slot) => (
         <AdminTeamMembersDialog
-          isOpen={ui.teamMembers.isOpen}
+          isOpen={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('teamMembers'))}
-          teamId={ui.teamMembers.data.teamUUID}
-          teamName={ui.teamMembers.data.teamName}
+          teamId={slot.data.teamUUID}
+          teamName={slot.data.teamName}
         />
-      )}
+      )}</Kept>
 
-      {ui.addInvitation.isOpen && (
+      <Kept slot={ui.addInvitation}>{(slot) => (
         <AddInvitationDialog
-          open={ui.addInvitation.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('addInvitation'))}
           onSuccess={() => {
             dispatch(closeUI('addInvitation'));
           }}
         />
-      )}
+      )}</Kept>
 
-      {ui.createCalendarEvent.isOpen && (
+      <Kept slot={ui.createCalendarEvent}>{(slot) => (
         <CreateCalendarEventDialog
-          open={ui.createCalendarEvent.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('createCalendarEvent'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.boardVersionHistory.isOpen && (
+      <Kept slot={ui.boardVersionHistory}>{(slot) => (
         <BoardVersionHistoryDialog
-          open={ui.boardVersionHistory.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('boardVersionHistory'))}
-          boardId={ui.boardVersionHistory.data.boardId}
+          boardId={slot.data.boardId}
         />
-      )}
+      )}</Kept>
 
-      {ui.boardShare.isOpen && (
+      <Kept slot={ui.boardShare}>{(slot) => (
         <BoardShareDialog
-          dialogOpenState={ui.boardShare.isOpen}
+          dialogOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('boardShare'))}
-          boardId={ui.boardShare.data.boardId}
+          boardId={slot.data.boardId}
         />
-      )}
+      )}</Kept>
 
-      {ui.boardViewers.isOpen && (
+      <Kept slot={ui.boardViewers}>{(slot) => (
         <BoardViewersDialog
-          open={ui.boardViewers.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('boardViewers'))}
-          boardId={ui.boardViewers.data.boardId}
+          boardId={slot.data.boardId}
         />
-      )}
+      )}</Kept>
 
-      {ui.docViewers.isOpen && (
+      <Kept slot={ui.docViewers}>{(slot) => (
         <DocViewersDialog
-          open={ui.docViewers.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('docViewers'))}
-          docId={ui.docViewers.data.docId}
+          docId={slot.data.docId}
         />
-      )}
+      )}</Kept>
 
-      {ui.extractTasks.isOpen && (
+      <Kept slot={ui.extractTasks}>{(slot) => (
         <ExtractTasksDialog
-          open={ui.extractTasks.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('extractTasks'))}
-          sourceType={ui.extractTasks.data.sourceType}
-          sourceId={ui.extractTasks.data.sourceId}
+          {...slot.data}
         />
-      )}
+      )}</Kept>
 
       {/* Admin card dialogs */}
-      {ui.webhookCreate.isOpen && (
+      <Kept slot={ui.webhookCreate}>{(slot) => (
         <WebhookCreateDialog
-          open={ui.webhookCreate.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('webhookCreate'))}
           onSuccess={() => mutate((key) => typeof key === "string" && key.includes("/admin/webhooks"))}
         />
-      )}
+      )}</Kept>
 
-      {ui.webhookEdit.isOpen && (
+      <Kept slot={ui.webhookEdit}>{(slot) => (
         <WebhookEditDialog
-          open={ui.webhookEdit.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('webhookEdit'))}
           onSuccess={() => mutate((key) => typeof key === "string" && key.includes("/admin/webhooks"))}
-          webhook={ui.webhookEdit.data}
+          webhook={slot.data}
         />
-      )}
+      )}</Kept>
 
-      {ui.webhookDelete.isOpen && (
+      <Kept slot={ui.webhookDelete}>{(slot) => (
         <WebhookDeleteDialog
-          open={ui.webhookDelete.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('webhookDelete'))}
           onConfirm={async () => {
             const axios = (await import("@/lib/axiosInstance")).default;
             const { PostEndpointUrl } = await import("@/services/endPoints");
             try {
-              await axios.delete(`${PostEndpointUrl.DeleteWebhook}/${ui.webhookDelete.data.id}`);
+              await axios.delete(`${PostEndpointUrl.DeleteWebhook}/${slot.data.id}`);
               dispatch(closeUI('webhookDelete'));
               mutate((key) => typeof key === "string" && key.includes("/admin/webhooks"));
             } catch {
               dispatch(closeUI('webhookDelete'));
             }
           }}
-          webhook={ui.webhookDelete.data}
+          webhook={slot.data}
         />
-      )}
+      )}</Kept>
 
-      {ui.githubDisconnect.isOpen && (
+      <Kept slot={ui.githubDisconnect}>{(slot) => (
         <GitHubDisconnectDialog
-          open={ui.githubDisconnect.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('githubDisconnect'))}
           onConfirm={async () => {
             setGhDisconnectSubmitting(true);
@@ -415,21 +424,21 @@ export function UnifiedUIManager() {
               setGhDisconnectSubmitting(false);
             }
           }}
-          repoCount={ui.githubDisconnect.data?.repoCount || 0}
+          repoCount={slot.data?.repoCount || 0}
           isSubmitting={ghDisconnectSubmitting}
         />
-      )}
+      )}</Kept>
 
-      {ui.githubUnlink.isOpen && (
+      <Kept slot={ui.githubUnlink}>{(slot) => (
         <GitHubUnlinkDialog
-          open={ui.githubUnlink.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('githubUnlink'))}
           onConfirm={async () => {
             setGhUnlinkSubmitting(true);
             const axios = (await import("@/lib/axiosInstance")).default;
             const { PostEndpointUrl } = await import("@/services/endPoints");
             try {
-              await axios.delete(`${PostEndpointUrl.GitHubUnlinkRepo}/${ui.githubUnlink.data.id}`);
+              await axios.delete(`${PostEndpointUrl.GitHubUnlinkRepo}/${slot.data.id}`);
               dispatch(closeUI('githubUnlink'));
               mutate((key) => typeof key === "string" && key.includes("/admin/github"));
             } catch {
@@ -438,69 +447,69 @@ export function UnifiedUIManager() {
               setGhUnlinkSubmitting(false);
             }
           }}
-          link={ui.githubUnlink.data}
+          link={slot.data}
           isSubmitting={ghUnlinkSubmitting}
         />
-      )}
+      )}</Kept>
 
-      {ui.archiveEditPolicy.isOpen && (
+      <Kept slot={ui.archiveEditPolicy}>{(slot) => (
         <ArchiveEditPolicyDialog
-          open={ui.archiveEditPolicy.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('archiveEditPolicy'))}
           onSuccess={() => mutate((key) => typeof key === "string" && key.includes("/admin/archive/policies"))}
-          policy={ui.archiveEditPolicy.data}
+          policy={slot.data}
         />
-      )}
+      )}</Kept>
 
-      {ui.archiveRunJob.isOpen && (
+      <Kept slot={ui.archiveRunJob}>{(slot) => (
         <ArchiveRunJobDialog
-          open={ui.archiveRunJob.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('archiveRunJob'))}
           onConfirm={async () => {
             const { default: axios, OWN_ERRORS } = await import("@/lib/axiosInstance");
             const { PostEndpointUrl } = await import("@/services/endPoints");
-            const entityType = ui.archiveRunJob.data.entityType;
+            const entityType = slot.data.entityType;
             // The dialog says a refusal in place, so the global toast stays quiet.
             await axios.post(`${PostEndpointUrl.RunArchiveJob}/${entityType}`, undefined, OWN_ERRORS);
             dispatch(closeUI('archiveRunJob'));
             mutate((key) => typeof key === "string" && key.includes("/admin/archive/jobs"));
           }}
-          entityLabel={ui.archiveRunJob.data.entityLabel}
-          entityType={ui.archiveRunJob.data.entityType}
+          entityLabel={slot.data.entityLabel}
+          entityType={slot.data.entityType}
         />
-      )}
+      )}</Kept>
 
-      {ui.archiveRestore.isOpen && (
+      <Kept slot={ui.archiveRestore}>{(slot) => (
         <ArchiveRestoreDialog
-          open={ui.archiveRestore.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('archiveRestore'))}
           onSuccess={() => {
             mutate((key) => typeof key === "string" && key.includes("/admin/archive/policies"));
             mutate((key) => typeof key === "string" && key.includes("/admin/archive/jobs"));
           }}
         />
-      )}
+      )}</Kept>
 
       {ui.askApproval.isOpen && (
         <AskApprovalSheet taskUUID={ui.askApproval.data.taskId} onClose={() => dispatch(closeUI('askApproval'))} />
       )}
 
-      {ui.githubLinkTask.isOpen && (
+      <Kept slot={ui.githubLinkTask}>{(slot) => (
         <GitHubIssueSearchDialog
-          open={ui.githubLinkTask.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('githubLinkTask'))}
           onSuccess={() => {
             dispatch(closeUI('githubLinkTask'))
             mutate((key) => typeof key === "string" && key.includes("/task/info/"))
             mutate((key) => typeof key === "string" && key.includes("/task/github-activity/"))
           }}
-          taskId={ui.githubLinkTask.data.taskId}
+          taskId={slot.data.taskId}
         />
-      )}
+      )}</Kept>
 
-      {ui.githubBulkLinkTask.isOpen && (
+      <Kept slot={ui.githubBulkLinkTask}>{(slot) => (
         <GitHubIssueSearchDialog
-          open={ui.githubBulkLinkTask.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('githubBulkLinkTask'))}
           onSuccess={() => {
             dispatch(closeUI('githubBulkLinkTask'))
@@ -510,290 +519,291 @@ export function UnifiedUIManager() {
               key.includes("/project/taskList")
             ))
           }}
-          taskIds={ui.githubBulkLinkTask.data.taskIds}
+          taskIds={slot.data.taskIds}
         />
-      )}
+      )}</Kept>
 
-      {ui.createBranch.isOpen && (
+      <Kept slot={ui.createBranch}>{(slot) => (
         <CreateBranchDialog
-          open={ui.createBranch.isOpen}
+          open={slot.isOpen}
           onOpenChange={() => dispatch(closeUI('createBranch'))}
           onSuccess={() => {
             dispatch(closeUI('createBranch'))
             mutate((key) => typeof key === "string" && key.includes("/task/info/"))
             mutate((key) => typeof key === "string" && key.includes("/task/github-activity/"))
           }}
-          taskId={ui.createBranch.data.taskId}
-          taskName={ui.createBranch.data.taskName}
+          taskId={slot.data.taskId}
+          taskName={slot.data.taskName}
         />
-      )}
+      )}</Kept>
 
       {/* Drawers */}
 
-      {ui.orgProfileDrawer.isOpen && (
+      <Kept slot={ui.orgProfileDrawer}>{(slot) => (
         <OrgDrawer
-          drawerOpenState={ui.orgProfileDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('orgProfileDrawer'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.taskOptionDrawer.isOpen && (
+      <Kept slot={ui.taskOptionDrawer}>{(slot) => (
         <TaskDrawer
-          drawerOpenState={ui.taskOptionDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('taskOptionDrawer'))}
-          taskId={ui.taskOptionDrawer.data.taskId}
+          taskId={slot.data.taskId}
         />
-      )}
+      )}</Kept>
 
-      {ui.userProfileDrawer.isOpen && (
+      <Kept slot={ui.userProfileDrawer}>{(slot) => (
         <UserProfileDrawer
-          drawerOpenState={ui.userProfileDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('userProfileDrawer'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.channelOptionsDrawer.isOpen && (
+      <Kept slot={ui.channelOptionsDrawer}>{(slot) => (
         <ChannelOptionsDrawer
-          drawerOpenState={ui.channelOptionsDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('channelOptionsDrawer'))}
-          channelId={ui.channelOptionsDrawer.data.channelUUID}
+          channelId={slot.data.channelUUID}
         />
-      )}
+      )}</Kept>
 
-      {ui.chatOptionsDrawer.isOpen && (
+      <Kept slot={ui.chatOptionsDrawer}>{(slot) => (
         <ChatOptionsDrawer
-          drawerOpenState={ui.chatOptionsDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('chatOptionsDrawer'))}
-          chatId={ui.chatOptionsDrawer.data.chatUUID}
+          chatId={slot.data.chatUUID}
         />
-      )}
+      )}</Kept>
 
-      {ui.groupChatOptionsDrawer.isOpen && (
+      <Kept slot={ui.groupChatOptionsDrawer}>{(slot) => (
         <GroupChatOptionsDrawer
-          drawerOpenState={ui.groupChatOptionsDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('groupChatOptionsDrawer'))}
-          grpId={ui.groupChatOptionsDrawer.data.grpId}
+          grpId={slot.data.grpId}
         />
-      )}
+      )}</Kept>
 
-      {ui.docOptionsDrawer.isOpen && (
+      <Kept slot={ui.docOptionsDrawer}>{(slot) => (
         <DocOptionsDrawer
-          drawerOpenState={ui.docOptionsDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('docOptionsDrawer'))}
-          docId={ui.docOptionsDrawer.data.docId}
-          isOwner={ui.docOptionsDrawer.data.isOwner}
+          docId={slot.data.docId}
+          isOwner={slot.data.isOwner}
         />
-      )}
+      )}</Kept>
 
-      {ui.reactionPickerDrawer.isOpen && (
+      <Kept slot={ui.reactionPickerDrawer}>{(slot) => (
         <EmojiPickerDrawer
-          reactionDrawerOpenState={ui.reactionPickerDrawer.isOpen}
+          reactionDrawerOpenState={slot.isOpen}
           setReactionDrawerOpenState={() => dispatch(closeUI('reactionPickerDrawer'))}
-          showCustomReactions={ui.reactionPickerDrawer.data.showCustomReactions}
-          onReactionSelect={ui.reactionPickerDrawer.data.onReactionSelect}
+          showCustomReactions={slot.data.showCustomReactions}
+          customFrom={axiosInstance.get}
+          onReactionSelect={slot.data.onReactionSelect}
         />
-      )}
+      )}</Kept>
 
-      {ui.taskFilterDrawer.isOpen && (
+      <Kept slot={ui.taskFilterDrawer}>{(slot) => (
         <TaskFilterDrawer
-          drawerOpenState={ui.taskFilterDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('taskFilterDrawer'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.projectTaskFilterDrawer.isOpen && (
+      <Kept slot={ui.projectTaskFilterDrawer}>{(slot) => (
         <ProjectTaskFilterDrawer
-          drawerOpenState={ui.projectTaskFilterDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('projectTaskFilterDrawer'))}
-          projectId={ui.projectTaskFilterDrawer.data.projectUUID}
+          projectId={slot.data.projectUUID}
         />
-      )}
+      )}</Kept>
 
-      {ui.teamOptionDrawer.isOpen && (
+      <Kept slot={ui.teamOptionDrawer}>{(slot) => (
         <TeamOptionsDrawer
-          drawerOpenState={ui.teamOptionDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('teamOptionDrawer'))}
-          teamId={ui.teamOptionDrawer.data.teamId}
-          teamName={ui.teamOptionDrawer.data.teamName}
+          teamId={slot.data.teamId}
+          teamName={slot.data.teamName}
         />
-      )}
+      )}</Kept>
 
-      {ui.myTaskOptionsDrawer.isOpen && (
+      <Kept slot={ui.myTaskOptionsDrawer}>{(slot) => (
         <MyTaskOptionsDrawer
-          drawerOpenState={ui.myTaskOptionsDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('myTaskOptionsDrawer'))}
         />
-      )}
+      )}</Kept>
 
-      {ui.calendarOptionsDrawer.isOpen && (
+      <Kept slot={ui.calendarOptionsDrawer}>{(slot) => (
         <CalendarOptionsDrawer
-          drawerOpenState={ui.calendarOptionsDrawer.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('calendarOptionsDrawer'))}
         />
-      )}
+      )}</Kept>
 
       {/* Long Press Drawers */}
-      {ui.channelMessageLongPress.isOpen && (
+      <Kept slot={ui.channelMessageLongPress}>{(slot) => (
         <ChannelMessageLongPressDrawer
-          drawerOpenState={ui.channelMessageLongPress.isOpen}
-          preview={ui.channelMessageLongPress.data.preview}
+          drawerOpenState={slot.isOpen}
+          preview={slot.data.preview}
           setOpenState={() => dispatch(closeUI('channelMessageLongPress'))}
-          makeTask={ui.channelMessageLongPress.data.makeTask}
-          onAddEmoji={ui.channelMessageLongPress.data.onAddReaction}
-          channelUUID={ui.channelMessageLongPress.data.channelUUID}
-          postUUID={ui.channelMessageLongPress.data.postUUID}
-          editMessage={ui.channelMessageLongPress.data.editMessage}
-          deleteMessage={ui.channelMessageLongPress.data.deleteMessage}
-          isAdmin={ui.channelMessageLongPress.data.isAdmin}
-          isOwner={ui.channelMessageLongPress.data.isOwner}
-          handleEmojiClick={ui.channelMessageLongPress.data.handleEmojiClick}
-          onReply={ui.channelMessageLongPress.data.onReply}
-          copyTextToClipboard={ui.channelMessageLongPress.data.copyTextToClipboard}
-          messageText={ui.channelMessageLongPress.data.messageText}
+          makeTask={slot.data.makeTask}
+          onAddEmoji={slot.data.onAddReaction}
+          channelUUID={slot.data.channelUUID}
+          postUUID={slot.data.postUUID}
+          editMessage={slot.data.editMessage}
+          deleteMessage={slot.data.deleteMessage}
+          isAdmin={slot.data.isAdmin}
+          isOwner={slot.data.isOwner}
+          handleEmojiClick={slot.data.handleEmojiClick}
+          onReply={slot.data.onReply}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          messageText={slot.data.messageText}
         />
-      )}
+      )}</Kept>
 
-      {ui.chatMessageLongPress.isOpen && (
+      <Kept slot={ui.chatMessageLongPress}>{(slot) => (
         <ChatMessageLongPressDrawer
-          drawerOpenState={ui.chatMessageLongPress.isOpen}
-          preview={ui.chatMessageLongPress.data.preview}
+          drawerOpenState={slot.isOpen}
+          preview={slot.data.preview}
           setOpenState={() => dispatch(closeUI('chatMessageLongPress'))}
-          makeTask={ui.chatMessageLongPress.data.makeTask}
-          onAddEmoji={ui.chatMessageLongPress.data.onAddReaction}
-          otherUserUUID={ui.chatMessageLongPress.data.otherUserUUID}
-          chatUUID={ui.chatMessageLongPress.data.chatUUID}
-          editMessage={ui.chatMessageLongPress.data.editMessage}
-          deleteMessage={ui.chatMessageLongPress.data.deleteMessage}
-          isAdmin={ui.chatMessageLongPress.data.isAdmin}
-          isOwner={ui.chatMessageLongPress.data.isOwner}
-          handleEmojiClick={ui.chatMessageLongPress.data.handleEmojiClick}
-          onReply={ui.chatMessageLongPress.data.onReply}
-          copyTextToClipboard={ui.chatMessageLongPress.data.copyTextToClipboard}
-          messageText={ui.chatMessageLongPress.data.messageText}
+          makeTask={slot.data.makeTask}
+          onAddEmoji={slot.data.onAddReaction}
+          otherUserUUID={slot.data.otherUserUUID}
+          chatUUID={slot.data.chatUUID}
+          editMessage={slot.data.editMessage}
+          deleteMessage={slot.data.deleteMessage}
+          isAdmin={slot.data.isAdmin}
+          isOwner={slot.data.isOwner}
+          handleEmojiClick={slot.data.handleEmojiClick}
+          onReply={slot.data.onReply}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          messageText={slot.data.messageText}
         />
-      )}
+      )}</Kept>
 
-      {ui.groupChatMessageLongPress.isOpen && (
+      <Kept slot={ui.groupChatMessageLongPress}>{(slot) => (
         <GroupChatMessageLongPressDrawer
-          drawerOpenState={ui.groupChatMessageLongPress.isOpen}
-          preview={ui.groupChatMessageLongPress.data.preview}
+          drawerOpenState={slot.isOpen}
+          preview={slot.data.preview}
           setOpenState={() => dispatch(closeUI('groupChatMessageLongPress'))}
-          makeTask={ui.groupChatMessageLongPress.data.makeTask}
-          onAddEmoji={ui.groupChatMessageLongPress.data.onAddReaction}
-          grpId={ui.groupChatMessageLongPress.data.grpId}
-          chatUUID={ui.groupChatMessageLongPress.data.chatUUID}
-          editMessage={ui.groupChatMessageLongPress.data.editMessage}
-          deleteMessage={ui.groupChatMessageLongPress.data.deleteMessage}
-          isAdmin={ui.groupChatMessageLongPress.data.isAdmin}
-          isOwner={ui.groupChatMessageLongPress.data.isOwner}
-          handleEmojiClick={ui.groupChatMessageLongPress.data.handleEmojiClick}
-          onReply={ui.groupChatMessageLongPress.data.onReply}
-          copyTextToClipboard={ui.groupChatMessageLongPress.data.copyTextToClipboard}
-          messageText={ui.groupChatMessageLongPress.data.messageText}
+          makeTask={slot.data.makeTask}
+          onAddEmoji={slot.data.onAddReaction}
+          grpId={slot.data.grpId}
+          chatUUID={slot.data.chatUUID}
+          editMessage={slot.data.editMessage}
+          deleteMessage={slot.data.deleteMessage}
+          isAdmin={slot.data.isAdmin}
+          isOwner={slot.data.isOwner}
+          handleEmojiClick={slot.data.handleEmojiClick}
+          onReply={slot.data.onReply}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          messageText={slot.data.messageText}
         />
-      )}
+      )}</Kept>
 
-      {ui.postMessageLongPress.isOpen && (
+      <Kept slot={ui.postMessageLongPress}>{(slot) => (
         <PostMessageLongPressDrawer
-          drawerOpenState={ui.postMessageLongPress.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('postMessageLongPress'))}
-          makeTask={ui.postMessageLongPress.data.makeTask}
-          onAddEmoji={ui.postMessageLongPress.data.onAddReaction}
-          channelUUID={ui.postMessageLongPress.data.channelUUID}
-          postUUID={ui.postMessageLongPress.data.postUUID}
-          copyTextToClipboard={ui.postMessageLongPress.data.copyTextToClipboard}
-          deleteMessage={ui.postMessageLongPress.data.deleteMessage}
-          editMessage={ui.postMessageLongPress.data.editMessage}
-          handleEmojiClick={ui.postMessageLongPress.data.handleEmojiClick}
-          isOwner={ui.postMessageLongPress.data.isOwner}
-          isAdmin={ui.postMessageLongPress.data.isAdmin}
+          makeTask={slot.data.makeTask}
+          onAddEmoji={slot.data.onAddReaction}
+          channelUUID={slot.data.channelUUID}
+          postUUID={slot.data.postUUID}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          deleteMessage={slot.data.deleteMessage}
+          editMessage={slot.data.editMessage}
+          handleEmojiClick={slot.data.handleEmojiClick}
+          isOwner={slot.data.isOwner}
+          isAdmin={slot.data.isAdmin}
         />
-      )}
+      )}</Kept>
 
-      {ui.dmChatMessageLongPress.isOpen && (
+      <Kept slot={ui.dmChatMessageLongPress}>{(slot) => (
         <DmChatMessageLongPressDrawer
-          drawerOpenState={ui.dmChatMessageLongPress.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('dmChatMessageLongPress'))}
-          makeTask={ui.dmChatMessageLongPress.data.makeTask}
-          onAddEmoji={ui.dmChatMessageLongPress.data.onAddReaction}
-          otherUserUUID={ui.dmChatMessageLongPress.data.chatUUID}
-          chatUUID={ui.dmChatMessageLongPress.data.chatMessageUUID}
-          copyTextToClipboard={ui.dmChatMessageLongPress.data.copyTextToClipboard}
-          deleteMessage={ui.dmChatMessageLongPress.data.deleteMessage}
-          editMessage={ui.dmChatMessageLongPress.data.editMessage}
-          handleEmojiClick={ui.dmChatMessageLongPress.data.handleEmojiClick}
-          isOwner={ui.dmChatMessageLongPress.data.isOwner}
-          isAdmin={ui.dmChatMessageLongPress.data.isAdmin}
+          makeTask={slot.data.makeTask}
+          onAddEmoji={slot.data.onAddReaction}
+          otherUserUUID={slot.data.chatUUID}
+          chatUUID={slot.data.chatMessageUUID}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          deleteMessage={slot.data.deleteMessage}
+          editMessage={slot.data.editMessage}
+          handleEmojiClick={slot.data.handleEmojiClick}
+          isOwner={slot.data.isOwner}
+          isAdmin={slot.data.isAdmin}
         />
-      )}
+      )}</Kept>
 
-      {ui.dmGroupChatMessageLongPress.isOpen && (
+      <Kept slot={ui.dmGroupChatMessageLongPress}>{(slot) => (
         <DmGroupChatMessageLongPressDrawer
-          drawerOpenState={ui.dmGroupChatMessageLongPress.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('dmGroupChatMessageLongPress'))}
-          makeTask={ui.dmGroupChatMessageLongPress.data.makeTask}
-          onAddEmoji={ui.dmGroupChatMessageLongPress.data.onAddReaction}
-          grpId={ui.dmGroupChatMessageLongPress.data.grpId}
-          chatUUID={ui.dmGroupChatMessageLongPress.data.chatMessageUUID}
-          copyTextToClipboard={ui.dmGroupChatMessageLongPress.data.copyTextToClipboard}
-          deleteMessage={ui.dmGroupChatMessageLongPress.data.deleteMessage}
-          editMessage={ui.dmGroupChatMessageLongPress.data.editMessage}
-          handleEmojiClick={ui.dmGroupChatMessageLongPress.data.handleEmojiClick}
-          isOwner={ui.dmGroupChatMessageLongPress.data.isOwner}
-          isAdmin={ui.dmGroupChatMessageLongPress.data.isAdmin}
+          makeTask={slot.data.makeTask}
+          onAddEmoji={slot.data.onAddReaction}
+          grpId={slot.data.grpId}
+          chatUUID={slot.data.chatMessageUUID}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          deleteMessage={slot.data.deleteMessage}
+          editMessage={slot.data.editMessage}
+          handleEmojiClick={slot.data.handleEmojiClick}
+          isOwner={slot.data.isOwner}
+          isAdmin={slot.data.isAdmin}
         />
-      )}
+      )}</Kept>
 
-      {ui.postCommentLongPress.isOpen && (
+      <Kept slot={ui.postCommentLongPress}>{(slot) => (
         <PostCommentLongPressDrawer
-          drawerOpenState={ui.postCommentLongPress.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('postCommentLongPress'))}
-          onAddEmoji={ui.postCommentLongPress.data.onAddReaction}
-          copyTextToClipboard={ui.postCommentLongPress.data.copyTextToClipboard}
-          editMessage={ui.postCommentLongPress.data.editMessage}
-          deleteMessage={ui.postCommentLongPress.data.deleteMessage}
-          handleEmojiClick={ui.postCommentLongPress.data.handleEmojiClick}
-          isOwner={ui.postCommentLongPress.data.isOwner}
-          isAdmin={ui.postCommentLongPress.data.isAdmin}
+          onAddEmoji={slot.data.onAddReaction}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          editMessage={slot.data.editMessage}
+          deleteMessage={slot.data.deleteMessage}
+          handleEmojiClick={slot.data.handleEmojiClick}
+          isOwner={slot.data.isOwner}
+          isAdmin={slot.data.isAdmin}
         />
-      )}
+      )}</Kept>
 
-      {ui.dmChatCommentLongPress.isOpen && (
+      <Kept slot={ui.dmChatCommentLongPress}>{(slot) => (
         <DmChatCommentLongPressDrawer
-          drawerOpenState={ui.dmChatCommentLongPress.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('dmChatCommentLongPress'))}
-          onAddEmoji={ui.dmChatCommentLongPress.data.onAddReaction}
-          copyTextToClipboard={ui.dmChatCommentLongPress.data.copyTextToClipboard}
-          deleteMessage={ui.dmChatCommentLongPress.data.deleteMessage}
-          editMessage={ui.dmChatCommentLongPress.data.editMessage}
-          handleEmojiClick={ui.dmChatCommentLongPress.data.handleEmojiClick}
+          onAddEmoji={slot.data.onAddReaction}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          deleteMessage={slot.data.deleteMessage}
+          editMessage={slot.data.editMessage}
+          handleEmojiClick={slot.data.handleEmojiClick}
         />
-      )}
+      )}</Kept>
 
-      {ui.docCommentLongPress.isOpen && (
+      <Kept slot={ui.docCommentLongPress}>{(slot) => (
         <DocCommentLongPressDrawer
-          drawerOpenState={ui.docCommentLongPress.isOpen}
+          drawerOpenState={slot.isOpen}
           setOpenState={() => dispatch(closeUI('docCommentLongPress'))}
-          onAddEmoji={ui.docCommentLongPress.data.onAddReaction}
-          copyTextToClipboard={ui.docCommentLongPress.data.copyTextToClipboard}
-          deleteMessage={ui.docCommentLongPress.data.deleteMessage}
-          editMessage={ui.docCommentLongPress.data.editMessage}
-          handleEmojiClick={ui.docCommentLongPress.data.handleEmojiClick}
-          isOwner={ui.docCommentLongPress.data.isOwner}
+          onAddEmoji={slot.data.onAddReaction}
+          copyTextToClipboard={slot.data.copyTextToClipboard}
+          deleteMessage={slot.data.deleteMessage}
+          editMessage={slot.data.editMessage}
+          handleEmojiClick={slot.data.handleEmojiClick}
+          isOwner={slot.data.isOwner}
         />
-      )}
+      )}</Kept>
 
-      {ui.projectLongPress.isOpen && (
+      <Kept slot={ui.projectLongPress}>{(slot) => (
           <ProjectLongPressDrawer
-              drawerOpenState={ui.projectLongPress.isOpen}
+              drawerOpenState={slot.isOpen}
               setOpenState={() => dispatch(closeUI('projectLongPress'))}
-              isAdmin={ui.projectLongPress.data.isAdmin}
-              isDeleted={ui.projectLongPress.data.isDeleted}
-              projectId={ui.projectLongPress.data.projectId}
-              teamId={ui.projectLongPress.data.teamId}
-              isMember={ui.projectLongPress.data.isMember}
+              isAdmin={slot.data.isAdmin}
+              isDeleted={slot.data.isDeleted}
+              projectId={slot.data.projectId}
+              teamId={slot.data.teamId}
+              isMember={slot.data.isMember}
           />
-      )}
+      )}</Kept>
 
     </>
   );

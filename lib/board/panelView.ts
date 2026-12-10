@@ -4,8 +4,9 @@
  * loads when Find opens, imports this module, so the board's first load never
  * carries it; lib/board/viewport keeps what every board needs. Pure.
  */
-import { isFrame } from "@/lib/board/findOnBoard"
+import { isFrame } from "@/lib/board/frameKind"
 import { viewAboveSheet, type BoardView } from "@/lib/board/viewport"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 /** Whether all of a box on the canvas (its corners as sceneToLocal gives them) is in view: where Find leaves a match. */
 export function boxAllInView(v: Pick<BoardView, "width" | "height">, left: number, top: number, right: number, bottom: number) {
@@ -59,4 +60,55 @@ export function offsetsOf(whole: BoardView, open: BoardView, above = 0) {
     right: whole.offsetLeft + whole.width - (open.offsetLeft + open.width),
     bottom: whole.offsetTop + whole.height - (open.offsetTop + open.height),
   }
+}
+
+/** A panel's box on the page (getBoundingClientRect's edges). */
+export type PageBox = { left: number; top: number; right: number; bottom: number }
+
+/**
+ * What of the board a panel floating over it leaves in view, wherever it floats (V-1525): the largest strip of the
+ * canvas, under `below` (the foot of what floats over the board's top, boardTopFoot), that lies above, under, left of
+ * or right of the panel, as a view of its own (its corner on the page, and the scroll that keeps every scene point
+ * where it is drawn). A panel that covers none of it leaves the whole of it. Ask AI's cite press lands an element in
+ * it; a phone's sheet leaves the strip above it, a computer's floating card the larger of the room above it or beside
+ * it. Pure.
+ */
+export function roomBeside<V extends BoardView>(v: V, panel?: PageBox | null, below?: number): V {
+  const top = Math.max(v.offsetTop, Math.min(below ?? v.offsetTop, v.offsetTop + v.height))
+  const room = { left: v.offsetLeft, top, right: v.offsetLeft + v.width, bottom: v.offsetTop + v.height }
+  const covers = !!panel && panel.left < room.right && panel.right > room.left && panel.top < room.bottom && panel.bottom > room.top
+  const strips = !covers
+    ? [room]
+    : [
+        { ...room, bottom: Math.max(room.top, panel.top) },
+        { ...room, top: Math.min(room.bottom, panel.bottom) },
+        { ...room, right: Math.max(room.left, panel.left) },
+        { ...room, left: Math.min(room.right, panel.right) },
+      ]
+  const area = (r: PageBox) => (r.right - r.left) * (r.bottom - r.top)
+  const best = strips.reduce((a, b) => (area(b) > area(a) ? b : a))
+  return {
+    ...v,
+    offsetLeft: best.left,
+    offsetTop: best.top,
+    width: best.right - best.left,
+    height: best.bottom - best.top,
+    scrollX: v.scrollX - (best.left - v.offsetLeft) / v.zoom,
+    scrollY: v.scrollY - (best.top - v.offsetTop) / v.zoom,
+  }
+}
+
+/** What centring uses of Excalidraw's API (a test passes a stand-in). */
+export type CentreCamera = { getAppState(): { scrollX: number; scrollY: number; zoom: { value: number } }; scrollToContent(target: never, opts?: never): void }
+
+/**
+ * Centres `targets` in an open view of the whole canvas (roomBeside, viewBesidePanel) at the board's zoom: Excalidraw's
+ * scrollToContent keeps to canvasOffsets only when it fits, so it fits, no closer than the board's zoom. Where the
+ * open view is smaller than the targets (a phone's sheet leaves a strip above it) it zooms out until they fit whole.
+ * fitToViewport, not fitToContent: Excalidraw caps fitToContent's fit at 100% before maxZoom applies, which would drop
+ * a board zoomed past 100% (CR-640 F1); fitToViewport fits the offsets' room uncapped, and maxZoom keeps the board's zoom.
+ */
+export function centreInView(api: CentreCamera, targets: readonly unknown[], whole: BoardView, open: BoardView, animate: boolean) {
+  // A jump: Back returns to where the board was (lib/board/cameraJump).
+  jumpToContent(api, targets, { fitToViewport: true, maxZoom: whole.zoom, canvasOffsets: offsetsOf(whole, open), animate })
 }

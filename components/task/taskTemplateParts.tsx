@@ -3,6 +3,7 @@
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxGroup, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "@/components/ui/combobox"
 import TaskTypeGlyph from "@/components/task/TaskTypeGlyph"
 import { AnswerInput, taskFieldAnswer } from "@/components/forms/AnswerInput"
+import { ErrorState } from "@/components/ui/error-state"
 import { LeftOff, TemplateButton, TypeButton } from "@/components/task/taskTemplateChips"
 import { useFetch } from "@/hooks/useFetch"
 import { useProjectFields } from "@/hooks/useProjectFields"
@@ -81,7 +82,8 @@ export interface TypeChipProps extends Chip {
 
 /** The Type chip: the project's types (asked for as it opens, as on the task page), the built-in ones first; Task has no glyph. */
 export function TypeChip({ chip, projectId, type, open, onOpenChange, onPick }: TypeChipProps) {
-  const types = useFetch<{ data: ProjectType[] }>(open ? projectTypesPath(projectId) : "", undefined, { revalidateOnFocus: false }, OWN_ERRORS).data?.data
+  const read = useFetch<{ data: ProjectType[] }>(open ? projectTypesPath(projectId) : "", undefined, { revalidateOnFocus: false }, OWN_ERRORS)
+  const types = read.data?.data
   const current = type?.id ?? types?.find((t) => t.builtin === "task")?.id
   return (
     <Combobox open={open} onOpenChange={onOpenChange}>
@@ -96,7 +98,16 @@ export function TypeChip({ chip, projectId, type, open, onOpenChange, onPick }: 
       </ComboboxTrigger>
       <ComboboxContent label="Type" portalled={false}>
         <ComboboxList>
-          <ComboboxEmpty>{types ? "This project has no types." : "Loading types…"}</ComboboxEmpty>
+          <ComboboxEmpty>
+            {/* The read is quiet (OWN_ERRORS): a failed one is said here with Try again, never a "Loading types…" that stays (UX review A27). */}
+            {types ? (
+              "This project has no types."
+            ) : read.isError ? (
+              <ErrorState compact subject="this project's types" onRetry={() => void read.mutate()} className="px-2" />
+            ) : (
+              "Loading types…"
+            )}
+          </ComboboxEmpty>
           {(types ?? []).map((t) => (
             <ComboboxItem key={t.id} value={t.id} keywords={[t.name]} checked={t.id === current} onSelect={() => onPick(t)}>
               <span aria-hidden className="inline-flex">
@@ -149,7 +160,7 @@ export function TemplateAsks({ projectId, asks, answers, members, leftOff, onAns
         const id = askedField(a)
         if (id === null) {
           return (
-            <button key={a} type="button" className="justify-self-start text-ui-sm font-[510] text-accent-ink underline-offset-2 hover:underline" onClick={() => onAsk(a)}>
+            <button key={a} type="button" className="justify-self-start text-ui-sm font-[510] text-brand-text underline-offset-2 hover:underline" onClick={() => onAsk(a)}>
               Add {askLabel(a, fields).toLowerCase()}
             </button>
           )

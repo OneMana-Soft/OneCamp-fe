@@ -14,7 +14,7 @@ const registered = vi.fn<(o: unknown) => Promise<object>>(async () => ({}))
 const previews = vi.fn<(t: unknown) => { dismiss: () => void }>(() => ({ dismiss: () => {} }))
 const router = { push: vi.fn() }
 vi.mock("@/lib/firebase", () => ({ getFCMToken: async () => "token-1", onForegroundMessage: (fn: (p: unknown) => void) => { onPush = fn; return () => { onPush = undefined } } }))
-vi.mock("@/lib/push/firebaseConfig", () => ({ isFirebaseConfigured: true }))
+vi.mock("@/lib/push/firebaseConfig", async (real) => ({ ...(await real<typeof import("@/lib/push/firebaseConfig")>()), isFirebaseConfigured: true }))
 vi.mock("@/hooks/usePost", () => ({ usePost: () => ({ makeRequest: registered, isSubmitting: false }) }))
 vi.mock("@/hooks/use-toast", () => ({ toast: (t: unknown) => previews(t) }))
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
@@ -32,6 +32,11 @@ const { default: store, RESET_STORE_ACTION } = await import("@/store/store")
 const { openRightPanel } = await import("@/store/slice/desktopRightPanelSlice")
 const { FCMHandler, FCM_RESYNC_MS } = await import("@/components/fcm/FCMHandler")
 const { QUIET_MS, SETTLE_MS } = await import("@/lib/ui/whenQuiet")
+const { PUSH_GRANTED_EVENT } = await import("@/lib/push/firebaseConfig")
+
+// This device's answer to push (allowed, unless a test says otherwise), and the browser's prompt, which nothing here may raise.
+const allowed = { now: "granted" as NotificationPermission }
+const asked = vi.fn(async () => allowed.now)
 
 // The SDK waits for the first screen's settle and a quiet page (lib/ui/whenQuiet).
 const fakeClock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] })
@@ -49,6 +54,10 @@ beforeEach(() => {
   registered.mockClear()
   previews.mockClear()
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" })
+  allowed.now = "granted"
+  asked.mockClear()
+  vi.stubGlobal("Notification", { get permission() { return allowed.now }, requestPermission: asked })
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {} })
 })
 afterEach(() => {
   cleanup()
@@ -150,5 +159,37 @@ describe("the device's push token", () => {
     await act(async () => void document.dispatchEvent(new Event("visibilitychange")))
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(registered).toHaveBeenCalledTimes(2)
+  })
+})
+
+// UX review 7 Dec, A14: the app asked for push on every load and every return to the tab, and Safari and
+// Firefox refuse a prompt no press asked for: an iPhone never got push. Nothing here asks; a device registers
+// once a person's press has allowed it (lib/push/askPush), at once, and on later starts as before.
+describe("push's permission", () => {
+  it("is never asked for on start or on coming back into view, and a device that hasn't allowed it registers nothing", async () => {
+    fakeClock()
+    allowed.now = "default"
+    render(<Provider store={store}><FCMHandler /></Provider>)
+    await settle()
+    await act(() => vi.advanceTimersByTimeAsync(FCM_RESYNC_MS + 1))
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(asked).not.toHaveBeenCalled()
+    expect(registered).not.toHaveBeenCalled()
+  })
+
+  it("registers the device, and listens for previews, as soon as a press allows it", async () => {
+    fakeClock()
+    allowed.now = "default"
+    render(<Provider store={store}><FCMHandler /></Provider>)
+    await settle()
+    expect(registered).not.toHaveBeenCalled()
+    expect(onPush, "no preview listener (nor its SDK) before push is allowed").toBeUndefined()
+    allowed.now = "granted"
+    await act(async () => void window.dispatchEvent(new Event(PUSH_GRANTED_EVENT)))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(registered).toHaveBeenCalledTimes(1)
+    expect(onPush).toBeDefined()
+    expect(asked).not.toHaveBeenCalled()
   })
 })

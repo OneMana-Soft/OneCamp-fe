@@ -16,31 +16,28 @@ import { ActivityFeedSkeleton } from "@/components/activity/activityFeedFrame"
 import { usePhone } from "@/hooks/usePhone"
 import { usePanelPlacement } from "@/components/navigationBar/tablet/useShellBand"
 import { setTotalUnreadActivityCount } from "@/store/slice/userSlice"
-import { recountInbox } from "@/services/unreadCache"
+import { recountInbox } from "@/lib/activity/inboxRecount"
 import { markActivitySeen } from "@/services/activityService"
 import InboxNudges from "@/components/ai/InboxNudges"
+import { PushInboxCard } from "@/components/notifications/PushInboxCard"
 import { useAIAvailable } from "@/hooks/useClientConfig"
 import { useFetch } from "@/hooks/useFetch"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { UnifiedActivityItem, UnifiedActivityPaginationRes } from "@/types/activity"
 import { Switch } from "@/components/ui/switch"
 import { Button } from "@/components/ui/button"
-import {
-    DropdownMenu,
-    DropdownMenuCheckboxItem,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
+import { MenuOnDemand } from "@/components/ui/menuOnDemandLazy"
 import { useReadState, isUnread } from "@/lib/activity/readState"
-import { activityKey, collapseEchoes, hasSubject, inboxFeedKey, INBOX_PAGE_SIZE } from "@/lib/activity/feedPages"
+import { activityKey, collapseEchoes, hasSubject } from "@/lib/activity/feedPages"
+import { inboxFeedKey, INBOX_PAGE_SIZE } from "@/lib/activity/inboxFeedKey"
 import { usePriorityMarks, withPriorityMarks } from "@/components/activity/usePriorityMarks"
 import { isMention } from "@/lib/activity/notice"
 import { CHAT_THREADS_PATH, THREADS_UNREAD_KEY } from "@/lib/conversation/threadsKey"
 import { OWN_ERRORS } from "@/lib/axiosInstance"
 import { onAnswered } from "@/lib/http/answered"
 import { whenOnScreen } from "@/lib/ui/whenOnScreen"
+import { useUndoToast } from "@/components/ui/undoToast"
 
 // The Threads tab's list loads the first time the tab opens, not with the Inbox.
 const ThreadsList = dynamic(() => import("@/components/activity/threadsList"), {
@@ -104,13 +101,26 @@ export function ActivityListTabs() {
         const tabFromUrl = searchParams.get("tab")
         return VALID_TABS.includes(tabFromUrl as TabValue) ? (tabFromUrl as TabValue) : "all"
     })
-    const [unreadOnly, setUnreadOnly] = useState(false)
-    const { read, markedUnread, counted, mark, keep } = useReadState()
+    const [unreadOnly, setUnreadOnly] = useState(() => searchParams.get("unread") === "1")
+    // A link or a key that asks for a tab (?tab=threads) or "Unread only"
+    // (?unread=1, ⌘⇧A) while the Inbox is open gets it; the tab writes the URL after.
+    const ask = `${searchParams.get("tab")}|${searchParams.get("unread")}`
+    const [asked, setAsked] = useState(ask)
+    if (ask !== asked) {
+        setAsked(ask)
+        const tab = searchParams.get("tab") as TabValue
+        if (VALID_TABS.includes(tab)) setSelectedTab(tab)
+        if (searchParams.get("unread") === "1") setUnreadOnly(true)
+    }
+    const { read, markedUnread, counted, mark, unmark, keep } = useReadState()
     // What the reader took out of Priority or put back, before the server's next answer (A4 H5).
     const priority = usePriorityMarks()
     // The Inbox badge (lib/activity/inboxBadge): the server's count.
     const badge = useSelector((s: RootState) => s.users?.userSidebar?.totalUnreadActivityCount ?? 0)
     const [unreadKeys, setUnreadKeys] = useState<string[]>([])
+    // The list says its unread rows after each commit: the same rows keep the
+    // held list, so its first word (none) renders nothing again (fluid-02).
+    const sayUnread = useCallback((keys: string[]) => setUnreadKeys((held) => (`${held}` === `${keys}` ? held : keys)), [])
 
     // The reading pane (STEP4 #6): the right panel, beside the Inbox, on any
     // screen wider than a phone. A phone opens a row as its page.
@@ -118,9 +128,12 @@ export function ActivityListTabs() {
     const panelState = useSelector((s: RootState) => s.rightPanel?.rightPanelState) ?? CLOSED_PANEL
     const phone = usePhone()
     const placement = usePanelPlacement()
+    // Its open and close keep their identity as the panel changes: every row holds open (a memoised card).
+    const openPane = useCallback((target: Parameters<InboxPane["open"]>[0]) => void dispatch(openRightPanel(target)), [dispatch])
+    const closePane = useCallback(() => void dispatch(closeRightPanel()), [dispatch])
     const pane = useMemo<InboxPane | undefined>(
-        () => (phone ? undefined : { panel: panelState, open: (target) => dispatch(openRightPanel(target)), close: () => dispatch(closeRightPanel()) }),
-        [phone, panelState, dispatch],
+        () => (phone ? undefined : { panel: panelState, open: openPane, close: closePane }),
+        [phone, panelState, openPane, closePane],
     )
 
     // The SAME SWR key the list fetches for its first page, so the counts share
@@ -187,12 +200,12 @@ export function ActivityListTabs() {
             setSelectedTab("all")
             return
         }
-        if (asked !== selectedTab) {
-            const params = new URLSearchParams(searchParams.toString())
-            params.set("tab", selectedTab)
-            router.replace(`${pathname}?${params.toString()}`, { scroll: false })
-        }
-    }, [selectedTab, pathname, router, searchParams, badge])
+        const params = new URLSearchParams(searchParams)
+        // A tab-less Inbox is All already: no navigation, which offline would make a blank page (Next's RSC fetch fails).
+        if (asked !== null || selectedTab !== "all") params.set("tab", selectedTab)
+        if (!unreadOnly) params.delete("unread")
+        if (`${params}` !== `${searchParams}`) router.replace(`${pathname}?${params}`, { scroll: false })
+    }, [selectedTab, unreadOnly, pathname, router, searchParams, badge])
 
     // What the Inbox shows is seen. Reading the feed marks nothing on the
     // server (Home reads it too), so the Inbox says so for each first page
@@ -242,14 +255,45 @@ export function ActivityListTabs() {
     // Mark all read: the feed's rows in view, or every thread you follow.
     const canMarkAll = threads ? threadCount > 0 : feed && unreadKeys.length > 0
     // The feed's Mark all read is the Inbox seen too, so the badge follows it.
+    // One tap (or Shift+U) read everything at once (UX review A20): the feed's
+    // offers Undo, which takes back what it marked, each row as it showed (not
+    // marked unread: a dot on a row that had none, CODE-REVIEWER-893), and its
+    // count is the rows that showed a dot. A thread can only be
+    // marked unread at its latest reply, one at a time, so Undo couldn't put
+    // back what was new in each: Threads asks first. The ask is openUI's action
+    // written out (the UI slice's confirmAlert, as hooks/useConfirm sends it):
+    // the Inbox page imports neither that hook nor openUI, and importing either
+    // here cut the app's shared chunks anew, down to a third copy of
+    // prosemirror-history's rope-sequence (9 Dec 2026; its test pins the type).
+    // The app's toast with Undo, as the priority marks' (usePriorityMarks): already in this list's code.
+    const offerUndo = useUndoToast()
     const markAll = useCallback(() => {
-        if (threads) void readAllThreads().catch(() => {})
-        else {
-            // Every row the badge counted, in view or not: the seen write clears them all.
-            mark([...new Set([...unreadKeys, ...counted.keys()])], true)
-            void seen()
+        if (threads) {
+            dispatch({
+                type: "ui/openUI",
+                payload: {
+                    key: "confirmAlert",
+                    data: {
+                        title: threadCount === 1 ? "Mark the thread read?" : `Mark all ${threadCount} threads read?`,
+                        description: "Their new replies stop showing as new, for you on every device. A thread's own menu marks it unread again.",
+                        confirmText: "Mark all read",
+                        destructive: false,
+                        onConfirm: () => void readAllThreads().catch(() => {}),
+                    },
+                },
+            })
+            return
         }
-    }, [threads, mark, unreadKeys, counted, seen])
+        // Every row the badge counted, in view or not: the seen write clears them all.
+        const keys = [...new Set([...unreadKeys, ...counted.keys()])]
+        const was = { read, unread: markedUnread, counted }
+        // The rows with a dot: a loaded row as it shows, a row not loaded as the badge counted it.
+        const loaded = new Map(items.map((a) => [activityKey(a), a]))
+        const n = keys.filter((k) => !loaded.has(k) || isUnread(loaded.get(k)!, k, read, markedUnread, counted)).length
+        mark(keys, true)
+        void seen()
+        offerUndo(n === 1 ? "Marked 1 item read" : `Marked ${n} items read`, async () => unmark(keys, was), "Only your Inbox changes.")
+    }, [threads, threadCount, dispatch, offerUndo, mark, unmark, unreadKeys, counted, read, markedUnread, items, seen])
 
     // Keys: 1-5 switch tabs, Shift+U marks all read (A1). Never while typing.
     useEffect(() => {
@@ -285,7 +329,7 @@ export function ActivityListTabs() {
                         {feed ? null : <span className="sr-only">{RECORD_HAS_NO_UNREAD}</span>}
                     </label>
                     {canMarkAll ? (
-                        <Button variant="ghost" size="sm" onClick={markAll} className="hidden @[46rem]/hubhead:inline-flex">
+                        <Button variant="ghost" size="sm" onClick={markAll} data-mark-all={effectiveTab} className="hidden @[46rem]/hubhead:inline-flex">
                             Mark all read
                         </Button>
                     ) : null}
@@ -298,29 +342,32 @@ export function ActivityListTabs() {
                     >
                         <SlidersHorizontal aria-hidden="true" />
                     </Link>
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <button
-                                type="button"
-                                aria-label="Inbox options"
-                                data-touch-target=""
-                                className="grid size-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand @[46rem]/hubhead:hidden [&_svg]:size-4"
-                            >
-                                <SlidersHorizontal aria-hidden="true" />
-                            </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-56">
-                            <DropdownMenuCheckboxItem checked={feed && unreadOnly} onCheckedChange={(on) => setUnreadOnly(on === true)} disabled={!feed}>
-                                Unread only
-                            </DropdownMenuCheckboxItem>
-                            {feed ? null : <p className="px-2 pb-1.5 text-meta text-ink-3">{RECORD_HAS_NO_UNREAD}</p>}
-                            {canMarkAll ? <DropdownMenuItem onSelect={markAll}>Mark all read</DropdownMenuItem> : null}
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem asChild>
-                                <Link href="/app/settings/notifications">Notification settings</Link>
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                    {/* Drawn only while open (MenuOnDemand): the header draws again on every read mark (fluid-02). */}
+                    <MenuOnDemand
+                        className="@[46rem]/hubhead:hidden"
+                        menu={(onDemand) => (
+                            <DropdownMenuContent {...onDemand} align="end" className="w-56">
+                                <DropdownMenuCheckboxItem checked={feed && unreadOnly} onCheckedChange={(on) => setUnreadOnly(on === true)} disabled={!feed}>
+                                    Unread only
+                                </DropdownMenuCheckboxItem>
+                                {feed ? null : <p className="px-2 pb-1.5 text-meta text-ink-3">{RECORD_HAS_NO_UNREAD}</p>}
+                                {canMarkAll ? <DropdownMenuItem onSelect={markAll}>Mark all read</DropdownMenuItem> : null}
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem asChild>
+                                    <Link href="/app/settings/notifications">Notification settings</Link>
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        )}
+                    >
+                        <button
+                            type="button"
+                            aria-label="Inbox options"
+                            data-touch-target=""
+                            className="grid size-7 place-items-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand @[46rem]/hubhead:hidden [&_svg]:size-4"
+                        >
+                            <SlidersHorizontal aria-hidden="true" />
+                        </button>
+                    </MenuOnDemand>
                 </>
             }
         >
@@ -339,6 +386,8 @@ export function ActivityListTabs() {
                                 and the badge counts the urgent ones (V-577). Gated on AI
                                 by the component. */}
                             {(effectiveTab === "all" || effectiveTab === "priority") && <InboxNudges />}
+                            {/* Push, offered from a press only (UX review 7 Dec, A14): once per device, until it's answered or Not now. */}
+                            {effectiveTab === "all" && <PushInboxCard />}
                             <ActivityFeedList
                                 view={effectiveTab}
                                 onViewAll={viewAll}
@@ -350,7 +399,7 @@ export function ActivityListTabs() {
                                 onToggleRead={mark}
                                 priorityMarks={priority.marks}
                                 onPriority={priority.choose}
-                                onUnreadKeys={setUnreadKeys}
+                                onUnreadKeys={sayUnread}
                                 onShowAll={() => setUnreadOnly(false)}
                                 pane={pane}
                             />

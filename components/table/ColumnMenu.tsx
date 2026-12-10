@@ -3,7 +3,7 @@
 import * as React from "react"
 import { cn } from "@/lib/utils/helpers/cn"
 import { loadPopover, Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popoverOnDemand"
-import { AlertTriangle, ChevronDown, Loader2, Plus, Square } from "@/lib/icons"
+import { AlertTriangle, ChevronDown, Loader2, Lock, Plus, Square } from "@/lib/icons"
 import { Spark } from "@/components/ui/graphics"
 import { alignsRight, fieldProblem, formulaOf, parseFieldConfig, type AIFill, type FieldType, type TableField } from "@/services/tableService"
 import type { FieldPatch } from "@/services/tableCalls"
@@ -101,6 +101,8 @@ export type ColumnHeaderProps = {
   /** The column's running AI fill, and how to stop it. */
   fill?: AIFill
   onStopFill?: () => void
+  /** Why the reader may not edit the column, when an edit rule locks it for them. */
+  locked?: string
   onHover?: (index: number | null) => void
   onResizeStart?: (e: React.PointerEvent, index: number) => void
   onAutoFit?: (index: number) => void
@@ -115,7 +117,7 @@ export type ColumnHeaderProps = {
  * are made, with no Save button (columnMenu/ColumnMenuBody).
  */
 export function ColumnHeader(props: ColumnHeaderProps) {
-  const { field, canManage, frozen, index, openPage, onOpenPage, onHover, onResizeStart, onAutoFit, fill, onStopFill } = props
+  const { field, canManage, frozen, index, openPage, onOpenPage, onHover, onResizeStart, onAutoFit, fill, onStopFill, locked } = props
   const open = openPage !== null
   const page = openPage ?? "main"
   const numeric = alignsRight(field)
@@ -138,6 +140,12 @@ export function ColumnHeader(props: ColumnHeaderProps) {
       {savedAiPrompt && <Spark size={12} className={cn("shrink-0 text-agent", fill && "animate-pulse")} />}
       {savedAiPrompt ? <span className="sr-only">Filled by AI</span> : null}
       {problem && <AlertTriangle className="size-3.5 shrink-0 text-danger-ink" aria-label={problem} />}
+      {locked ? (
+        <span title={locked} data-column-locked={field.id} className="inline-flex shrink-0 text-ink-3">
+          <Lock className="size-3" aria-hidden />
+          <span className="sr-only">Locked</span>
+        </span>
+      ) : null}
     </span>
   )
 

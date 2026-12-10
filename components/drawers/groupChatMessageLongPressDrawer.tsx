@@ -2,8 +2,9 @@
 
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
 import { MessageActionSheet, type MessageSheetPreview } from "@/components/drawers/messageActionSheet"
-import { app_grp_chat_path, app_message_forward_path } from "@/types/paths"
-import { chat_forward_type } from "@/types/user"
+import { useSheetUnread } from "@/components/conversation/sheetUnread"
+import { app_grp_chat_path } from "@/types/paths"
+import { forwardPath } from "@/lib/chat/forwardSource"
 
 interface Props {
     grpId: string
@@ -32,6 +33,8 @@ interface Props {
 /** A message's actions on a phone: the v3 sheet (components/drawers/messageActionSheet). */
 export function GroupChatMessageLongPressDrawer({ drawerOpenState, setOpenState, makeTask, onAddEmoji, copyTextToClipboard, grpId, chatUUID, editMessage, deleteMessage, isAdmin, isOwner, handleEmojiClick, onReply, messageText, preview, inThread }: Props) {
     const threadPath = `${app_grp_chat_path}/${grpId}/${chatUUID}`
+    const pin = { conversation: { kind: "group" as const, id: grpId }, messageId: chatUUID }
+    const unread = useSheetUnread(pin)
     return (
         <MessageActionSheet
             open={drawerOpenState}
@@ -39,7 +42,8 @@ export function GroupChatMessageLongPressDrawer({ drawerOpenState, setOpenState,
             preview={preview}
             threadPath={threadPath}
             inThread={inThread}
-            forwardPath={`${app_message_forward_path}/${chat_forward_type}/${chatUUID}`}
+            // A group's message, read and forwarded as one (CODE-REVIEWER-886 N1).
+            forwardPath={forwardPath({ kind: "group", messageId: chatUUID })}
             laterTarget={{ itemType: "chat", itemId: chatUUID, link: threadPath, title: htmlToPreviewText(messageText) || "A message" }}
             onReply={onReply}
             onAddEmoji={onAddEmoji}
@@ -51,7 +55,9 @@ export function GroupChatMessageLongPressDrawer({ drawerOpenState, setOpenState,
             isOwner={isOwner}
             isAdmin={isAdmin}
             messageText={messageText}
-            pin={{ conversation: { kind: "group", id: grpId }, messageId: chatUUID }}
+            pin={pin}
+            linkPreviewsOf={chatUUID}
+            unread={unread}
             followRoot={chatUUID}
         />
     )

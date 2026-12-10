@@ -27,6 +27,12 @@ let failSelf = false
 /** Who the reader is, when a test says: /user/profile's answer. */
 let selfUser: { user_uuid: string } | null = null
 let failProjects = false
+/** GET /project/forNewTask's answer: the projects the reader may add tasks to, a 503, or none yet ("wait"). */
+let forNewTask: { project_uuid: string; project_name: string }[] | "fail" | "wait" = []
+/** GET /user/userProjectList's answer when set: every project the reader is in. */
+let userProjects: { project_uuid: string; project_name: string }[] = []
+/** The app is offline (lib/connectivity's word, as useOwnList reads it). */
+let offline = false
 const users = [
   { user_uuid: "u-sam", uid: "0x1", user_full_name: "Sam Rivera", user_name: "Sam", is_bot: false },
   { user_uuid: "u-maya", uid: "0x2", user_full_name: "Maya Chen", user_name: "Maya", is_bot: false },
@@ -47,7 +53,13 @@ vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosIns
       if (url.includes("/user/allUsers")) return { status: 200, data: { users } }
       if (url === "/user/profile" && failSelf) throw Object.assign(new Error("503"), { response: { status: 503, data: {} } })
       if (url === "/user/profile" && selfUser) return { status: 200, data: { data: selfUser } }
+      if (url === "/project/forNewTask") {
+        if (forNewTask === "fail") throw Object.assign(new Error("503"), { response: { status: 503, data: {} } })
+        if (forNewTask === "wait") return new Promise(() => undefined)
+        return { status: 200, data: { data: forNewTask } }
+      }
       if (url.startsWith("/user/userProjectList") && failProjects) throw Object.assign(new Error("503"), { response: { status: 503, data: {} } })
+      if (url.startsWith("/user/userProjectList") && userProjects.length) return { status: 200, data: { data: userProjects } }
       if (url.startsWith(`/project/taskListForKanban/${PROJECT}`)) return { status: 200, data: { data: board } }
       if (url.startsWith("/board/getBoardList"))
         return { status: 200, data: { msg: "", data: { boards: [{ board_uuid: BOARD, board_title: "Launch flow" }, { board_uuid: OTHER_BOARD, board_title: "Retro" }], count: 2 } } }
@@ -93,6 +105,10 @@ vi.mock("@/hooks/useMqttTopic", () => ({
 }))
 const push = vi.fn()
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => `/app/doc/${DOC}` }))
+vi.mock("@/lib/connectivity", async (original) => {
+  const real = await original<typeof import("@/lib/connectivity")>()
+  return { ...real, isAppOffline: () => offline || real.isAppOffline() }
+})
 vi.mock("@/hooks/useBotKinds", () => ({ useBotKindMap: () => undefined, useBotKind: () => undefined }))
 const prefetched: string[] = []
 vi.mock("@/lib/docPrefetch", () => ({ prefetchDoc: (id: string) => void prefetched.push(id) }))
@@ -123,6 +139,7 @@ import { PICK_BOARD, PICK_PAGE, PICK_PROJECT, peekPick, pickBoard, pickProject, 
 import { countMention, mentionCounts } from "@/lib/mentionedOften"
 import { MqttMessageType } from "@/services/mqttService"
 import ProjectPickerDialog from "./ProjectPickerDialog"
+import { NO_PROJECT_FOR_TASKS } from "@/hooks/useProjectsForNewTask"
 import BoardPickerDialog from "./BoardPickerDialog"
 import { pinTestClock } from "@/lib/testing/testClock"
 import { bindAppMutate } from "@/lib/swrMutate"
@@ -155,6 +172,9 @@ beforeEach(() => {
   failSelf = false
   selfUser = null
   failProjects = false
+  forNewTask = []
+  userProjects = []
+  offline = false
   board = {}
   push.mockReset()
   resetLiveEntities()
@@ -786,24 +806,80 @@ describe("a whiteboard in a doc", () => {
   })
 })
 
+/** Opens the project picker for one purpose: "task" (a new task), "tasks" or "board". */
+async function openProjectPicker(purpose: "task" | "tasks" | "board") {
+  const editor = await docEditor("<p></p>")
+  void pickProject(busFor(editor), purpose)
+  render(
+    <Provider store={store}>
+      <MediaQueryProvider>
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ProjectPickerDialog docId={DOC} onClose={() => undefined} />
+        </SWRConfig>
+      </MediaQueryProvider>
+    </Provider>,
+  )
+}
+
 describe("the project picker", () => {
   it("says it couldn't load the projects, and tries again", async () => {
     failProjects = true
-    const editor = await docEditor("<p></p>")
-    void pickProject(busFor(editor), "tasks")
-    render(
-      <Provider store={store}>
-        <MediaQueryProvider>
-          <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-            <ProjectPickerDialog docId={DOC} onClose={() => undefined} />
-          </SWRConfig>
-        </MediaQueryProvider>
-      </Provider>,
-    )
+    await openProjectPicker("tasks")
     expect(await screen.findByText("Couldn't load your projects", undefined, { timeout: 5000 })).toBeInTheDocument()
     failProjects = false
     await act(async () => screen.getByRole("button", { name: "Try again" }).click())
     await vi.waitFor(() => expect(screen.queryByText("Couldn't load your projects")).toBeNull(), { timeout: 5000 })
+  })
+})
+
+// V-1417: "Make a task in…" (⌘⇧Enter on a to-do) lists the projects the
+// reader may add tasks to, by useProjectsForNewTask, as New task does since
+// UX-PROJECTS-H2: a member is offered their projects, not only the ones they run.
+describe("the project picker for a new task", () => {
+  const picker = () => openProjectPicker("task")
+
+  it("lists the projects the reader may add tasks to, and says so", async () => {
+    forNewTask = [{ project_uuid: PROJECT, project_name: "Launch" }]
+    await picker()
+    expect(await screen.findByRole("option", { name: /Launch/ }, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByText("These are the projects you may add tasks to.")).toBeInTheDocument()
+    expect(gets).toContain("/project/forNewTask")
+    expect(gets.some((u) => u.includes("projectListByAdminUID") || u.startsWith("/user/userProjectList"))).toBe(false)
+  })
+
+  it("says why there is none, and whom to ask", async () => {
+    await picker()
+    expect(await screen.findByText(NO_PROJECT_FOR_TASKS, undefined, { timeout: 5000 })).toBeInTheDocument()
+  })
+
+  it("says it couldn't load them, and tries again", async () => {
+    forNewTask = "fail"
+    await picker()
+    expect(await screen.findByText("Couldn't load your projects", { exact: false }, { timeout: 5000 })).toBeInTheDocument()
+    forNewTask = [{ project_uuid: PROJECT, project_name: "Launch" }]
+    await act(async () => screen.getByRole("button", { name: /Try again/ }).click())
+    expect(await screen.findByRole("option", { name: /Launch/ }, { timeout: 5000 })).toBeInTheDocument()
+  })
+
+  it("offline, says they come when the network does, not that there are none", async () => {
+    offline = true
+    forNewTask = "wait"
+    await picker()
+    expect(await screen.findByText(/Your projects load when you're back online/, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.queryByText(NO_PROJECT_FOR_TASKS)).toBeNull()
+    expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull()
+  })
+})
+
+// "Show the board of…" (/board) offers every project the reader is in, from
+// their project list: one they only view or comment in has a board to show too.
+describe("the project picker for a board", () => {
+  it("lists every project the reader is in, read from their project list, never the new-task list", async () => {
+    userProjects = [{ project_uuid: PROJECT, project_name: "Launch" }]
+    await openProjectPicker("board")
+    expect(await screen.findByRole("option", { name: /Launch/ }, { timeout: 5000 })).toBeInTheDocument()
+    expect(gets.some((u) => u.startsWith("/user/userProjectList"))).toBe(true)
+    expect(gets).not.toContain("/project/forNewTask")
   })
 })
 

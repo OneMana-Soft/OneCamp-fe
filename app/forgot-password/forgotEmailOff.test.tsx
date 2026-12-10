@@ -13,6 +13,7 @@ vi.mock("@/components/themeProvider/theme-toggle", () => ({ ThemeToggle: () => n
 import ForgotPasswordPage from "./page"
 
 const OFF = "This workspace can't send email yet, so no link will arrive. Ask your workspace admin to set up email or to help you sign in."
+const DEMO = "The demo sends no email, so no link will arrive. Use the demo's own sign-in instead."
 let resets = 0
 let answer: Promise<unknown>
 
@@ -56,6 +57,21 @@ describe("forgot password on a server without email", () => {
     expect((await screen.findByRole("note")).textContent).toBe(OFF)
     expect(screen.queryByRole("button", { name: /Send again/ })).toBeNull()
     expect(document.body.textContent).not.toMatch(/on its way/)
+  })
+
+  // The public demo mails nothing (V-1261): its addresses are its shared
+  // visitor's, its cast's and those of the few who run it. It says so in its
+  // own words, and an older server that still says email_configured gets the
+  // same page.
+  it.each([false, true])("on the demo says it sends no email and offers no Send (email_configured %s)", async (email) => {
+    answer = Promise.resolve({ status: "success", providers: { email: true }, email_configured: email, hosting: "demo" })
+    render(<ForgotPasswordPage />)
+    expect((await screen.findByRole("note")).textContent).toBe(DEMO)
+    expect(screen.queryByRole("button", { name: "Send reset link" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Send again/ })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/on its way|we'll send you a link|workspace admin/)
+    expect(screen.getByRole("link", { name: "Back to sign in" })).toBeTruthy()
+    expect(resets).toBe(0)
   })
 
   it("changes nothing on a server that can send", async () => {

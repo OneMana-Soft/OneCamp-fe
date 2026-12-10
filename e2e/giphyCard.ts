@@ -14,8 +14,10 @@ export const GIF = "https://media.giphy.com/media/launch/giphy.gif"
 export async function serveGif(page: Page) {
   await page.route(GIF, (route) => route.fulfill({ path: "public/apple-touch-icon.png", contentType: "image/png" }))
 }
+// Sealed for the one person it is shown to, as business/Command sealAnswer does: its buttons go back with the token
+// (POST /cards/act), which a stub reads the card's trigger from.
 export const giphyCard = (trigger: string) => ({
-  response_type: "ephemeral", trigger_id: trigger,
+  response_type: "ephemeral", trigger_id: trigger, card_token: `sealed:${trigger}`,
   blocks: [
     { type: "context", text: { type: "mrkdwn", text: "Giphy results for *launch* (1/15)" } },
     { type: "image", image_url: GIF, alt_text: "launch" },

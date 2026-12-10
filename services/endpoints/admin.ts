@@ -40,11 +40,12 @@ export enum AdminGet {
     GetScimTokens = "/admin/scim/tokens",
     GetAIActivity = "/admin/ai/activity",
     // Webhooks (Admin)
-    GetAllWebhooks = "/admin/webhooks",
     GetWebhookLogs = "/admin/webhooks", // append /{webhookId}/logs
     GetWebhookEventTypes = "/admin/webhooks/event-types",
     // Workflows (capability-gated: admins always, members when allowed)
     GetAllWorkflows = "/workflows",
+    // The projects one admins: what a workflow may run in (V-1417 moved the doc picker off it).
+    projectListByAdminUID = "/project/projectListByAdminUID",
     // GitHub (Admin)
     GetGitHubAuthUrl = "/admin/github/auth-url",
     GetGitHubConfig = "/admin/github/config",
@@ -111,8 +112,6 @@ export enum AdminPost {
     CreateScimToken = "/admin/scim/tokens", // POST /admin/scim/tokens
     RevokeScimToken = "/admin/scim/tokens", // append /{id}/revoke
     UpdateWebhook = "/admin/webhooks", // append /{webhookId} — use PUT
-    RegenerateWebhookToken = "/admin/webhooks", // append /{webhookId}/regenerate-token
-    RegenerateWebhookSecret = "/admin/webhooks", // append /{webhookId}/regenerate-secret
     TestWebhook = "/admin/webhooks", // append /{webhookId}/test
     // Workflows (capability-gated: admins always, members when allowed)
     CreateWorkflow = "/workflows",

@@ -9,6 +9,7 @@ import type { TaskCycleField as CycleField } from "@/components/task/taskCycleFi
 import type { TaskMilestoneField as MilestoneField } from "@/components/task/taskMilestoneField"
 import type { TaskReleaseField as ReleaseField } from "@/components/task/taskReleaseField"
 import type ApprovalCard from "@/components/work/approvals/TaskApprovalCard"
+import type CustomerRequests from "@/components/task/TaskCustomerRequests"
 
 type TagPickerProps = { projectId: string | undefined; label: string; canEdit: boolean; onChange: (label: string) => void }
 
@@ -38,6 +39,7 @@ import { statusOptionOf, statusPatch, type TaskStatusFields } from "@/lib/taskSt
 import { offerPaletteEntries } from "@/lib/ui/paletteEntries"
 import type { TaskForPalette } from "@/lib/work/taskPaletteEntries"
 import { taskPageUrl } from "@/lib/work/taskLinks"
+import { loadWorkWords, onCommandKeys } from "@/lib/work/workCode"
 import { displayNameOf } from "@/lib/personName"
 import { copyToClipboard } from "@/hooks/useCopyToClipboard"
 import { runWhenQuiet } from "@/lib/ui/whenQuiet"
@@ -72,7 +74,7 @@ import {GetEndpointUrl, PostEndpointUrl} from "@/services/endPoints"
 import {useFetch, useFetchOnlyOnce} from "@/hooks/useFetch"
 import axiosInstance from "@/lib/axiosInstance"
 import { useMessageCatchUp } from "@/hooks/useMessageCatchUp"
-import { accessHeldBack, accessOf, canCommentTask, canEditTask } from "@/lib/work/access"
+import { accessHeldBack, accessOf, canCommentTask, canEditTask, canSetAssignee, canSetContent, canSetDates, canSetFields, canSetPlan, canSetStatus } from "@/lib/work/access"
 import { canDeleteTask } from "@/lib/work/canDelete"
 
 import {useToast} from "@/hooks/use-toast"
@@ -108,14 +110,20 @@ import { TaskFieldsSection } from "@/components/task/taskFieldsSection"
 import {TaskClientReview} from "@/components/task/taskClientReview"
 const approvalCard = lazyPart<ComponentProps<typeof ApprovalCard>>(() => import("@/components/work/approvals/TaskApprovalCard").then((m) => m.default))
 const TaskApprovalCard = approvalCard.Part
+// Customer requests (linear-25): a part of its own, so a panel's first load carries none of it.
+const requestsPart = lazyPart<ComponentProps<typeof CustomerRequests>>(() => import("@/components/task/TaskCustomerRequests").then((m) => m.default))
+const TaskCustomerRequests = requestsPart.Part
 // Points, shown only in a project that estimates in them (linear-05): its scale comes with the task.
 import { TaskPointsRow } from "@/components/task/taskPointsRow"
 import { useSaveOnEdit } from "@/hooks/useSaveOnEdit"
+import { useAutosave } from "@/hooks/useAutosave"
+import { AutosaveTick } from "@/components/ui/autosaveTick"
 import { useEarlierHistory } from "@/hooks/useEarlierHistory"
 import {openRightPanel} from "@/store/slice/desktopRightPanelSlice"
 import {TaskStatusPriorityControl} from "@/components/task/taskStatusPriorityControl"
 import {TaskAssigneePicker} from "@/components/task/taskAssigneePicker"
 import {CommentsList} from "@/components/rightPanel/commentsList"
+import { RequestTask } from "@/lib/customers/source"
 import TaskActivitySection from "@/components/task/taskActivitySection"
 import GitHubActivityTab from "@/components/task/GitHubActivityTab"
 import type {AttachmentMediaReq} from "@/types/attachment"
@@ -124,6 +132,7 @@ import {TaskDescription} from "@/components/task/taskDescription"
 import {TaskPanelSkeleton} from "@/components/task/taskPanelSkeleton"
 import {TaskDependencies} from "@/components/task/TaskDependencies"
 import { TaskLinks } from "@/components/task/TaskLinks"
+import PanelRoute from "@/components/task/taskRoute"
 import { TaskEpicField } from "@/components/task/taskEpicField"
 import { isEpic, isSubTask } from "@/lib/work/hierarchy"
 import { useAppRouter } from "@/lib/navigation/appRouter"
@@ -159,6 +168,8 @@ const CONSTANTS = {
 } as const
 
 type UpdateTaskName = { taskUUID: string; taskName: string }
+/** Two names are one when they differ only by the spaces around them (updateTaskName trims). */
+const sameName = (a: string, b: string) => a.trim() === b.trim()
 
 // What the panel reads from the store for a task that has nothing there yet.
 // One value each, made once: a `{}` or `[]` written in the selector is new on
@@ -230,10 +241,17 @@ const ProjectStatusesDialog = lazyPiece(() => import("@/components/project/Proje
  * its code comes once a tooltip is on screen, which a phone's board never had (offlineTasks:674).
  */
 export const warmTaskParts = () =>
-    Promise.all([tagPicker.warm(), cycleField.warm(), milestoneField.warm(), releaseField.warm(), approvalCard.warm(), TaskVisibilityRow.warm(), SlaChip.warm(), warmTooltip()])
+    Promise.all([tagPicker.warm(), cycleField.warm(), milestoneField.warm(), releaseField.warm(), approvalCard.warm(), TaskVisibilityRow.warm(), SlaChip.warm(), requestsPart.warm(), warmTooltip()])
 
 /** The palette's actions on the open task (linear-28): a chunk of their own, fetched once (the browser keeps it). */
-const loadTaskActions = () => import("@/lib/work/taskPaletteEntries")
+// The offer's actions, with the Work Commands' words they read (lib/work/workWords: their one chunk, never the
+// task's first screen).
+const loadTaskActions = () => Promise.all([import("@/lib/work/taskPaletteEntries"), loadWorkWords()])
+
+/** The task page with this panel in it: the page's client root is this module (components/task/taskRoute.tsx says why). */
+export function TaskRoute() {
+    return <PanelRoute Panel={TaskInfoPanel} />
+}
 
 export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPanelProps) {
     const dispatch = useDispatch()
@@ -390,6 +408,9 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
     const me = selfProfile.data?.data?.user_uuid
     const access = useMemo(() => accessOf(taskInfo.data?.data.task_project), [taskInfo.data?.data.task_project])
     const canEdit = useMemo(() => canEditTask(taskInfo.data?.data, me), [taskInfo.data?.data, me])
+    // Each part of it by its own flag: a role of parts (QA's status) changes those alone.
+    const may = (can: typeof canSetStatus) => can(taskInfo.data?.data, me)
+    const plan = may(canSetPlan), content = may(canSetContent)
     // A viewer reads the task but can't comment: no box that refuses what they type.
     const canComment = useMemo(() => canCommentTask(taskInfo.data?.data), [taskInfo.data?.data])
     const canDelete = useMemo(() => canDeleteTask(taskInfo.data?.data, me), [taskInfo.data?.data, me])
@@ -468,10 +489,20 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
         (name: string, id: string) => {
             const projectUUID = taskInfo.data?.data.task_project.project_uuid
             if (!name?.trim() || !id || !projectUUID) return Promise.resolve()
+            // The name it keeps if refused: the panel's task's, or a subtask's own (renamed in its row).
+            const kept = (id === taskUUID ? taskInfo.data?.data.task_name : taskSubTasks.find((t) => t.task_uuid === id)?.task_name)?.trim()
 
             return post
                 .makeRequest<CreateTaskInterface>({
                     apiEndpoint: PostEndpointUrl.UpdateTaskName,
+                    // Not quiet: the title's tick claims a refusal while it is on screen to say it ("Not saved ·
+                    // Retry", hooks/useAutosave), so the shared toast stays out; one refused after the panel closed is
+                    // the toast's to say (HOUSE-1, 9 Dec). It was quiet (OWN_ERRORS) while the title was on screen
+                    // (DESIGN-REVIEWER-1), since the Offline Store's interceptor toasted before the claim; that
+                    // rename, refused once the panel had closed, was said nowhere.
+                    // That toast is then its only report, so it names what didn't happen: with the server's own
+                    // answer it read "Something went wrong", naming nothing (DESIGN-REVIEWER-10, HOUSE-2, 9 Dec).
+                    failureTitle: kept ? `Couldn't rename “${kept}”` : "Couldn't rename the task",
                     payload: {
                         task_uuid: id,
                         task_name: name.trim(),
@@ -479,14 +510,21 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                     },
                 })
                 .then(() => {
-                    dispatch(updateTaskNameInTaskList({taskId: id, value: name.trim()}))
-                    optimisticUpdateTask({ task_uuid: id, task_name: name.trim() }, projectUUID)
+                    const named = name.trim()
+                    dispatch(updateTaskNameInTaskList({taskId: id, value: named}))
+                    optimisticUpdateTask({ task_uuid: id, task_name: named }, projectUUID)
+                    // And the task as the panel read it (CODE-REVIEWER-900's O1): the title's saved name is the server's
+                    // after each rename, not the one the panel opened with, so a re-read can't leave them apart, the
+                    // field has nothing to undo, and an emptied title comes back to this name.
+                    patchCached<TaskInfoRawInterface>(`${GetEndpointUrl.GetTaskInfo}/${id}`, (d) =>
+                        d?.data && d.data.task_name !== named ? { ...d, data: { ...d.data, task_name: named } } : d,
+                    )
                     // No list revalidation needed: name changes don't affect
                     // kanban columns or filter visibility.  Optimistic update
                     // is sufficient for all views.
                 })
         },
-        [post, taskInfo.data?.data.task_project.project_uuid, dispatch, optimisticUpdateTask],
+        [post, taskInfo.data?.data.task_project.project_uuid, taskUUID, taskInfo.data?.data.task_name, taskSubTasks, dispatch, optimisticUpdateTask],
     )
 
     const updateTaskStatus = useCallback(
@@ -545,7 +583,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
             // picker sends them joined the way the server keeps them.
             const projectUUID = taskInfo.data?.data.task_project.project_uuid
             if (
-                !canEdit ||
+                !plan ||
                 !projectUUID ||
                 trimmedLabel === CONSTANTS.LABEL_PLACEHOLDER
             ) {
@@ -581,7 +619,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                 }),
             })
         },
-        [canEdit, post, taskUUID, taskInfo.data?.data.task_project.project_uuid, dispatch, optimisticUpdateTask],
+        [plan, post, taskUUID, taskInfo.data?.data.task_project.project_uuid, dispatch, optimisticUpdateTask],
     )
 
     const updateTaskStartDate = useCallback(
@@ -722,7 +760,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
 
     const handleTaskFileUpload = useCallback(
         (e: React.ChangeEvent<HTMLInputElement>) => {
-            if (!canEdit || !taskInfo.data?.data.task_project.project_uuid) return
+            if (!content || !taskInfo.data?.data.task_project.project_uuid) return
 
             const files = e.target.files
             if (!files?.length) return
@@ -733,7 +771,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                 }
             })
         },
-        [canEdit, uploadFile, taskUUID, taskInfo.data?.data.task_project.project_uuid],
+        [content, uploadFile, taskUUID, taskInfo.data?.data.task_project.project_uuid],
     )
 
     const openCommentFiles = useCallback(() => dispatch(openUI({ key: 'taskCommentFileUpload' })), [dispatch])
@@ -848,23 +886,38 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
         },
         [saveLabel],
     )
-    // A refused rename puts the saved name back: the title shows the task's
-    // name as the server has it (a new key reads it afresh), a subtask its own.
-    const [titleKey, setTitleKey] = useState(0)
+    // A refused rename puts the saved name back: a subtask's own, in the list.
     const saveName = useSaveOnEdit(
-        (name: UpdateTaskName) => {
-            if (name.taskUUID !== taskUUID) {
-                changeSubtask(name.taskUUID, "name", { task_name: name.taskName }, () => updateTaskName(name.taskName, name.taskUUID))
-                return
-            }
-            void optimistic({
-                key: `task:${taskUUID}:name`,
-                apply: () => {},
-                revert: () => setTitleKey((k) => k + 1),
-                commit: () => updateTaskName(name.taskName, name.taskUUID),
-            })
-        },
+        (name: UpdateTaskName) =>
+            changeSubtask(name.taskUUID, "name", { task_name: name.taskName }, () => updateTaskName(name.taskName, name.taskUUID)),
         { delay: CONSTANTS.DEBOUNCE_DELAY, key: taskUUID },
+    )
+    // The title saves as it is typed (hooks/useAutosave): "Saved" once the
+    // server has it; a refused rename keeps what was typed, "Not saved ·
+    // Retry", sent again on Enter, blur or Retry. An emptied title is never
+    // sent, and left empty the saved name comes back (a new key reads it).
+    // Escape undoes the edit: the name as last saved comes back (title.restore).
+    const [titleKey, setTitleKey] = useState(0)
+    const savedName = taskInfo.data?.data.task_name || ""
+    // While the title is on screen its tick is the one report of a refused save (DESIGN-REVIEWER-1, 9 Dec: a
+    // toast said it again, over the fields on a phone): useAutosave claims the refusal then (V-397), and the shared
+    // toast stays out. A save refused once the panel has moved to another task or closed keeps the request's
+    // toast, its only word, the field being gone (HOUSE-1: a quiet request had said that one nowhere).
+    const title = useAutosave({
+        save: (name: string) => updateTaskName(name, taskUUID),
+        saved: savedName,
+        same: sameName,
+        delay: CONSTANTS.DEBOUNCE_DELAY,
+        key: taskUUID,
+    })
+    const { edit: editTitle, flush: flushTitle } = title
+    const onTitle = useCallback((name: string) => editTitle(name.trim() ? name : savedName), [editTitle, savedName])
+    const onTitleDone = useCallback(
+        (name: string) => {
+            flushTitle()
+            if (!name.trim()) setTitleKey((k) => k + 1)
+        },
+        [flushTitle],
     )
 
     // A status or priority shows at once and is taken back if the server
@@ -907,7 +960,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
     // them as it opens (DESIGN-BUILD-57). Two panels can be open at once (the
     // page, the right panel, a split pane): the one pressed or focused last
     // offers again, and the palette lists the newest offer alone (CR-127).
-    const paletteTask = useRef<TaskForPalette<UserProfileDataInterface> | null>(null)
+    const paletteTask = useRef<Omit<TaskForPalette<UserProfileDataInterface>, "words"> | null>(null)
     // The app's own cache (its SWR provider), where the rows keep what they read.
     const { mutate: rowsCache } = useSWRConfig()
     const offerAgain = useRef(() => {})
@@ -942,9 +995,26 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                   milestones: () => milestoneCode().then((m) => m.milestoneChoices(rowsCache, taskUUID, task.task_project.project_uuid)),
                   onMilestone: (id) => void milestoneCode().then((m) => m.pickMilestoneFor(rowsCache, taskUUID, task.task_project.project_uuid, id)),
                   copy: (text, message) => void copyToClipboard(text, message),
+                  // I: the person themself, when they are one of the project's people (whom the picker lists).
+                  take: (() => {
+                      const me = projectMembers.find((m) => m.user_uuid === selfProfile.data?.data?.user_uuid)
+                      return me ? () => void updateTaskAssignee(me, taskUUID, task.task_assignee) : undefined
+                  })(),
+                  onDelete: canDelete ? handleDeleteTask : undefined,
               }
             : null
     })
+    // The Work Commands' keys on this task, from wherever it was opened (a doc's embed, a chat's card): each opens
+    // its entry of the offer above (components/rightPanel/taskPanelKeys, in the list's keys' chunk: fetched as the
+    // panel opens, a press before it held, lib/work/workCode onCommandKeys). Bound to the root that is drawn: a failed
+    // read draws none (cantOpen, below), and Try again draws a new one, so the keys follow it (a callback ref: it binds
+    // as its root is drawn and its cleanup unbinds as that root goes, with no state, so binding draws the panel no
+    // extra time: components/rightPanel/taskPanelPasses.test).
+    const panelRoot = useCallback((root: HTMLDivElement | null) => {
+        if (!root) return
+        let keys: ((e: KeyboardEvent) => void) | undefined
+        return onCommandKeys(window, (code, e) => (keys ??= code.taskPanelKeys(root))(e))
+    }, [])
     useEffect(() => {
         const offer = () =>
             offerPaletteEntries({
@@ -952,7 +1022,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                 group: "This task",
                 lead: true,
                 load: loadTaskActions,
-                entries: (code) => (paletteTask.current ? code.taskPaletteEntries(paletteTask.current) : []),
+                entries: ([code, words]) => (paletteTask.current ? code.taskPaletteEntries({ ...paletteTask.current, words: words.PALETTE_WORDS }) : []),
             })
         let stop = offer()
         offerAgain.current = () => {
@@ -1103,9 +1173,14 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
         [taskCommentState.length, hasGitHub],
     )
 
+    // A comment's "Add as a request" starts on this task (linear-25, lib/customers/source).
+    const taskName = taskInfo.data?.data?.task_name ?? ""
+    const requestTask = useMemo(() => (taskUUID ? { uuid: taskUUID, name: taskName } : null), [taskUUID, taskName])
+
     // A run of comments, drawn by the comments' own list with their real
     // indexes, so reacting, editing and deleting reach the right one.
     const renderComments = (start: number, end: number) => (
+        <RequestTask.Provider value={requestTask}>
         <CommentsList
             comments={start === 0 && end === taskCommentState.length ? taskCommentState : taskCommentState.slice(start, end)}
             removeReaction={(reactionId, commentId, idx) => removeCommentReaction(reactionId, commentId, idx + start)}
@@ -1115,6 +1190,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
             getMediaURL={`${GetEndpointUrl.GetProjectMedia}/${taskInfo.data?.data.task_project.project_uuid}`}
             canReact={canComment}
         />
+        </RequestTask.Provider>
     )
 
     // The panel's shape, not a spinner: it fills in place (taskPanelSkeleton).
@@ -1144,11 +1220,12 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
     const isDone = selectedStatus?.category === CONSTANTS.STATUS_DONE
 
     return (
-        <div className="flex flex-col h-full" data-task-panel="" onPointerDownCapture={usedHere} onFocusCapture={usedHere}>
+        <div ref={panelRoot} className="flex flex-col h-full" data-task-panel="" onPointerDownCapture={usedHere} onFocusCapture={usedHere}>
             <div>
                 <RightPanelTaskHeader
                     isAdmin={canEdit}
                     canDelete={canDelete}
+                    canSetStatus={may(canSetStatus)}
                     canMarkComplete={canMarkComplete}
                     onMarkComplete={() => handleStatusSelect(CONSTANTS.STATUS_DONE)}
                     onReopen={() => handleStatusSelect("todo")}
@@ -1211,13 +1288,20 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                     {/* The title: title-2, edited in place, a hover ground behind it (W29).
                         Read only, it is text in the title's ink, not a disabled field's ink-3.
                         In the phone's sheet it names the sheet (V-111). */}
-                    <OverlaySheetTitle className={cn("-mx-1 mb-4 rounded-md max-sm:order-[-2]", canEdit && "transition-colors hover:bg-hover focus-within:bg-transparent")} style={entranceStyle(entrance, "title")}>
-                        {canEdit ? (
+                    <OverlaySheetTitle
+                        className={cn("relative -mx-1 mb-4 rounded-md max-sm:order-[-2]", content && "transition-colors hover:bg-hover focus-within:bg-transparent")}
+                        style={entranceStyle(entrance, "title")}
+                        // In the margin under the title, and no part of the sheet's name.
+                        after={content ? <div className="absolute left-1 top-full flex h-4 items-center"><AutosaveTick status={title.status} onRetry={flushTitle} /></div> : undefined}
+                    >
+                        {content ? (
                             <ResizeableTextInput
                                 key={titleKey}
-                                delay={3000}
-                                content={taskInfo.data?.data.task_name || ""}
-                                textUpdate={(s: string) => saveName({ taskName: s, taskUUID })}
+                                aria-label="Task name"
+                                content={savedName}
+                                textUpdate={onTitle}
+                                onCommit={onTitleDone}
+                                restore={title.restore}
                                 className="!min-h-0 !border-0 !bg-transparent !px-1 !py-0.5 !text-title-2 !shadow-none"
                             />
                         ) : (
@@ -1237,7 +1321,8 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                     <ProjectStatuses projectUUID={projectUUID}>
                         {(statusOptions) => (
                             <TaskStatusPriorityControl
-                                isAdmin={canEdit}
+                                isAdmin={plan}
+                                canSetStatus={may(canSetStatus)}
                                 selectedStatus={statusFields.task_status ? statusOptionOf(statusFields, statusOptions) : undefined}
                                 statusOptions={statusOptions}
                                 selectedPriority={selectedPriority}
@@ -1270,7 +1355,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                     )}
 
                     <TaskAssigneePicker
-                        isAdmin={canEdit}
+                        isAdmin={may(canSetAssignee)}
                         label="Assignee"
                         members={projectMembers}
                         assignee={taskInfo.data?.data.task_assignee}
@@ -1279,7 +1364,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                     />
 
                     <DatesProperty
-                        isAdmin={canEdit}
+                        isAdmin={may(canSetDates)}
                         start={startDate}
                         due={dueDate}
                         done={isDone}
@@ -1301,20 +1386,20 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                                     projectUUID={projectUUID}
                                     minutes={taskInfo.data?.data.task_estimate_minutes}
                                     loggedSeconds={loggedSeconds}
-                                    canEdit={canEdit}
+                                    canEdit={plan}
                                 />
                             )}
                         </TaskLoggedTime>
                     )}
                     {projectUUID && (
-                        <TaskPointsRow taskUUID={taskUUID} projectUUID={projectUUID} points={taskInfo.data?.data.task_estimate_points} canEdit={canEdit} />
+                        <TaskPointsRow taskUUID={taskUUID} projectUUID={projectUUID} points={taskInfo.data?.data.task_estimate_points} canEdit={plan} />
                     )}
                     {/* Tags: chips for everyone, the picker for whoever can edit. */}
-                    {(canEdit || taskLabel.trim() !== "") && (
+                    {(plan || taskLabel.trim() !== "") && (
                         <div className={propertyRow()} data-property="labels">
                             <span className={propertyLabel}>Labels</span>
                             <div className="min-w-0">
-                                <tagPicker.Part projectId={projectUUID} label={taskLabel} canEdit={canEdit} onChange={editLabel} />
+                                <tagPicker.Part projectId={projectUUID} label={taskLabel} canEdit={plan} onChange={editLabel} />
                             </div>
                         </div>
                     )}
@@ -1337,20 +1422,20 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                     <MoreFields>
                         <TaskRepeatField
                             taskUUID={taskUUID}
-                            isAdmin={canEdit}
+                            isAdmin={canEdit && may(canSetDates)}
                             isSubtask={subTask}
                             dueDate={dueDate}
                         />
-                        <TaskCycleField taskUUID={taskUUID} projectId={projectUUID} isAdmin={canEdit} />
+                        <TaskCycleField taskUUID={taskUUID} projectId={projectUUID} isAdmin={plan} />
                         <TaskReleaseField taskUUID={taskUUID} projectId={projectUUID} http={axiosInstance} toast={toast} />
-                        <TaskMilestoneField taskUUID={taskUUID} projectId={projectUUID} canEdit={canEdit} />
+                        <TaskMilestoneField taskUUID={taskUUID} projectId={projectUUID} canEdit={plan} />
                         {projectUUID && (
                             <TaskFieldsSection
                                 key={taskUUID}
                                 taskUUID={taskUUID}
                                 projectUUID={projectUUID}
                                 values={taskInfo.data?.data.task_fields}
-                                canEdit={canEdit}
+                                canEdit={may(canSetFields)}
                                 members={projectMembers}
                             />
                         )}
@@ -1364,7 +1449,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                             taskUUID={taskUUID}
                             projectUUID={taskInfo.data?.data.task_project?.project_uuid || ""}
                             html={taskInfo.data?.data.task_description || ""}
-                            canEdit={canEdit}
+                            canEdit={content}
                         />
                     </div>
 
@@ -1382,6 +1467,7 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                                     }
                                 }
                                 onRename={(id, name) => saveName({ taskName: name, taskUUID: id })}
+                                onDropRename={(id) => saveName.cancel((name) => name.taskUUID === id)}
                                 onUpdateStart={(id, d) => changeSubtask(id, "start", { task_start_date: d?.toISOString() || "" }, () => updateTaskStartDate(d, id))}
                                 onUpdateDue={(id, d) => changeSubtask(id, "due", { task_due_date: d?.toISOString() || "" }, () => updateTaskDueDate(d, id))}
                                 onUpdateAssignee={(id, userInfo) => {
@@ -1412,9 +1498,10 @@ export default function TaskInfoPanel({ taskUUID, onPage = false }: TaskInfoPane
                         />
                     )}
                     {taskUUID && projectUUID && <TaskLinks taskUUID={taskUUID} projectUUID={projectUUID} canEdit={canEdit && !taskIsDeleted} onOpen={handleChangeTask} />}
+                    {taskUUID && projectUUID && <TaskCustomerRequests taskUUID={taskUUID} canAdd={!taskIsDeleted} />}
 
                     <TaskAttachmentsSection
-                        isAdmin={canEdit}
+                        isAdmin={content}
                         attachments={taskAttachments}
                         previewFiles={taskInputState?.filesPreview || []}
                         projectUUID={taskInfo.data?.data.task_project.project_uuid || ""}

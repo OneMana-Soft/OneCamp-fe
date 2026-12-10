@@ -153,9 +153,13 @@
     flex-shrink: 0;
     gap: 4px;
   }
+  /* A phone: the actor, the sentence, and the time at the right of its first
+     line, as a list of messages has it. The time was hidden outright until
+     8 Dec 2026, so a record of what the AI did said nowhere when (UX-REVIEW
+     7 Dec A30). */
   @media (max-width: 639px) {
-    .ai-row { grid-template-columns: 22px minmax(0, 1fr); }
-    .ai-row-time { display: none; }
+    .ai-row { grid-template-columns: 22px minmax(0, 1fr) auto; }
+    .ai-row-time { order: 1; padding-left: 4px; }
     .ai-row-chips { display: none; }
   }
 

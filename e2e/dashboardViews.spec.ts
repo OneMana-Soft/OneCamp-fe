@@ -400,6 +400,11 @@ for (const theme of SHOT_THEMES) {
       await addWidget.tap()
       await expect.poll(() => added.length).toBe(1)
       expect(added[0]).toMatchObject({ to: D, body: { kind: "metric", query: { view: V, weeks: 12, measure: "open" } } })
+      // Its own submit stops at the dialog's edge (CODE-REVIEWER-894): it never reached the filter sheet's form, which
+      // applied the picks not yet applied and closed the sheet under it.
+      await expect(sheet).toHaveCount(0)
+      await expect(drawer).toBeVisible()
+      await expect(drawer.getByRole("button", { name: "Add Launch work to a dashboard" })).toBeVisible()
     })
 
     // CR-B14 M3, by touch: picking a project's dashboard keeps what was typed; a key's Escape still gives the focus back.

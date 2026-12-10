@@ -2,7 +2,6 @@
 
 import { displayNameOf } from "@/lib/personName"
 import { useCallback } from "react"
-import { usePathname } from "next/navigation"
 import { useDispatch } from "react-redux"
 import { BaseMessageCard, mapPostsResToBaseMessage } from "@/components/message/baseMessageCard"
 import { GetEndpointUrl } from "@/services/endPoints"
@@ -11,8 +10,11 @@ import { setChannelReplyTarget } from "@/store/slice/channelSlice"
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
 import type { PostsRes } from "@/types/post"
 import { useRelayedAuthor } from "@/hooks/useRelayedAuthor"
+import { rowIds } from "@/lib/conversation/rowIds"
 
 interface ChannelMessageProps {
+  /** The channel the row is in, from its list: never the address, which in split view is another conversation's. */
+  channelId: string
   postInfo: PostsRes
   isAdmin?: boolean
   addReaction: (emojiId: string, reactionId: string) => void
@@ -26,8 +28,7 @@ interface ChannelMessageProps {
   arrived?: boolean
 }
 
-export const ChannelMessage = ({ updatePost, postInfo, addReaction, removeReaction, isAdmin, removePost, priority, continued, arrived }: ChannelMessageProps) => {
-  const channelId = usePathname().split("/")[3]
+export const ChannelMessage = ({ channelId, updatePost, postInfo, addReaction, removeReaction, isAdmin, removePost, priority, continued, arrived }: ChannelMessageProps) => {
   const dispatch = useDispatch()
   // Replying to a guest or Slack person quotes them by name (see lib/relayedAuthor).
   const relayed = useRelayedAuthor(postInfo.post_by, postInfo.post_text)
@@ -54,7 +55,8 @@ export const ChannelMessage = ({ updatePost, postInfo, addReaction, removeReacti
       mediaGetUrl={GetEndpointUrl.GetChannelMedia + "/" + channelId}
       source={{ srcKey: "channel", srcRef: channelId }}
       rightPanelConfig={{ channelUUID: channelId, postUUID: postInfo.post_uuid || "", chatMessageUUID: "", chatUUID: "", taskUUID: "", groupUUID: "", docUUID: "" }}
-      hoverOptionsConfig={{ channelUUID: channelId, postUUID: postInfo.post_uuid }}
+      // Its ids by the one rule a thread panel's root names its message by too (lib/conversation/rowIds).
+      hoverOptionsConfig={rowIds({ kind: "channel", id: channelId }, postInfo.post_uuid)}
       isAdmin={isAdmin}
       addReaction={addReaction}
       removeReaction={removeReaction}

@@ -21,6 +21,7 @@ import { avatarHueClass } from "@/components/ui/graphics/hues"
 import { PresenceDot, type Presence } from "@/components/ui/presenceDot"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Bot, Clock } from "@/lib/icons"
+import { AwayMark } from "@/components/ui/AwayMark"
 import { cn } from "@/lib/utils/helpers/cn"
 import { getNameInitials } from "@/lib/utils/getNameInitials"
 
@@ -52,6 +53,8 @@ export interface ProfileCardProps {
   state?: React.ReactNode
   jobTitle?: string
   status?: { emoji?: string; text: string; until?: string }
+  /** Their time off, said on the status row: "Away until Tuesday 1 December". */
+  away?: string
   localTime?: string
   /** What sits under the lines: an agent's governance rows, an external contact's note. */
   body?: React.ReactNode
@@ -79,6 +82,16 @@ function Rings({ spark, tone = "white" }: { spark?: boolean; tone?: "white" | "l
         />
       ) : null}
     </svg>
+  )
+}
+
+/** Time off on a profile, the card's and the profile page's: the away mark and "Away until Tuesday 1 December" (awayUntilWords). */
+export function AwayChip({ words }: { words: string }) {
+  return (
+    <span data-profile-away="" className="inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-md bg-camp-sky-tint px-2 text-ui-sm font-[510] text-camp-sky-ink">
+      <AwayMark className="size-3.5 shrink-0" />
+      <span className="[overflow-wrap:anywhere]">{words}</span>
+    </span>
   )
 }
 
@@ -147,11 +160,16 @@ export function ProfileCard(p: ProfileCardProps) {
                 <Skeleton className="h-3.5 w-1/2" />
               </div>
             ) : null}
-            {p.status ? (
-              <p data-profile-status="" className="mt-2 flex min-w-0 items-center gap-2 text-ui">
-                {p.status.emoji ? <span aria-hidden className="text-ui">{p.status.emoji}</span> : null}
-                <span className="truncate">{p.status.text}</span>
-                {p.status.until ? <span className="shrink-0 text-ui-sm text-ink-3">until {p.status.until}</span> : null}
+            {p.status || p.away ? (
+              <p data-profile-status="" className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui">
+                {p.away ? <AwayChip words={p.away} /> : null}
+                {p.status ? (
+                  <span className="flex min-w-0 max-w-full items-center gap-2">
+                    {p.status.emoji ? <span aria-hidden className="text-ui">{p.status.emoji}</span> : null}
+                    <span className="truncate">{p.status.text}</span>
+                    {p.status.until ? <span className="shrink-0 text-ui-sm text-ink-3">until {p.status.until}</span> : null}
+                  </span>
+                ) : null}
               </p>
             ) : null}
             {p.localTime ? (

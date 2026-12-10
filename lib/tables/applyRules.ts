@@ -5,6 +5,7 @@
 
 import { compareKeys, naturalKey } from "@/lib/tables/sortKey"
 import { isHiddenRef, isMoreRef, optionsOf, parseRowValues, type TableField, type TableRow } from "@/services/tableService"
+import { peopleIds } from "@/lib/tables/peopleIds"
 import { typedNumber } from "@/lib/format/number"
 import { filterKind } from "@/lib/fieldTypes/registry"
 import type { FilterKind } from "@/lib/fieldTypes/types"
@@ -213,12 +214,6 @@ function compared(col: Col, v: unknown): string[] {
   return labels(v).map((l) => goLower(goTrim(l)))
 }
 
-// The people a cell names, by id in lower case, as the server reads them (RowQuery idsOf).
-const idsIn = (v: unknown): string[] => {
-  if (Array.isArray(v)) return v.flatMap(idsIn)
-  const id = v && typeof v === "object" ? (v as { id?: unknown }).id : v
-  return typeof id === "string" && id ? [goLower(id)] : []
-}
 
 function passes(col: Col, v: unknown, rule: FilterRule, me: string | null): boolean {
   switch (rule.op) {
@@ -231,7 +226,7 @@ function passes(col: Col, v: unknown, rule: FilterRule, me: string | null): bool
     case "unchecked":
       return v !== true
   }
-  if (col.people && rule.value === ME) return idsIn(v).includes(goLower(me ?? "")) === (rule.op === "contains")
+  if (col.people && rule.value === ME) return peopleIds(v).includes((me ?? "").toLowerCase()) === (rule.op === "contains")
   const want = goTrim(rule.value ?? "")
   if (want === "") return true // a filter not filled in yet hides nothing
   if (col.kind === "number") {

@@ -135,6 +135,8 @@ export interface InsightSlice {
   by: SliceBy
   key: string
   name: string
+  /** Its place within its way when the way has a domain order (SLA by urgency), 1 first; absent means none. */
+  rank?: number
   cycle: Spread
   lead: Spread
   age: Spread

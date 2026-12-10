@@ -128,7 +128,7 @@ test.describe("on a phone", () => {
     await page.locator("[data-board-phone-actions]").getByRole("button", { name: "Board options" }).tap()
     await page.getByRole("menuitem", { name: /Version history/ }).tap()
     const sheet = page.getByRole("dialog", { name: /Version history/ })
-    await expect(sheet.getByRole("button", { name: "Restore" }).first()).toBeVisible()
+    await expect(sheet.getByRole("button", { name: "Preview" }).first()).toBeVisible()
     await settle(sheet)
     const at = (await sheet.boundingBox())!
     expect(Math.abs(at.y + at.height - 844), "a sheet on the screen's foot").toBeLessThanOrEqual(1)

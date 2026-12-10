@@ -48,6 +48,7 @@ import * as api from './threadsApi'
 import { apiErrorMessage } from '@/lib/utils/apiError'
 import { onDocMeta } from '@/lib/docMeta/bus'
 import { onDocCommentEvent } from '@/lib/docComments/events'
+import { recountInbox } from '@/lib/activity/inboxRecount'
 import type { UserProfileDataInterface } from '@/types/user'
 import type { Thread, ThreadBody, ThreadResource, ThreadView } from './types'
 
@@ -291,6 +292,7 @@ export function useThreads(resource: ThreadResource | null) {
       dispatch(threadRead({ id: threadId }))
       try {
         await api.markThreadRead(threadId)
+        recountInbox()
       } catch {
         // Unread again next time it is read: nothing is lost.
       }

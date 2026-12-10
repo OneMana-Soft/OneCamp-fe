@@ -38,6 +38,12 @@ export interface RowSpec {
   sorts?: { field: string; desc?: true }[]
   /** What the summary bar shows, worked out over every row the view keeps: asked beside a first window's count alone. */
   summaries?: QuerySummaryRequest[]
+  /**
+   * The view's find box: the rows with every word in some cell, in any case
+   * (Row Query's search, business/RowQuery searchSQL), as searchRows keeps them
+   * in the browser for a table the page holds whole.
+   */
+  search?: string
 }
 
 // The kinds the server reads as the browser does (business/RowQuery

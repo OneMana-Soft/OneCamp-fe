@@ -179,7 +179,8 @@ test.describe("a project's work by type at 1280 (linear-03)", () => {
     await expect(page.locator("[data-grouped-list] [data-task-id]").filter({ hasText: "Fix the signup confirmation email" }).getByRole("img", { name: "Bug" })).toBeVisible()
 
     await page.getByRole("button", { name: "Display" }).click()
-    await page.getByRole("combobox", { name: "Grouping" }).click()
+    // Exact: Display also has a Sub-grouping box.
+    await page.getByRole("combobox", { name: "Grouping", exact: true }).click()
     await page.getByRole("option", { name: "Type" }).click()
     await page.keyboard.press("Escape")
 

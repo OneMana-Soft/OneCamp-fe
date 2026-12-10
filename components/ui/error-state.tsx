@@ -52,7 +52,7 @@ export function ErrorState({
 
 export const tryAgain = (onRetry?: () => void, retrying?: boolean) =>
   onRetry && (
-    <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying} className="gap-1.5">
+    <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={retrying} className="gap-1.5">
       <RefreshCw className={retrying ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
       {retrying ? "Retrying…" : "Try again"}
     </Button>

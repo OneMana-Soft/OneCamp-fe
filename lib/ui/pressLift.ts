@@ -15,7 +15,11 @@ export interface Press {
   y: number
   /** A finger (pointerType "touch"). */
   touch: boolean
-  /** A finger held for PRESS_LIFT.hold: the engine's timer says so. */
+  /**
+   * A finger held for PRESS_LIFT.hold, as the engine's timer has found so
+   * far. At the release, heldAtRelease also judges the hold by the press's and
+   * the release's own event times.
+   */
   held: boolean
 }
 
@@ -25,6 +29,17 @@ export function pressBecomes(press: Press, x: number, y: number): "press" | "dra
   if (!press.touch) return travelled >= PRESS_LIFT.travel ? "drag" : "press"
   if (press.held) return "drag"
   return travelled > PRESS_LIFT.slop ? "scroll" : "press"
+}
+
+/**
+ * Whether a press was held when it is released: the hold's timer said so, or
+ * (a finger) the release came PRESS_LIFT.hold or more after the press by the
+ * two events' own times. On a slow phone the timer can run after the release,
+ * and the hold is still a hold (V-1714). A mouse is never held by its times.
+ * Pure.
+ */
+export function heldAtRelease(press: Pick<Press, "touch" | "held">, pressedAt: number, releasedAt: number): boolean {
+  return press.held || (press.touch && releasedAt - pressedAt >= PRESS_LIFT.hold)
 }
 
 /**

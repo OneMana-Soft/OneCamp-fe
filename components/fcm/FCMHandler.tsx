@@ -15,14 +15,15 @@ function initialsOf(title: string): string {
 // The Firebase SDK (lib/firebase) is fetched by the effects below once the
 // first screen has settled and the page is quiet (lib/ui/whenQuiet), never
 // with it: the config check needs none of it.
-import { isFirebaseConfigured } from "@/lib/push/firebaseConfig"
+import { isFirebaseConfigured, PUSH_GRANTED_EVENT } from "@/lib/push/firebaseConfig"
 import { runWhenSettled } from "@/lib/ui/whenQuiet"
+import { once } from "@/lib/lazy/once"
 import { usePost } from "@/hooks/usePost"
 import { PostEndpointUrl } from "@/services/endPoints"
 import { toast } from "@/hooks/use-toast"
 import { ToastAction } from "@/components/ui/toast"
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar"
-import { useAppRouter } from "@/lib/navigation/appRouter"
+import { fromAway, useAppRouter } from "@/lib/navigation/appRouter"
 import { DESKTOP_OPEN_ROUTE_EVENT, isDesktopApp } from "@/lib/desktopApp"
 
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
@@ -43,8 +44,15 @@ import type { RootState } from "@/store/store"
  */
 export const FCM_RESYNC_MS = 15 * 60_000
 
+// Web push's SDK, fetched once for the token (Effect 2) and the previews
+// (Effect 3), which a grant starts in one tick; a fetch that failed is tried
+// again on the next ask.
+const firebase = once(() => import("@/lib/firebase"))
+
 export function FCMHandler() {
   const { makeRequest } = usePost()
+  // A notification's way in goes anywhere from anywhere: it asks as a link's press does, even within the page
+  // (fromAway; not lib/navigation/awayRouter, which only the palette's lazy chunks take: lib/lazy/lazyStaticGuard V-1571).
   const router = useAppRouter()
   const store = useStore<RootState>()
   // When this tab last registered its token with the server (ms; 0: not yet).
@@ -83,11 +91,14 @@ export function FCMHandler() {
     const BASE_DELAY = 3000 // 3s, 6s, 12s
 
     const setupFCM = async (attempt: number = 1): Promise<void> => {
-      if (isCancelled || inFlight) return
+      // Only where a person has allowed push (lib/push/askPush asks, from a press):
+      // nothing is asked here, and the SDK isn't fetched for a device without it.
+      // The browser's own answer: the config and the desktop app are checked above.
+      if (isCancelled || inFlight || typeof Notification === "undefined" || Notification.permission !== "granted") return
       inFlight = true
 
       try {
-        const { getFCMToken } = await import("@/lib/firebase")
+        const { getFCMToken } = await firebase()
         if (isCancelled) return
         const token = await getFCMToken()
         if (!token) {
@@ -130,12 +141,16 @@ export function FCMHandler() {
       }
     }
     document.addEventListener('visibilitychange', handleVisibility)
+    // And at once when a press has just allowed it.
+    const granted = () => setupFCM(1)
+    window.addEventListener(PUSH_GRANTED_EVENT, granted)
 
     return () => {
       isCancelled = true
       cancelFirst()
       if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current)
       document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener(PUSH_GRANTED_EVENT, granted)
     }
   }, [makeRequest])
 
@@ -199,24 +214,32 @@ export function FCMHandler() {
         title: <span className="block truncate">{title}</span>,
         description: body ? <span className="block truncate">{body}</span> : undefined,
         action: redirectUrl ? (
-          <ToastAction altText={`Reply to ${title}`} onClick={() => router.push(redirectUrl)}>
+          <ToastAction altText={`Reply to ${title}`} onClick={() => fromAway(() => router.push(redirectUrl))}>
             Reply
           </ToastAction>
         ) : undefined,
       })
     }
-    const cancelListen = runWhenSettled([
-      () =>
-        import("@/lib/firebase")
-          .then(({ onForegroundMessage }) => {
-            if (!cancelled) unsubscribe = onForegroundMessage(onPush)
-          })
-          .catch((e) => console.warn("[FCM] Web push's SDK never arrived; previews stay off this visit:", e)),
-    ])
+    // Only where push is allowed, as in Effect 2: a device that never allowed
+    // it never fetches the SDK (CR-887). A press that allows it starts the
+    // previews at once.
+    let listening = false
+    const listen = () => {
+      if (cancelled || listening || typeof Notification === "undefined" || Notification.permission !== "granted") return
+      listening = true
+      firebase()
+        .then(({ onForegroundMessage }) => {
+          if (!cancelled) unsubscribe = onForegroundMessage(onPush)
+        })
+        .catch((e) => console.warn("[FCM] Web push's SDK never arrived; previews stay off this visit:", e))
+    }
+    const cancelListen = runWhenSettled([listen])
+    window.addEventListener(PUSH_GRANTED_EVENT, listen)
 
     return () => {
       cancelled = true
       cancelListen()
+      window.removeEventListener(PUSH_GRANTED_EVENT, listen)
       unsubscribe?.()
     }
   }, [router, store])
@@ -227,14 +250,10 @@ export function FCMHandler() {
   // window for. Asking once lets the notification plugin answer for the system.
   useEffect(() => {
     if (!isDesktopApp()) return
-    if (typeof Notification !== "undefined") {
-      void Promise.resolve()
-        .then(() => Notification.requestPermission())
-        .catch(() => {})
-    }
+    void import("@/lib/desktopNotices").then((m) => m.askDesktopNotices())
     const open = (e: Event) => {
       const route = (e as CustomEvent<unknown>).detail
-      if (typeof route === "string" && route.startsWith("/app")) router.push(route)
+      if (typeof route === "string" && route.startsWith("/app")) fromAway(() => router.push(route))
     }
     window.addEventListener(DESKTOP_OPEN_ROUTE_EVENT, open)
     return () => window.removeEventListener(DESKTOP_OPEN_ROUTE_EVENT, open)

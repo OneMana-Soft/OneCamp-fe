@@ -12,6 +12,8 @@ const { toasts, toast } = vi.hoisted(() => {
   return { toasts, toast: (t: (typeof toasts)[number]) => toasts.push(t) }
 })
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }))
+// A delete asks first (rightsActsConfirm.test.tsx); here every ask is answered yes.
+vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => (o: { onConfirm: () => unknown }) => o.onConfirm() }))
 
 const refused = Object.assign(new Error("Request failed with status code 400"), {
   isAxiosError: true,
@@ -69,5 +71,24 @@ describe("a refused change to a member-selectable model", () => {
     expect(service.setAuthorizedModelEnabled).toHaveBeenCalledWith("m1", false, OWN_ERRORS)
     expect(service.setAuthorizedModelLimits).toHaveBeenCalledWith("m1", { context_window_tokens: 0, max_output_tokens: 0 }, OWN_ERRORS)
     expect(service.discoverAuthorizedModelLimits).toHaveBeenCalledWith("m1", OWN_ERRORS)
+  })
+})
+
+describe("the member-selectable models, when they can't be read", () => {
+  // UX review A27: a toast, then "No other models yet", which invited authorising them again.
+  it("says it in place, with Try again, never the empty copy, and once", async () => {
+    service.getAuthorizedModels.mockReset()
+    service.getAuthorizedModels.mockRejectedValueOnce(refused)
+    render(<AuthorizedModelsSection config={CONFIG} />)
+    expect(await screen.findByText("Couldn't load the authorised models")).toBeTruthy()
+    expect(screen.getByText("That model isn't offered by this provider.")).toBeTruthy()
+    expect(screen.queryByText(/No other models yet/)).toBeNull()
+    expect(toasts).toEqual([])
+    service.getAuthorizedModels.mockResolvedValueOnce([MODEL])
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Try again/ }))
+    })
+    expect(await screen.findByRole("button", { name: "Revoke Llama" })).toBeTruthy()
+    expect(screen.queryByText("Couldn't load the authorised models")).toBeNull()
   })
 })

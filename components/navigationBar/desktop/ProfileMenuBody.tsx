@@ -21,12 +21,22 @@ import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints"
 import type { UserProfileInterface } from "@/types/user"
 import { AppearanceControl } from "@/components/navigationBar/appearanceControl"
 import { openShortcuts } from "@/components/shortcuts/ShortcutsDialog"
-import { returnFocusOnlyForKeys, watchInputModality } from "@/lib/ui/inputModality"
+import { watchInputModality } from "@/lib/ui/inputModality"
+import { openPage, returnFocusUnlessLeft } from "@/lib/ui/leaveForPage"
 import { clockTime } from "@/lib/utils/date/clock"
 import { FootAvatar, minutesLeft, useOwnStatus } from "@/components/navigationBar/desktop/SidebarFoot"
+import { WarmRoutes } from "@/lib/navigation/warmRoutes"
 
 // The pause menu loads with its first open: the shell carried it on every page.
 const PauseNotificationsDialog = dynamic(() => import("@/components/notifications/PauseNotificationsDialog").then((m) => m.PauseNotificationsDialog), { ssr: false })
+
+// Where the menu's rows go, each the viewer's own settings: their routes are fetched as the menu opens (WarmRoutes).
+const PLACES = {
+  settings: "/app/settings/profile",
+  colours: "/app/settings/profile#profile-appearance",
+  schedule: "/app/settings/notifications",
+} as const
+const PLACE_HREFS = Object.values(PLACES)
 
 /**
  * The profile menu (design v3, shell M2): 264px, r12, e3, rising from the
@@ -44,6 +54,8 @@ export function ProfileMenuBody() {
   const profile = self.data?.data
   const dispatch = useDispatch()
   const router = useAppRouter()
+  // Each row here opens a settings page, which drops the sidebar this menu is in.
+  const go = (href: string) => openPage(router, href)
   const { logout } = useLogout()
   const { pausedUntil, pause, resume } = usePauseNotifications()
   const focus = useFocusTime()
@@ -64,7 +76,8 @@ export function ProfileMenuBody() {
 
   return (
     <>
-      <DropdownMenuContent side="top" align="start" sideOffset={6} aria-label="Profile and settings" onCloseAutoFocus={returnFocusOnlyForKeys} className="shell-menu shell-pop">
+      <DropdownMenuContent side="top" align="start" sideOffset={6} aria-label="Profile and settings" onCloseAutoFocus={returnFocusUnlessLeft} className="shell-menu shell-pop">
+        <WarmRoutes hrefs={PLACE_HREFS} />
         <div className="flex items-center gap-2.5 px-2 pb-2.5 pt-2">
           <FootAvatar profile={profile} size={36} />
           <div className="min-w-0 flex-1">
@@ -146,7 +159,7 @@ export function ProfileMenuBody() {
             ))}
             <DropdownMenuItem className="shell-menu-item" onSelect={() => setPauseOpen(true)}>Custom…</DropdownMenuItem>
             <div className="shell-menu-sep" />
-            <DropdownMenuItem className="shell-menu-item" onSelect={() => router.push("/app/settings/notifications")}>Notification schedule…</DropdownMenuItem>
+            <DropdownMenuItem className="shell-menu-item" onSelect={() => go(PLACES.schedule)}>Notification schedule…</DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <div className="shell-menu-sep" />
@@ -154,7 +167,7 @@ export function ProfileMenuBody() {
           <CircleUser aria-hidden="true" />
           Your profile
         </DropdownMenuItem>
-        <DropdownMenuItem className="shell-menu-item" onSelect={() => router.push("/app/settings/profile")}>
+        <DropdownMenuItem className="shell-menu-item" onSelect={() => go(PLACES.settings)}>
           <Settings aria-hidden="true" />
           Settings
           <span data-kbd-hint="" className="kbd ml-auto">,</span>
@@ -169,7 +182,7 @@ export function ProfileMenuBody() {
         <div className="shell-menu-sep" />
         <AppearanceControl
           more={
-            <DropdownMenuItem asChild onSelect={() => router.push("/app/settings/profile#profile-appearance")} className="shrink-0 rounded-sm px-1 py-0 text-meta text-ink-3 hover:text-foreground data-[highlighted]:text-foreground">
+            <DropdownMenuItem asChild onSelect={() => go(PLACES.colours)} className="shrink-0 rounded-sm px-1 py-0 text-meta text-ink-3 hover:text-foreground data-[highlighted]:text-foreground">
               <button type="button" data-more-colours="">
                 More colours
               </button>

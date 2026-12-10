@@ -28,7 +28,7 @@ import { PageTransition } from "@/components/ui/PageTransition";
 import { RunningTimerChip } from "@/components/time/RunningTimerChip";
 import { useOpenFromUrl } from "@/hooks/useOpenFromUrl";
 import { useSplitView } from "@/hooks/useSplitView";
-import { useGoKeys } from "@/hooks/useGoKeys";
+import { useAppKeys } from "@/hooks/useAppKeys";
 import { FocusPill, MeetingSplit, SplitArrange, SplitPane, TuckedViews } from "@/components/split/lazy";
 import { Seam } from "@/components/split/Seam";
 import { MAIN, MAIN_KEY, MAX_PANES, keyOf, paneFromHref } from "@/lib/split";
@@ -104,6 +104,7 @@ function PageSheet({ isAdmin, keysHere, focusPill, split, children }: { isAdmin?
       )}
       <div
         data-split-view="-1"
+        data-page-scroller=""
         tabIndex={-1}
         className="min-h-0 w-full flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar outline-none"
       >
@@ -173,7 +174,7 @@ const Shell = memo(function Shell({ meeting, children }: { meeting: string; chil
   // call's page kept in the computer's frame on a phone's width has none.
   const splitOn = !isMobile && !media.isMobile && band !== "tablet-compact";
   const { panes, order, active, focused, used, sizes, evened } = useSplitView(splitOn);
-  useGoKeys(!isMobile);
+  useAppKeys(!isMobile);
   // Which bots are agents, read before the first message draws its tag.
   useBotKinds();
   // Focus shows one view alone. The others stay mounted, only hidden, so
@@ -220,10 +221,10 @@ const Shell = memo(function Shell({ meeting, children }: { meeting: string; chil
   // Opening asks for the panel's usual size; the width snaps (no animation on
   // it), and the panel's sheet slides in on transform. Read through a ref: a
   // window resized with the panel open must not undo a width the person
-  // dragged it to.
+  // dragged it to. Layout effect: no 0px panel paint (V-1272).
   const groupWidthRef = useRef(groupWidth);
   groupWidthRef.current = groupWidth;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = rightPanelRef.current;
     if (panel) {
       if (rightPanelState.isOpen) {

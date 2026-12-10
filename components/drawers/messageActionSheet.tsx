@@ -14,11 +14,14 @@ import {
     Link,
     ListTodo,
     Loader2,
+    Mail,
     MessageSquareText,
     Pencil,
+    Quote,
     SmilePlus,
     Reply,
     Trash2,
+    X,
 } from "@/lib/icons"
 import { cn } from "@/lib/utils/helpers/cn"
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard"
@@ -29,6 +32,7 @@ import { reminderChoices } from "@/lib/utils/later"
 import type { LaterTarget } from "@/components/later/SaveForLater"
 import { ChatFace } from "@/components/message/chatFace"
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
+import { REMOVE_PREVIEWS_EVENT } from "@/lib/links/externalLinks"
 import { feedback } from "@/lib/ui/feedback"
 import { clockTime } from "@/lib/utils/date/clock"
 import { noteReaction, quickReactions, readRecentReactions, type QuickReaction } from "@/lib/chat/recentReactions"
@@ -37,6 +41,22 @@ import { DeleteConfirm } from "@/components/message/deleteConfirm"
 import { PinSheetRow } from "@/components/conversation/pins/PinSheetRow"
 import type { ConversationRef } from "@/lib/conversation/types"
 import { useThreadFollow } from "@/components/conversation/useThreadFollow"
+import { canDo, type MessageActionId } from "@/lib/conversation/messageActions"
+import { MESSAGE_WORDS } from "@/lib/conversation/messageWords"
+import store from "@/store/store"
+import { openUI } from "@/store/slice/uiSlice"
+import { useIsMember } from "@/hooks/useIsMember"
+import type { MessageRef } from "@/lib/customers/requests"
+
+/** The phone's words, where its tile is short or its row does a phone's own version; the rest are the menu's (lib/conversation/messageWords). */
+export const PHONE_WORDS: Partial<Record<MessageActionId, string>> = { thread: "Thread", react: "Pick another reaction", save: "Save", quote: "Quote", remind: "Remind me tomorrow morning" }
+const says = (id: MessageActionId) => PHONE_WORDS[id] ?? MESSAGE_WORDS[id]
+
+/** A message's link cards drawn on the page: their box carries the message's id (components/message/linkPreviewsBody). */
+const drawnPreviews = (id: string) =>
+    [...document.querySelectorAll("[data-previews-of]")]
+        .filter((box) => box.getAttribute("data-previews-of") === id)
+        .reduce((n, box) => n + box.querySelectorAll("[data-link-preview]").length, 0)
 
 /** The message the sheet acts on, drawn lifted above it (C61). */
 export interface MessageSheetPreview {
@@ -81,16 +101,39 @@ export interface MessageActionSheetProps {
     isOwner?: boolean
     isAdmin?: boolean
     messageText?: string
+    /** The message's id, for "Remove preview" on its link cards (chat P4): its sender or an admin. */
+    linkPreviewsOf?: string
     /** The conversation the message may be pinned in (chat B25), and the message. */
     pin?: { conversation: ConversationRef | null; messageId: string }
     /** The thread the message roots (its own id), for Follow thread: replies yet or not. */
     followRoot?: string
+    /** Mark unread (or Mark thread unread), worked out by the host (useSheetUnread): the sheet only draws the row. */
+    unread?: { label: string; busy?: boolean; run: () => void } | null
+    /** What Add as a request quotes where the sheet has no laterTarget (a thread's reply): its text and its ids. */
+    quoted?: Quoted | null
 }
 
-function Tile({ icon: Icon, label, onClick, active }: { icon: React.ComponentType<{ className?: string }>; label: string; onClick: () => void; active?: boolean }) {
+/** A message as Add as a request quotes it: its text (HTML) and its ids, which the dialog makes the source of. */
+export interface Quoted {
+    html?: string
+    message: MessageRef
+}
+
+/** A saved-for-later target as Add as a request quotes it: a message, a chat message or a comment by its own kind; nothing else is quoted. */
+export function quotedOf(target: LaterTarget | null | undefined, html?: string): Quoted | null {
+    if (!target) return null
+    const link = target.link
+    if (target.itemType === "post") return { html, message: { postUUID: target.itemId, link } }
+    if (target.itemType === "chat") return { html, message: { chatMessageID: target.itemId, link } }
+    if (target.itemType === "comment") return { html, message: { commentUUID: target.itemId, link } }
+    return null
+}
+
+function Tile({ action, icon: Icon, label, onClick, active }: { action: MessageActionId; icon: React.ComponentType<{ className?: string }>; label: string; onClick: () => void; active?: boolean }) {
     return (
         <button
             type="button"
+            data-action={action}
             onClick={onClick}
             className={cn(
                 "flex h-[72px] flex-1 flex-col items-center justify-center gap-1.5 rounded-[14px] bg-sunken text-ui-sm font-medium text-ink transition-colors active:bg-press",
@@ -103,11 +146,12 @@ function Tile({ icon: Icon, label, onClick, active }: { icon: React.ComponentTyp
     )
 }
 
-function Row({ icon: Icon, label, onClick, danger, busy, buttonRef }: { icon: React.ComponentType<{ className?: string }>; label: string; onClick: () => void; danger?: boolean; busy?: boolean; buttonRef?: React.Ref<HTMLButtonElement> }) {
+function Row({ action, icon: Icon, label, onClick, danger, busy, buttonRef }: { action?: MessageActionId; icon: React.ComponentType<{ className?: string }>; label: string; onClick: () => void; danger?: boolean; busy?: boolean; buttonRef?: React.Ref<HTMLButtonElement> }) {
     return (
         <button
             ref={buttonRef}
             type="button"
+            data-action={action}
             // Busy (V-699, DB-123 F3): it says so and takes no tap until its work is known.
             aria-busy={busy || undefined}
             onClick={() => {
@@ -134,6 +178,7 @@ function FollowRow({ root, onDone }: { root: string; onDone: () => void }) {
     const { following, loading, label, toggle } = useThreadFollow(root)
     return (
         <Row
+            action="follow"
             icon={following ? BellOff : Bell}
             label={label}
             busy={loading}
@@ -175,13 +220,21 @@ export function MessageActionSheet({
     isOwner,
     isAdmin,
     messageText,
+    linkPreviewsOf,
     pin,
     followRoot,
+    unread,
+    quoted,
 }: MessageActionSheetProps) {
     const router = useRouter()
     const copyToClipboard = useCopyToClipboard()
     // What an edition adds to a message (lib/addOns): rows here, and what shows under them.
     const addOn = useMessageAddOn(messageText || "")
+    // The message's link cards (components/message/linkPreviewsBody), which its
+    // sender or an admin may take off: the cards listen for this event. Counted
+    // as drawn on the page, so a link with no card (previews switched off, a
+    // page the server couldn't read) offers nothing to take off.
+    const previewCount = open && linkPreviewsOf && (isOwner || isAdmin) ? drawnPreviews(linkPreviewsOf) : 0
     // Delete asks here, in the sheet, as a computer's More menu does (SD-5).
     const [confirmingDelete, setConfirmingDelete] = React.useState(false)
     // The question takes the asking row's place, so the focus goes with it:
@@ -208,6 +261,11 @@ export function MessageActionSheet({
     const emojis = React.useMemo(() => (open ? quickReactions(readRecentReactions(), SHEET_EMOJIS, SHEET_EMOJIS.length) : SHEET_EMOJIS), [open])
 
     const close = () => onOpenChange(false)
+    // Add as a request (linear-25): a member's, for a message that can be quoted (one that has its place to come back to).
+    const member = useIsMember()
+    // The dialog quotes the text and makes the source of the message's ids (lib/customers/requests).
+    const quote = quoted ?? quotedOf(laterTarget, messageText)
+    const addRequest = member && quote ? () => store.dispatch(openUI({ key: "customerRequest", data: quote })) : undefined
     const then = (fn: () => void, delay = 0) => () => {
         close()
         if (delay) window.setTimeout(fn, delay)
@@ -275,7 +333,8 @@ export function MessageActionSheet({
                         ))}
                         <button
                             type="button"
-                            aria-label="Pick another reaction"
+                            data-action="react"
+                            aria-label={says("react")}
                             onClick={() => onAddEmoji()}
                             className="flex size-11 items-center justify-center rounded-xl bg-sunken text-ink-2 focus-visible:outline-2 focus-visible:outline-ring"
                         >
@@ -285,31 +344,54 @@ export function MessageActionSheet({
 
                     {((threadPath && !inThread) || onReply || laterTarget) && (
                         <div className="flex gap-2">
-                            {threadPath && !inThread && <Tile icon={MessageSquareText} label="Thread" onClick={then(() => router.push(threadPath))} />}
-                            {onReply && <Tile icon={Reply} label="Quote" onClick={then(onReply)} />}
-                            {laterTarget && <Tile icon={saved ? BookmarkCheck : Bookmark} label={saved ? "Saved" : "Save"} active={!!saved} onClick={toggleSave} />}
+                            {threadPath && !inThread && <Tile action="thread" icon={MessageSquareText} label={says("thread")} onClick={then(() => router.push(threadPath))} />}
+                            {onReply && <Tile action="quote" icon={Reply} label={says("quote")} onClick={then(onReply)} />}
+                            {laterTarget && <Tile action="save" icon={saved ? BookmarkCheck : Bookmark} label={saved ? "Saved" : says("save")} active={!!saved} onClick={toggleSave} />}
                         </div>
                     )}
 
                     <div className="flex flex-col">
-                        <Row icon={Copy} label="Copy text" onClick={then(copyText)} />
+                        <Row action="copy-text" icon={Copy} label={says("copy-text")} onClick={then(copyText)} />
                         {threadPath && (
                             <Row
+                                action="copy-link"
                                 icon={Link}
-                                label="Copy link"
+                                label={says("copy-link")}
                                 onClick={then(() => copyToClipboard.copy(`${window.location.protocol}//${window.location.host}${threadPath}`, COPIED.link))}
                             />
                         )}
-                        {makeTask && <Row icon={ListTodo} label="Make a task" onClick={then(makeTask, 150)} />}
-                        {laterTarget && !saved && <Row icon={AlarmClock} label="Remind me tomorrow morning" onClick={remindTomorrow} />}
+                        {makeTask && <Row action="task" icon={ListTodo} label={says("task")} onClick={then(makeTask, 150)} />}
+                        {addRequest && <Row action="request" icon={Quote} label={says("request")} onClick={then(addRequest, 150)} />}
+                        {laterTarget && !saved && <Row action="remind" icon={AlarmClock} label={says("remind")} onClick={remindTomorrow} />}
                         {followRoot && <FollowRow root={followRoot} onDone={close} />}
-                        {forwardPath && <Row icon={Forward} label="Forward" onClick={then(() => router.push(forwardPath))} />}
+                        {forwardPath && <Row action="forward" icon={Forward} label={says("forward")} onClick={then(() => router.push(forwardPath))} />}
                         {pin && <PinSheetRow conversation={pin.conversation} messageId={pin.messageId} onDone={close} />}
+                        {/* Mail, the envelope of "mark as unread": the app's shell already loads it, so the sheet's
+                            lazy group brings no icon of its own (CircleDot would re-cut the task panel's chunks). */}
+                        {unread && (
+                            <Row
+                                action="unread"
+                                icon={Mail}
+                                label={unread.label}
+                                busy={unread.busy}
+                                onClick={() => {
+                                    close()
+                                    unread.run()
+                                }}
+                            />
+                        )}
                         {addOn.actions.map(({ key, label, icon, busy, run }) => (
                             <Row key={key} icon={icon} label={label} busy={busy} onClick={run} />
                         ))}
-                        {isOwner && <Row icon={Pencil} label="Edit message" onClick={then(editMessage)} />}
-                        {(isOwner || isAdmin) &&
+                        {previewCount > 0 && (
+                            <Row
+                                icon={X}
+                                label={previewCount > 1 ? "Remove previews" : "Remove preview"}
+                                onClick={then(() => window.dispatchEvent(new CustomEvent(REMOVE_PREVIEWS_EVENT, { detail: linkPreviewsOf })))}
+                            />
+                        )}
+                        {canDo("edit", { isOwner: !!isOwner, isAdmin, has: {} }) && <Row action="edit" icon={Pencil} label={says("edit")} onClick={then(editMessage)} />}
+                        {canDo("delete", { isOwner: !!isOwner, isAdmin, has: {} }) &&
                             (confirmingDelete ? (
                                 <DeleteConfirm className="py-3">
                                     <Button ref={cancelDeleteRef} size="lg" variant="ghost" onClick={() => setConfirmingDelete(false)}>
@@ -320,7 +402,7 @@ export function MessageActionSheet({
                                     </Button>
                                 </DeleteConfirm>
                             ) : (
-                                <Row icon={Trash2} label="Delete message" danger onClick={() => setConfirmingDelete(true)} buttonRef={deleteRowRef} />
+                                <Row action="delete" icon={Trash2} label={says("delete")} danger onClick={() => setConfirmingDelete(true)} buttonRef={deleteRowRef} />
                             ))}
                     </div>
 

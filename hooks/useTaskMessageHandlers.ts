@@ -13,7 +13,7 @@ import { projectFieldsKey } from "@/hooks/useProjectFields";
 import { optionOf, withField, type FieldValues, type TaskField } from "@/lib/tasks/fields";
 import { applyFieldMessage } from "@/lib/tasks/fieldMessage";
 import { useTaskUpdate } from "@/hooks/useTaskUpdate";
-import { useWorkChanges } from "@/hooks/useWorkChanges";
+import { tellProjectTasks, useWorkChanges } from "@/hooks/useWorkChanges";
 import { appMutate } from "@/lib/swrMutate";
 import { GetEndpointUrl } from "@/services/endPoints";
 import { updateTaskDueDateInTaskList, updateTaskStartDateInTaskList } from "@/store/slice/taskInfoSlice";
@@ -70,6 +70,8 @@ export const useTaskMessageHandlers = ({ userUuid }: UseTaskMessageHandlersProps
                 if (!m?.task_uuid || !m.project_uuid) return
                 const dates = { task_start_date: m.task_start_date || "", task_due_date: m.task_due_date || "" }
                 queueDates(m.project_uuid, { task_uuid: m.task_uuid, ...dates })
+                // Its project's overdue and due-this-week counts may move.
+                tellProjectTasks(m.project_uuid)
                 dispatch(updateTaskStartDateInTaskList({ taskId: m.task_uuid, value: dates.task_start_date }))
                 dispatch(updateTaskDueDateInTaskList({ taskId: m.task_uuid, value: dates.task_due_date }))
                 void appMutate(

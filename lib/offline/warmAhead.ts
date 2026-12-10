@@ -22,7 +22,12 @@ const timers = new Set<number>()
 let scheduled = false
 let listening = false
 
+/** A job is a fetch of code, so it can settle after its page is gone (a test's environment torn down under it): then
+ * there is no page to tell and none to wait in. */
+const gone = () => typeof document === "undefined"
+
 function say() {
+  if (gone()) return
   const states = [...jobs.values()]
   document.documentElement.dataset.offlineReady = states.length > 0 && states.every((s) => s === "done") ? "warm" : "warming"
 }
@@ -39,7 +44,7 @@ function run() {
         jobs.set(job, "waiting")
         const n = failures.get(job) ?? 0
         failures.set(job, n + 1)
-        if (n < AGAIN_MS.length) {
+        if (n < AGAIN_MS.length && !gone()) {
           const t = window.setTimeout(() => {
             timers.delete(t)
             schedule()

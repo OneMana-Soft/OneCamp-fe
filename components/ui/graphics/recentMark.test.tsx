@@ -21,6 +21,17 @@ describe("a recent place's mark", () => {
     expect(mark("team").querySelector("svg")?.getAttribute("class")).toMatch(/text-ink-3/)
   })
 
+  // A recent task wears its status as the reader's store held it: every one
+  // drew the to-do ring, done and cancelled ones too (UX review 7 Dec, A17).
+  it("is a recent task's own status, and no status where none is known", () => {
+    const glyph = (status?: string) => render(<RecentMark item={{ type: "task", id: "t1", title: "Ship", status }} />).container
+    expect(glyph("done").querySelector("[data-status-glyph]")?.getAttribute("data-status-glyph")).toBe("done")
+    expect(glyph("canceled").querySelector("[data-status-glyph]")?.getAttribute("data-status-glyph")).toBe("cancelled")
+    const unknown = glyph(undefined)
+    expect(unknown.querySelector("[data-status-glyph]")).toBeNull()
+    expect(unknown.querySelector("[data-task-unknown]")).toBeTruthy()
+  })
+
   it("tints its row in the same hue placeHue gives the place", () => {
     expect(recentHue({ type: "channel", id: "c1", title: "engineering" })).toBe(placeHue("channel", "c1"))
     expect(recentHue({ type: "doc", id: "d1", title: "Plan" })).toBe(placeHue("doc", "d1"))

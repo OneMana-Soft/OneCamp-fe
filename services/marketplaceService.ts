@@ -31,6 +31,14 @@ interface InstallResult {
   kind: TemplateKind
   entity_id: string
   name: string
+  // Made too when a table template is used with its project and channel.
+  project_name?: string
+  channel_name?: string
+}
+
+/** A table template's project and channel, made around its tables in this team. */
+export interface InstallAround {
+  project_team_uuid: string
 }
 
 export async function publishTemplate(input: {
@@ -48,8 +56,9 @@ export async function deleteTemplate(id: string): Promise<void> {
   await axiosInstance.post(`${AdminPost.DeleteMarketplaceTemplate}/${id}/delete`)
 }
 
-export async function installTemplate(id: string): Promise<InstallResult> {
-  const res = await axiosInstance.post(`${AdminPost.InstallMarketplaceTemplate}/${id}/install`)
+// No options sends no body: the install as it always was.
+export async function installTemplate(id: string, around?: InstallAround): Promise<InstallResult> {
+  const res = await axiosInstance.post(`${AdminPost.InstallMarketplaceTemplate}/${id}/install`, around)
   return res.data?.data as InstallResult
 }
 

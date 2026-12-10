@@ -3,19 +3,25 @@
 // The editor for a table's formula field: the one formula editor
 // (components/formula/FormulaEditor) with the table's fields to hand, a
 // linked table's after {Link}., checked against the first rows
-// (services/tableCalls previewFormula) and written in the tables' formats.
+// (services/tableCalls previewFormula) and written in the tables' formats;
+// with the AI's Write and Fix under it (FormulaAssist), as only a table's
+// managers reach this editor (its column menu's), where AI is on.
 
 import * as React from "react"
-import { FormulaEditor as Editor, type FormulaInput } from "@/components/formula/FormulaEditor"
+import { FormulaEditor as Editor, type FormulaAt, type FormulaInput } from "@/components/formula/FormulaEditor"
 import { fieldKind } from "@/lib/fieldTypes/registry"
 import { tableWriter } from "@/lib/tables/formula"
 import { useFetch } from "@/hooks/useFetch"
 import { relationOf, tableFieldsKey, type TableField } from "@/services/tableService"
 import { previewFormula } from "@/services/tableCalls"
+import { FormulaAssist } from "@/components/table/FormulaAssist"
 
 export { highlightFormula } from "@/components/formula/FormulaEditor"
 
 const WRITE = tableWriter()
+
+const HELP =
+  "Fields go in braces, like {Price}; a linked table's, after the link: {Vendor}.{City}; a whole column, with ALL: {Price} / SUM(ALL({Price})) is a row's share. Use + − * / for numbers, & to join text, /* notes */ for yourself, and the functions below."
 
 /** A table's fields as a formula's inputs: a relation's linked table named for {Link}.{Field}. */
 const inputsOf = (fields: TableField[]): FormulaInput[] =>
@@ -44,5 +50,6 @@ export function FormulaEditor({
 }) {
   const inputs = React.useMemo(() => inputsOf(fields), [fields])
   const preview = React.useCallback((formula: string, id?: string) => previewFormula(tableId, formula, id), [tableId])
-  return <Editor inputs={inputs} preview={preview} write={WRITE} useLinked={useLinkedFields} fieldId={fieldId} value={value} onChange={onChange} />
+  const assist = React.useCallback((at: FormulaAt) => <FormulaAssist tableId={tableId} fieldId={fieldId} at={at} write={WRITE} />, [tableId, fieldId])
+  return <Editor inputs={inputs} preview={preview} write={WRITE} help={HELP} useLinked={useLinkedFields} otherRows assist={assist} fieldId={fieldId} value={value} onChange={onChange} />
 }

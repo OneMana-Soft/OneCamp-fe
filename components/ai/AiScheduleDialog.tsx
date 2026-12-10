@@ -7,14 +7,14 @@
  * assistant proposes times that work across everyone's free/busy (computed
  * server-side from the workspace calendar). The user picks a slot and confirms
  * to create the event AS themselves. Read-then-approve: nothing is created
- * until the user clicks a candidate and confirms.
+ * until the user picks a candidate and presses Send invitations.
  *
  * Only aggregate availability is shown per slot (e.g. "All free", "2 of 3
  * free") — never another person's event details.
  */
 
-import React, { useState } from "react"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import React, { useRef, useState } from "react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -48,11 +48,16 @@ const AiScheduleDialog: React.FC<{
   const [windowDays, setWindowDays] = useState("7")
   const [loading, setLoading] = useState(false)
   const [confirming, setConfirming] = useState<string | null>(null)
+  // The time picked, not yet sent: a slot creates the meeting and sends
+  // everyone an invitation, so a tap picks it and Send invitations sends it
+  // (UX review A13).
+  const [chosen, setChosen] = useState<ScheduleCandidate | null>(null)
   const [result, setResult] = useState<ScheduleProposeResult | null>(null)
 
   const reset = () => {
     setResult(null)
     setConfirming(null)
+    setChosen(null)
   }
 
   const find = async () => {
@@ -61,7 +66,9 @@ const AiScheduleDialog: React.FC<{
       .map((s) => s.trim())
       .filter(Boolean)
     setLoading(true)
+    // A new search drops the old pick, or Send invitations sent its time to the new people.
     setResult(null)
+    setChosen(null)
     try {
       const res = await proposeSchedule({
         title: title.trim(),
@@ -87,8 +94,22 @@ const AiScheduleDialog: React.FC<{
     }
   }
 
-  const pick = async (c: ScheduleCandidate) => {
-    if (!result) return
+  // What Send invitations does, said before it: the dialog lists the names
+  // above, so this counts them. Asked here, not through the app's confirm:
+  // this dialog loads with the AI panel, which also loads under pages without
+  // the confirm, and its import there re-cut a guest doc page's chunks (a
+  // third copy of prosemirror-history's rope-sequence). It says what Send
+  // does, not as if done: before Send nobody is invited yet (DESIGN-REVIEWER-2).
+  const invited = (c: ScheduleCandidate) => {
+    const n = result?.participants.length ?? 0
+    return `Sends “${title.trim() || "Meeting"}”, ${formatSlot(c.start, c.end)}${n ? `, to ${n === 1 ? "1 person" : `${n} people`}` : ""}. A linked Google Calendar gets it too.`
+  }
+
+  // One send for a second tap, even one before the button draws as disabled.
+  const sending = useRef(false)
+  const create = async (c: ScheduleCandidate) => {
+    if (!result || sending.current) return
+    sending.current = true
     setConfirming(c.start)
     try {
       const created = await confirmSchedule({
@@ -104,6 +125,7 @@ const AiScheduleDialog: React.FC<{
     } catch {
       // surfaced
     } finally {
+      sending.current = false
       setConfirming(null)
     }
   }
@@ -123,7 +145,7 @@ const AiScheduleDialog: React.FC<{
           </DialogTitle>
           <DialogDescription>
             Name a meeting and who should be there. The assistant proposes times that work across
-            everyone&apos;s calendars; pick one to create the event.
+            everyone&apos;s calendars; pick one, then send the invitations.
           </DialogDescription>
         </DialogHeader>
 
@@ -196,13 +218,20 @@ const AiScheduleDialog: React.FC<{
                 <ul className="flex flex-col gap-1.5">
                   {result.candidates.map((c) => {
                     const isConfirming = confirming === c.start
+                    const isChosen = chosen?.start === c.start
                     return (
                       <li key={c.start}>
                         <button
                           type="button"
                           disabled={!!confirming}
-                          onClick={() => pick(c)}
-                          className="group flex w-full items-center gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 text-left transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-60"
+                          aria-pressed={isChosen}
+                          onClick={() => setChosen(isChosen ? null : c)}
+                          // Only the picked time wears the primary border and the
+                          // tick; a time under the pointer is tinted alone, so
+                          // two times never read as picked (DESIGN-REVIEWER-2).
+                          className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-60 ${
+                            isChosen ? "border-primary bg-primary/10" : "border-border/70 bg-card hover:bg-primary/5"
+                          }`}
                         >
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm font-medium truncate">{formatSlot(c.start, c.end)}</span>
@@ -216,11 +245,9 @@ const AiScheduleDialog: React.FC<{
                           </span>
                           {isConfirming ? (
                             <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
-                          ) : (
-                            <span className="shrink-0 text-2xs text-muted-foreground opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto">
-                              <Check className="h-4 w-4 text-primary" />
-                            </span>
-                          )}
+                          ) : isChosen ? (
+                            <Check className="h-4 w-4 shrink-0 text-primary" />
+                          ) : null}
                         </button>
                       </li>
                     )
@@ -237,6 +264,23 @@ const AiScheduleDialog: React.FC<{
             </div>
           )}
         </div>
+        {/* After a pick, its one action is the house footer, the dialog's own
+            last child, so it stays pinned at the dialog's foot and a phone
+            sheet's (app/overlay.css 8b), never a scroll away under the times
+            (DESIGN-REVIEWER-2). The line says what Send does: above the
+            buttons on a wide screen (order-first, a row of its own), and on
+            a phone's stacked footer too (order-last in its column-reverse). */}
+        {chosen ? (
+          <DialogFooter data-schedule-send="" className="sm:flex-wrap">
+            <p className="order-last text-meta text-ink-2 sm:order-first sm:basis-full">{invited(chosen)}</p>
+            <Button variant="ghost" disabled={!!confirming} onClick={() => setChosen(null)}>
+              Pick another time
+            </Button>
+            <Button disabled={!!confirming} onClick={() => create(chosen)}>
+              Send invitations
+            </Button>
+          </DialogFooter>
+        ) : null}
       </DialogContent>
     </Dialog>
   )

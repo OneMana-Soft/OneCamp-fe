@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test"
+import { expect, test, type Page, type Request, type TestInfo } from "@playwright/test"
 
 import { docInfo, stubBackend, withStatus, type Answers } from "./stubbedApp"
 import { reachesTouch } from "./touchTarget"
@@ -127,7 +127,11 @@ async function openDoc(page: Page, testInfo: TestInfo, graph: unknown, theme: "l
     "/auth/token": { data: { token: "e2e-sam" } },
     "/graph/connected": graph,
     "/graph/path": paths,
-    "/search/unifiedSearch/": { data: { page: [{ type: "project", project: { project_id: PROJ, project_name: "Autumn launch" } }, { type: "user", user: { user_uuid: MAYA, user_full_name: "Maya Chen" } }], has_more: false } },
+    // The search, as the server takes it: a POST of its words to its one address (fluid-13); a GET of that address is a 405.
+    "/search/unifiedSearch": (_url: URL, request: Request) =>
+      request.method() === "POST"
+        ? { data: { page: [{ type: "project", project: { project_id: PROJ, project_name: "Autumn launch" } }, { type: "user", user: { user_uuid: MAYA, user_full_name: "Maya Chen" } }], has_more: false } }
+        : withStatus(405, { msg: "Method Not Allowed" }),
     ...extra,
   })
   // A route added after the stub's answers first (Playwright tries the newest first).

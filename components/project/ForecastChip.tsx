@@ -54,11 +54,12 @@ const warmCard = () => void card.warm()
  * chip's place, with Try again. A sheet on a phone.
  */
 export function ForecastChip({ projectId, className }: { projectId: string; className?: string }) {
-  const { forecast, error, retry } = useProjectForecast(projectId)
+  const { forecast, answered, error, retry } = useProjectForecast(projectId)
   if (!forecast) {
     if (error) return loadFailure(error) === "failed" ? <PartRetry what="the forecast" retry={retry} className={cn("max-w-full md:min-h-6", className)} /> : null
-    // Its place from the first paint: the line doesn't jump when it comes.
-    return <ForecastChipSlot className={className} />
+    // Its place from the first paint, so the line doesn't jump when it comes; only while it's read: an
+    // answer with no forecast in it has nothing to say, not an empty grey chip for ever (V-1156).
+    return answered ? null : <ForecastChipSlot className={className} />
   }
   const day = forecastDay(forecast)
   if (!day) return null

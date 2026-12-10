@@ -13,10 +13,12 @@ import { kindText } from "@/lib/fieldTypes/kindsMore"
 /** The longest a value is quoted in a line. */
 const QUOTE_MAX = 60
 
-/** Who made a change, as a line starts. */
-export function whoDid(item: HistoryItem): string {
+/** Who made a change, as a line starts (a change since you looked, too: changesSince.ts). */
+export function whoDid(item: Pick<HistoryItem, "actor_kind" | "actor_name">): string {
   const name = item.actor_name?.trim()
   switch (item.actor_kind) {
+    case "ai":
+      return name ? `AI for ${name}` : "AI"
     case "automation":
       return "AI"
     case "system":
@@ -83,8 +85,16 @@ export function changeText(c: HistoryChange, fields: TableField[]): string {
   return `changed ${name} from ${was} to ${now}`
 }
 
+/**
+ * A change set's kind as its history names it: the table's kinds, and
+ * "put_back", a row, some cells or a table put back from the Row Ledger to an
+ * earlier point (the history after it is kept). Only the history says it, so
+ * it lives here, lazily, not in lib/tables/types.ts on the table route.
+ */
+export type HistoryKind = ChangeKind | "put_back"
+
 /** How a change set's changes were made, said after each of its lines. */
-const BY: Partial<Record<ChangeKind, string>> = {
+const BY: Partial<Record<HistoryKind, string>> = {
   undo: " (undoing a change)",
   redo: " (redoing a change)",
   field: " (by changing the column)",
@@ -92,6 +102,7 @@ const BY: Partial<Record<ChangeKind, string>> = {
   trim: " (trimming spaces)",
   dedupe: " (removing duplicate rows)",
   split: " (splitting a column)",
+  put_back: " (putting back an earlier version)",
 }
 
 /** A change set's lines: who, and what, each change of it. */

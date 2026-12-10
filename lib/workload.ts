@@ -8,7 +8,7 @@ import { displayNameOf } from "@/lib/personName"
 import { addDays, differenceInCalendarDays, format, isSameYear, isWeekend, startOfWeek } from "date-fns"
 import { isClosedStatus } from "@/lib/taskStatus"
 import { spanOf, taskDate } from "@/lib/timeline"
-import { awayWorkingDays, capacityAfterTimeOff, type AwaySpan } from "@/lib/timeOff"
+import { awayByPerson, awayWorkingDays, capacityAfterTimeOff, type AwayRow } from "@/lib/timeOff"
 import { WORKLOAD_WEEKS, isWorkloadKey, workloadKey } from "@/lib/workloadKey"
 
 export interface WorkloadPerson {
@@ -55,7 +55,7 @@ export interface WorkloadData {
   default_capacity: number
   default_hours: number
   /** Time off marked on people's calendars (Away events), as dates only. */
-  away?: { user_uuid: string; start: string; end: string }[]
+  away?: AwayRow[]
   /** More tasks than one view sends: the latest due are shown. */
   truncated: boolean
 }
@@ -220,12 +220,7 @@ export function workloadRows(
   }
   const people = [...rows.values()]
   // Time off takes its working days out of each week's capacity.
-  const away = new Map<string, AwaySpan[]>()
-  for (const a of data.away ?? []) {
-    const spans = away.get(a.user_uuid) ?? []
-    spans.push({ start: new Date(a.start), end: new Date(a.end) })
-    away.set(a.user_uuid, spans)
-  }
+  const away = awayByPerson(data)
   for (const r of people) {
     const spans = away.get(r.key)
     if (spans && r.capacity !== null) {

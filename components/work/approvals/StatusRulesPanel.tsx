@@ -13,11 +13,24 @@ import { ix } from "@/lib/ui/interactive"
 import { useToast } from "@/hooks/use-toast"
 import { apiErrorMessage } from "@/lib/utils/apiError"
 import { useStatusRules } from "@/hooks/useTaskApprovals"
-import { REQUIRABLE, ruleSummary, type Requirable, type StatusRule, type StatusRuleInput, type Who } from "@/lib/rules/approvals"
+import { useFetch } from "@/hooks/useFetch"
+import { OWN_ERRORS } from "@/lib/http/ownErrors"
+import { REQUIRABLE, RULE_ROLES, isWorkspaceRole, liveRoles, ruleSummary, type Requirable, type StatusRule, type StatusRuleInput, type Who } from "@/lib/rules/approvals"
+import { WORK_ROLES_KEY, type WorkRolesRead } from "@/lib/work/workRolesRead"
 import { CATEGORY_KIND, type StatusOption } from "@/lib/taskStatus"
 import { ApprovalsNeeded, ClientToo, PeopleChips, neededFor, type Person } from "@/components/work/approvals/approverPicks"
 
-const blank = (status: string): StatusRuleInput => ({ status, who: "anyone", people: [], required: [], approvers: [], approvals_needed: 1, client: false })
+const blank = (status: string): StatusRuleInput => ({ status, who: "anyone", people: [], roles: [], required: [], approvers: [], approvals_needed: 1, client: false })
+
+/**
+ * The workspace's own roles, read only when on (a rule for roles is open, or
+ * a saved one names one of them): never with the panel itself. Undefined
+ * until the read answers.
+ */
+function useWorkspaceRoles(on: boolean) {
+  const read = useFetch<{ data?: WorkRolesRead }>(on ? WORK_ROLES_KEY : "", undefined, { revalidateOnFocus: false }, OWN_ERRORS)
+  return read.data?.data?.roles
+}
 
 /** One status's rule, open to change. */
 function RuleEditor({ initial, people, onSave, onCancel, saving }: {
@@ -30,13 +43,23 @@ function RuleEditor({ initial, people, onSave, onCancel, saving }: {
   const [r, setR] = useState(initial)
   const set = (patch: Partial<StatusRuleInput>) => setR((cur) => ({ ...cur, ...patch }))
   const approvers = r.approvers.length
+  const workspaceRoles = useWorkspaceRoles(r.who === "roles")
+  // Only roles that are still there are picked, shown and saved (liveRoles).
+  const roles = liveRoles(r.roles, workspaceRoles)
+  const unready = (r.who === "people" && !r.people.length) || (r.who === "roles" && !roles.length)
   return (
     <div className="mt-3 space-y-3 rounded-lg bg-sunken p-3" data-status-rule-editor="">
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-ink-2">Who moves tasks here</p>
         <SegmentedControl aria-label="Who moves tasks here" value={r.who} onValueChange={(who: Who) => set({ who })}
-          options={[{ value: "anyone", label: "Anyone" }, { value: "admins", label: "Admins" }, { value: "people", label: "People I pick" }]} />
+          options={[{ value: "anyone", label: "Anyone" }, { value: "admins", label: "Admins" }, { value: "people", label: "People I pick" }, { value: "roles", label: "Roles" }]} />
         {r.who === "people" && <PeopleChips label="Who" people={people} picked={r.people} onChange={(ids) => set({ people: ids })} />}
+        {r.who === "roles" && (
+          <>
+            <PeopleChips label="Roles" people={[...RULE_ROLES, ...(workspaceRoles ?? [])]} picked={roles} onChange={(ids) => set({ roles: ids })} />
+            <p className="text-meta text-ink-3">The project&apos;s admins always may.</p>
+          </>
+        )}
       </div>
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-ink-2">What it must have first</p>
@@ -58,7 +81,7 @@ function RuleEditor({ initial, people, onSave, onCancel, saving }: {
       </div>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" className="h-11 md:h-8" onClick={onCancel} disabled={saving}>Cancel</Button>
-        <Button type="button" size="sm" className="h-11 md:h-8" onClick={() => onSave(r)} disabled={r.who === "people" && !r.people.length} busy={saving}>
+        <Button type="button" size="sm" className="h-11 md:h-8" onClick={() => onSave({ ...r, roles })} disabled={unready} busy={saving}>
           {saving ? "Saving…" : "Save"}
         </Button>
       </div>
@@ -77,6 +100,9 @@ export function StatusRulesPanel({ projectId, statuses, people }: { projectId: s
   const [open, setOpen] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const { toast } = useToast()
+  // A saved rule naming one of the workspace's roles is worded by its name.
+  const workspaceRoles = useWorkspaceRoles(!!payload?.rules.some((r) => r.who === "roles" && r.roles?.some(isWorkspaceRole)))
+  const nameOf = (id: string) => workspaceRoles?.find((w) => w.id === id)?.name
   if (error) return <ErrorState compact subject="this project's status rules" onRetry={() => void refresh()} />
   if (isLoading || !payload) {
     return <div role="status" aria-label="Loading status rules" className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full rounded-xl" />)}</div>
@@ -118,10 +144,10 @@ export function StatusRulesPanel({ projectId, statuses, people }: { projectId: s
             {/* Its own line, at full width, under the name: it never wraps beside Change. */}
             <p className={cn("mt-0.5 flex items-start gap-1 pl-7 text-meta", rule ? "text-ink-2" : "text-ink-3")}>
               {rule?.approvers.length || rule?.client ? <BadgeCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-ink-3" /> : null}
-              <span>{rule ? ruleSummary(rule) : "Anyone, any time"}</span>
+              <span>{rule ? ruleSummary({ ...rule, roles: liveRoles(rule.roles ?? [], workspaceRoles) }, nameOf) : "Anyone, any time"}</span>
             </p>
             {isOpen && (
-              <RuleEditor initial={rule ? { status: rule.status, who: rule.who, people: rule.people, required: rule.required, approvers: rule.approvers, approvals_needed: rule.approvals_needed, client: rule.client } : blank(s.value)}
+              <RuleEditor initial={rule ? { status: rule.status, who: rule.who, people: rule.people, roles: rule.roles ?? [], required: rule.required, approvers: rule.approvers, approvals_needed: rule.approvals_needed, client: rule.client } : blank(s.value)}
                 people={people} saving={saving} onCancel={() => setOpen(null)} onSave={(r) => void submit(r)} />
             )}
           </li>

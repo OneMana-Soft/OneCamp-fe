@@ -2,13 +2,23 @@ import { readFileSync } from "node:fs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { sourceFiles } from "@/lib/testing/sourceFiles"
 import { privateViews } from "./privateMode"
-import { outwardNow, outwardScene, outwardTexts } from "./sceneOut"
+import { flowOf, outwardFlow, outwardNow, outwardScene, outwardTexts } from "./sceneOut"
 
 // The board as it may leave this tab (miro-25): every path but the frame's own sync that sends a board's words
 // anywhere reads the scene through lib/board/sceneOut, so private mode's held words never go, and nothing goes
 // while a round runs and private mode's code is still coming.
 
-type El = { id: string; type: string; text?: string; isDeleted?: boolean; customData?: Record<string, unknown> }
+type El = {
+  id: string
+  type: string
+  text?: string
+  isDeleted?: boolean
+  customData?: Record<string, unknown>
+  containerId?: string | null
+  frameId?: string | null
+  startBinding?: { elementId: string } | null
+  endBinding?: { elementId: string } | null
+}
 const text = (id: string, words: string, more: Partial<El> = {}): El => ({ id, type: "text", text: words, ...more })
 const sceneApi = (scene: El[]) => ({ getSceneElements: () => scene.filter((e) => !e.isDeleted) })
 const veiled = (e: El): El => (e.id.startsWith("held") ? { ...e, text: "", customData: { privateBy: "u-sam" } } : e)
@@ -81,6 +91,64 @@ describe("the board as it may leave this tab", () => {
   })
 })
 
+// Ask AI on a selection or a frame (claude-boards-03, claude-boards-02 3): the same read, of only what is in scope,
+// and for "What's missing?" the arrows between what it read. A held note never goes, whatever the scope.
+describe("a scoped read, as the board may leave this tab", () => {
+  // Three notes (a box and its words), two joined by an arrow, one of them in a frame, a held note in the same frame
+  // joined to the first, and a loose text.
+  const box = (id: string, more: Partial<El> = {}): El => ({ id, type: "rectangle", ...more })
+  const scene = (): El[] => [
+    box("n1", { frameId: "f1" }),
+    text("n1-t", "Sign up", { containerId: "n1", frameId: "f1" }),
+    box("n2"),
+    text("n2-t", "Pay", { containerId: "n2" }),
+    box("held-n", { frameId: "f1" }),
+    text("held-t", "My secret step", { containerId: "held-n", frameId: "f1" }),
+    { id: "a1", type: "arrow", startBinding: { elementId: "n1" }, endBinding: { elementId: "n2" } },
+    { id: "a2", type: "arrow", startBinding: { elementId: "n1" }, endBinding: { elementId: "held-n" } },
+    { id: "f1", type: "frame" },
+    text("loose", "Ship by Friday"),
+  ]
+  const held = () => {
+    const api = sceneApi(scene())
+    privateViews.set(api, view(false, (s) => s.map(veiled)))
+    return api
+  }
+
+  it("reads only the selection: a note's words come with their note", async () => {
+    expect(await outwardTexts(held(), 120, new Set(["n2", "loose"]))).toEqual([
+      { id: "n2-t", text: "Pay" },
+      { id: "loose", text: "Ship by Friday" },
+    ])
+  })
+
+  it("reads a frame's children when the scope is the frame, and a held note among them never", async () => {
+    expect(await outwardTexts(held(), 120, new Set(["f1"]))).toEqual([{ id: "n1-t", text: "Sign up" }])
+  })
+
+  it("reads the whole board without a scope, the held note veiled", async () => {
+    expect((await outwardTexts(held(), 120)).map((i) => i.id)).toEqual(["n1-t", "n2-t", "loose"])
+  })
+
+  it("never reads a held note even when it is selected itself", async () => {
+    expect(await outwardTexts(held(), 120, new Set(["held-n", "held-t"]))).toEqual([])
+  })
+
+  it("gives a flow's arrows between what it read, by the texts' ids; none to a held note or out of scope", async () => {
+    expect(await outwardFlow(held(), 120)).toEqual({
+      items: [
+        { id: "n1-t", text: "Sign up" },
+        { id: "n2-t", text: "Pay" },
+        { id: "loose", text: "Ship by Friday" },
+      ],
+      links: [{ from: "n1-t", to: "n2-t" }],
+    })
+    expect((await outwardFlow(held(), 120, new Set(["f1"]))).links).toEqual([])
+    // Without private mode the held note is a note like any other, and its arrow comes.
+    expect(flowOf(scene(), 120, new Set(["n1", "held-n"])).links).toEqual([{ from: "n1-t", to: "held-t" }])
+  })
+})
+
 // The guard: a board file that reads the scene and sends anything (a request, an upload, the shared document) is
 // named here with how its scene goes. "sceneOut" files import lib/board/sceneOut; the canvas writes through the
 // frame's writer and sends its thumbnail through the handle's outward view; the rest say why no scene goes.
@@ -88,8 +156,10 @@ const SENDS = /\b(makeRequest|axiosInstance\s*\.\s*(post|put|patch)|authedStream
 const READS = /\bgetSceneElements(IncludingDeleted)?\s*\(|"@\/lib\/board\/sceneOut"/
 const HOW: Record<string, string> = {
   "components/board/boardAIPanel.tsx": "sceneOut", // clustering sends the board's words; a generation sends the prompt, a refine the AI's own graph
+  "components/board/boardAIAsk.tsx": "sceneOut", // Ask about this and What's missing send the words (and arrows) in scope
   "components/board/boardTools.tsx": "sceneOut", // Make tasks: a note held in private mode stays out
   "components/board/mindMapBar.tsx": "sceneOut", // Expand with AI and Make a doc send a branch's words
+  "components/board/useBoardWriteUp.ts": "sceneOut", // Write this up sends ids only (boardId, scope, frameId, elementIds): the server reads its own stored scene, where a held note is only its veiled copy (tests/integration board_writeup_test.go); its cites read the outward scene
   "components/board/saveBoardTemplate.tsx": "sceneOut", // a saved template
   "components/board/boardCanvas.tsx": "writer", // the frame's sync writes through the writer; the thumbnail sends the outward view
   "components/board/privateNotesHost.tsx": "none: it writes the author's own notes only at the reveal, after the round",

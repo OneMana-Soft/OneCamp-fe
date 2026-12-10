@@ -1,6 +1,6 @@
 "use client"
 
-import { Bell, Clapperboard, MessageSquare, Star, Users, Video } from "@/lib/icons"
+import { Clapperboard, MessageSquare, Star, Users, Video } from "@/lib/icons"
 import { toggleUserChannelFavorite } from "@/store/slice/userSlice"
 import {
     Drawer,
@@ -14,19 +14,16 @@ import { useDispatch, useSelector } from "react-redux"
 import type { RootState } from "@/store/store"
 import { useEffect, useState } from "react"
 import { usePost } from "@/hooks/usePost"
-import { getNextNotification } from "@/lib/utils/getNextNotification"
 import { useChannelNotification } from "@/hooks/useConversationNotification"
 import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints"
-import {
-    ChannelInfoInterfaceResp,
-    NotificationType,
-} from "@/types/channel"
+import { ChannelInfoInterfaceResp } from "@/types/channel"
 import { openChannelDetails } from "@/components/channel/details/openChannelDetails"
 import { openUI } from "@/store/slice/uiSlice"
 import { useFetch } from "@/hooks/useFetch"
 import { app_channel_call } from "@/types/paths"
 import { useRouter } from "next/navigation"
 import { DrawerItem } from "@/components/drawers/drawerItem"
+import { NotificationChoiceRows } from "@/components/drawers/notificationChoiceRows"
 import { FeatureGate } from "@/components/common/withFeature"
 import { FEATURE_CALLS } from "@/hooks/useClientConfig"
 import { WorkspaceName } from "@/hooks/useWorkspaceName"
@@ -50,7 +47,6 @@ export function ChannelOptionsDrawer({
     // Details use: shown at once, the sidebar told, a refusal said and undone.
     const notification = useChannelNotification(channelId, channelInfo.data?.channel_info.notification_type, channelInfo.data?.channel_info.ch_name)
     const channelNotification = notification.level
-    const updateNotification = () => notification.choose(getNextNotification(channelNotification))
 
     const dispatch = useDispatch()
     const router = useRouter()
@@ -77,12 +73,6 @@ export function ChannelOptionsDrawer({
     const closeDrawer = () => setOpenState(false)
     const callActive = useSelector((state: RootState) => state.channel.channelCallStatus[channelId]?.active || false) || !!channelInfo.data?.channel_info.ch_call_active
 
-    const notificationDescription =
-        channelNotification === NotificationType.NotificationAll
-            ? "All messages"
-            : channelNotification === NotificationType.NotificationMention
-              ? "Mentions only"
-              : "Muted"
 
     return (
         <Drawer detent="menu" onOpenChange={closeDrawer} open={drawerOpenState}>
@@ -95,15 +85,6 @@ export function ChannelOptionsDrawer({
                 </DrawerHeader>
                 <div className="pb-2">
                     <SheetGroup label="Channel">
-                    {/* An icon like every other row: it had none, so its words
-                        started where the others' icons do, and its bell was a
-                        second button inside the row's own. */}
-                    <DrawerItem
-                        icon={Bell}
-                        label="Notifications"
-                        description={notificationDescription}
-                        onClick={updateNotification}
-                    />
 
                     <DrawerItem
                         icon={Star}
@@ -136,6 +117,7 @@ export function ChannelOptionsDrawer({
                         }}
                     />
                     </SheetGroup>
+                <NotificationChoiceRows level={channelNotification} busy={notification.busy} onChoose={notification.choose} />
 
                     <SheetGroup label="Calls">
                     {/* Calls need a LiveKit server, which the shipped stack does not include.

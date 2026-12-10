@@ -142,19 +142,29 @@ test("at 1280, the keys bring a link or a file in a cell under the frozen column
     })
   const clear = async () => Math.round((await focused()).left - (await g.frozenRight()))
 
+  // Tab walks the grid cell by cell, and a cell's chips are its inside, reached by Enter (V-1152): the cell comes
+  // out as Tab stops on it, and its chip, put under again, comes out as Enter's focus lands on it.
   // Forward from the notes into the link cell, more than half of it under.
   await page.locator('[data-cell="0:1"]').click()
   await g.halfUnder("0:2", 0.6)
   await page.keyboard.press("Tab")
   await expect.poll(async () => (await focused()).cell).toBe("0:2")
-  expect((await focused()).tag).toBe("A")
+  await expect.poll(clear).toBeGreaterThanOrEqual(0)
+  await g.halfUnder("0:2", 0.6)
+  await page.keyboard.press("Enter")
+  await expect.poll(async () => (await focused()).tag).toBe("A")
+  expect((await focused()).cell).toBe("0:2")
   await expect.poll(clear).toBeGreaterThanOrEqual(0)
   // Back from the owner into the files cell, most of it under.
   await page.locator('[data-cell="0:4"]').click()
   await g.halfUnder("0:3", 0.7)
   await page.keyboard.press("Shift+Tab")
   await expect.poll(async () => (await focused()).cell).toBe("0:3")
-  expect((await focused()).tag).toBe("BUTTON")
+  await expect.poll(clear).toBeGreaterThanOrEqual(0)
+  await g.halfUnder("0:3", 0.7)
+  await page.keyboard.press("Enter")
+  await expect.poll(async () => (await focused()).tag).toBe("BUTTON")
+  expect((await focused()).cell).toBe("0:3")
   await expect.poll(clear).toBeGreaterThanOrEqual(0)
   expect(server.writes.filter((w) => w.kind !== "view")).toEqual([])
   await context.close()

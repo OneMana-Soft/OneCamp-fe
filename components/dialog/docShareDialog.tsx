@@ -35,7 +35,8 @@ import {
   AccessCard,
   AccessTile,
   CopyLinkButton,
-  InviteRow,
+  ShareTokenInvite,
+  levelRoles,
   LevelMenu,
   ShareHeading,
   ShareRecordedNote,
@@ -237,7 +238,8 @@ export function DocShareDialog({ dialogOpenState, setOpenState, docId: propDocId
   }
   const quietly = (p: Promise<unknown>) => void p.catch(() => undefined)
 
-  const onInvite = async (picked: InvitePick[], level: GrantLevel, until: string | null) => {
+  const onInvite = async (picked: InvitePick[], role: string, until: string | null) => {
+    const level = role as GrantLevel
     for (const p of picked) {
       if (p.kind === "user") names.current.set(p.id, p.user)
       else teamNames.current.set(p.id, { name: p.name, members: p.members ?? 0 })
@@ -328,11 +330,12 @@ export function DocShareDialog({ dialogOpenState, setOpenState, docId: propDocId
       ) : null}
 
       {canInvite ? (
-        <InviteRow
-          searchPeople={searchPeople}
+        <ShareTokenInvite
+          search={searchPeople}
           teams={teams}
-          levels={full ? ALL : TEAM}
-          defaultLevel="edit"
+          roles={levelRoles(full ? ALL : TEAM)}
+          defaultRole="edit"
+          until
           existing={existing}
           onInvite={onInvite}
           placeholder={full ? "Add people or teams" : "Invite people or teams, up to Can edit"}

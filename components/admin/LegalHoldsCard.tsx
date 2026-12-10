@@ -22,6 +22,7 @@
 
 import * as React from "react"
 
+import { loadEveryMember, type MembersPage } from "@/components/admin/everyMember"
 import { Button } from "@/components/ui/button"
 import { Chip } from "@/components/ui/chip"
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "@/components/ui/combobox"
@@ -73,9 +74,8 @@ import { busyWith } from "@/lib/ui/busyWith"
 import { apiErrorMessage } from "@/lib/utils/apiError"
 import { shortDate, shortDateTime } from "@/lib/utils/date/shortDate"
 import { cn } from "@/lib/utils/helpers/cn"
-import { GetEndpointUrl } from "@/services/endPoints"
 import { RetentionRoutes } from "@/services/endpoints/admin.retention"
-import type { UserListInterfaceResp, UserProfileDataInterface } from "@/types/user"
+import type { UserProfileDataInterface } from "@/types/user"
 
 type Names = ReadonlyMap<string, string>
 type Load = "loading" | "failed" | "ready"
@@ -244,12 +244,13 @@ function Holds({ http, kinds }: { http: RetentionHttp; kinds: RetentionKind[] })
       setState("failed")
     }
   }, [http])
-  // Members are read once for the rows' names and the dialog's people; a failed read is said, with Try again.
+  // Members are read once for the rows' names and the dialog's people; a failed read is said, with Try again. They
+  // come from the admin's members list, every page of it: it keeps deactivated people, as a hold does (the server's
+  // knownPeople), so a hold names a departed person and can be placed on one. /user/allUsers lists live people only.
   const loadMembers = React.useCallback(() => {
     setMembersFailed(false)
-    http
-      .get<UserListInterfaceResp>(GetEndpointUrl.GetAllUser, QUIET)
-      .then((res) => setMembers(res.data.users ?? []))
+    loadEveryMember((url) => http.get<MembersPage>(url, QUIET).then((res) => res.data))
+      .then(setMembers)
       .catch(() => {
         setMembers(null)
         setMembersFailed(true)

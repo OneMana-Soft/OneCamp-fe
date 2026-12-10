@@ -188,12 +188,15 @@ function SwatchGlyph({ hue, className }: { hue: CampHue | null | undefined; clas
 /**
  * The colours as menu choices, each named with its swatch, the current one
  * checked (a check, not a radio's circle). A pick colours the rows at once.
+ * Several rows (`current` undefined, the selection bar's) have no one colour:
+ * nothing is checked and every pick writes, None too. They read as None,
+ * checked, and choosing None to clear them did nothing (UX review 7 Dec, A24).
  */
 export function ColourItems({ ids, current, title }: { ids: string[]; current?: CampHue | null; title?: string }) {
   return (
     <DropdownMenuGroup>
       {HUE_CHOICES.map((c) => {
-        const on = (current ?? null) === c.hue
+        const on = current !== undefined && current === c.hue
         return (
           <DropdownMenuItem
             key={c.name}
@@ -345,7 +348,7 @@ export function DocRowMenu({ doc, canEdit, onAddInside, node, act, className, fo
                     {i.label}
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-44" sideOffset={4}>
-                    <ColourItems ids={[doc.id]} current={node?.color} title={doc.title} />
+                    <ColourItems ids={[doc.id]} current={node?.color ?? null} title={doc.title} />
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               ) : (

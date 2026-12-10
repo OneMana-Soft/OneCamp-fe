@@ -43,6 +43,7 @@ import {
   type WorkloadTask,
 } from "@/lib/workload"
 import { openRightPanel } from "@/store/slice/desktopRightPanelSlice"
+import { openUI } from "@/store/slice/uiSlice"
 import { app_task_path } from "@/types/paths"
 import { ProjectTile } from "@/components/ui/graphics/ProjectTile"
 import { ix } from "@/lib/ui/interactive"
@@ -139,9 +140,28 @@ export function ProjectsWorkload({ projects, compact = false, tools }: { project
   )
   const actions: Actions = {
     openTask,
-    moveLater: (t, n) => {
-      restoreTo.current = t.assignee_uuid || UNASSIGNED
-      void moveLater(t, n)
+    // A move takes the tasks waiting on this one along (shift_dependents), so
+    // one tap moved other people's work: it asks first (UX review A20). The
+    // app's confirm opens through the UI slice, as the projects page beside it
+    // does (ProjectsOverview): hooks/useConfirm, new to the page, re-cut the
+    // app's shared chunks (9 Dec 2026).
+    moveLater: (t, n = 1) => {
+      const by = n === 1 ? "a week" : `${n} weeks`
+      dispatch(
+        openUI({
+          key: "confirmAlert",
+          data: {
+            title: `Move “${t.task_name}” ${by} later?`,
+            description: `Its dates move by ${by}, and the tasks waiting on it move along as far as they must. Everyone on those tasks sees the new dates.`,
+            confirmText: "Move it",
+            destructive: false,
+            onConfirm: () => {
+              restoreTo.current = t.assignee_uuid || UNASSIGNED
+              void moveLater(t, n)
+            },
+          },
+        }),
+      )
     },
     giveTo: (t, p) => {
       restoreTo.current = t.assignee_uuid || UNASSIGNED

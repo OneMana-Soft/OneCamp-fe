@@ -134,7 +134,8 @@ function CommentThread({
   }
 
   return (
-    <div className="flex max-h-[60vh] flex-col">
+    // Never taller than the comments layer its card sits in (--pin-card-max, boardComments' PinCard): its messages scroll.
+    <div className="flex max-h-[min(60vh,var(--pin-card-max,60vh))] flex-col">
       <div className="flex h-11 items-center justify-between px-3">
         <span className="text-ui-sm font-medium text-ink">{comment.resolved ? "Resolved" : "Comment"}</span>
         <div className="flex items-center gap-1" data-touch-group="24">

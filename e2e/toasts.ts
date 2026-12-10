@@ -17,6 +17,9 @@ export function toast(page: Page, words: string): Locator {
 /** The toast list itself, for counting what is on it. */
 export const toastRegion = (page: Page): Locator => page.getByRole("region", { name: "Notifications (Alt+T)", exact: true })
 
+/** A toast's description, read on its card (a toast found by its title): its words whole, its lines, its box. */
+export const toastDescription = (card: Locator): Locator => card.locator(".toast-desc")
+
 /**
  * That no toast says `words`, in part (no toast at all, without them), counted once after `settle` ms. A toast stays 6 s, so a
  * retrying toHaveCount(0) passes once it has gone and can't fail (V-410). A failed write's shared toast comes a task

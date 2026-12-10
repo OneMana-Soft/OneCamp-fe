@@ -3,6 +3,7 @@
 // carries the choice and says why a join or the call ended (CALL-BUG-1, 11);
 // an instant meeting has a page its creator can come back to, with no Record
 // (CALL-BUG-9, 17).
+import type { ReactElement } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
@@ -35,7 +36,7 @@ vi.mock("@/components/livekit/VideoConference", () => ({
 }))
 
 const router = { push: vi.fn(), replace: vi.fn(), back: vi.fn() }
-vi.mock("next/navigation", () => ({ useRouter: () => router }))
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/app/meet/m/meeting-1" }))
 // The dock's Chat follows split view (callChat.test); these pages test the call itself.
 vi.mock("@/components/livekit/callChat", () => ({ useCallChat: () => ({}) }))
 vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => vi.fn() }))
@@ -117,14 +118,16 @@ describe("CALL-BUG-12: a channel call says what it is doing before Join", () => 
 
   // HU13: Invite, beside the call's other pills, for someone in it who may
   // let people in; never for anyone else.
-  it("offers Invite to someone who may let people in, and to nobody else", async () => {
+  it("offers Invite to someone who may let people in, and to nobody else; Ring (V-1436) to anyone in a channel's call", async () => {
     for (const [can, offered] of [[["mute", "admit"], true], [[], false]] as const) {
       reads[current] = { data: { data: { ...state.data, you: { role: "host", can } } } }
       post.mockResolvedValueOnce({ data: { data: { token: "tok" } } })
       render(<CallView kind="channel" id="c1" onLeave={() => {}} />)
       await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join now" })))
       await waitFor(() => expect(screen.getByTestId("conference")).toBeInTheDocument())
-      expect(!!conference.extraStatus).toBe(offered)
+      // The pills, by their props: Ring's (channelId, selfId, session), Invite's (callRef).
+      const pills = (conference.extraStatus as ReactElement<{ children: (ReactElement<object> | undefined)[] }>).props.children.filter((p) => p !== undefined)
+      expect(pills.map((p) => Object.keys(p!.props).sort().join())).toEqual(offered ? ["channelId,selfId,session", "callRef"] : ["channelId,selfId,session"])
       cleanup()
     }
   })

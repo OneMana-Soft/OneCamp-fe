@@ -158,4 +158,17 @@ describe("a generated mind map", () => {
     expect(tag("lost").parent).toBe("g__c")
     expect(out.filter((e) => e.type === "arrow").map((e) => e.customData.mindMap.child)).toEqual(["g__a", "g__b", "g__a1", "g__lost"])
   })
+
+  // V-1511: a mind map with only its central topic has no edges, and a server before 24 Nov 2026 sends them as null.
+  it("with only its central topic, and edges: null, is drawn: the topic as the root, no connectors", async () => {
+    const { mindMapOf } = await import("./mindMap")
+    const graph = { nodes: [{ id: "c", label: "Plan", x: 0, y: 0 }], edges: null as never }
+    const out = mindMapOf(graph, { id: (x) => `g__${x}`, map: "g", dx: 10, font: 6 }) as { id: string; type: string; customData: { mindMap: Record<string, unknown> } }[]
+    expect(out.find((e) => e.id === "g__c")?.customData.mindMap).toEqual({ map: "g", parent: null })
+    expect(out.filter((e) => e.type === "arrow")).toEqual([])
+  })
+
+  it("with only its central topic, and edges: null, gives AI expand no children rather than throwing", () => {
+    expect(expandLabels({ nodes: [{ id: "c", label: "Centre" }], edges: null as never })).toBeNull()
+  })
 })

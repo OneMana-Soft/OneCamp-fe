@@ -68,6 +68,16 @@
   font-size: 0.875rem;
   line-height: 1.375rem;
 }
+/* Being written on a touch screen, the text stays 16px, as every editor's
+   does (minimal-tiptap/styles/index.css): at 14px iOS zoomed the page as the
+   doc took focus (app/fieldZoomGuard.test.ts). */
+@media (pointer: coarse) {
+  .doc-measure:has(> [data-doc-small]) .doc-editor .ProseMirror[contenteditable="true"],
+  .doc-measure:has(> [data-doc-small]) .doc-editor .ProseMirror[contenteditable="true"] p {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+}
 .doc-measure:has(> [data-doc-small]) .doc-editor .ProseMirror h1 {
   font-size: 1.625rem;
   line-height: 2.125rem;

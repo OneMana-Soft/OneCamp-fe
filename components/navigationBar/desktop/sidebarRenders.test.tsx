@@ -14,6 +14,7 @@ import { renderAtAddress } from "@/lib/testing/nextAddress"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { MediaQueryProvider } from "@/context/MediaQueryContext"
 import { DesktopNavigationBar } from "./desktopNavigationBar"
+import type { ChatSection } from "@/types/chatSection"
 
 // H1, "the shell holds still" (FLUIDITY-LEAD-11, 5 Nov 2026). On a profiling
 // build of beta 3750d5b14 every move drew the shell, and the sidebar with it:
@@ -56,10 +57,11 @@ vi.mock("next/link", () => ({
   }),
 }))
 vi.mock("@/components/navigationBar/tablet/useShellBand", () => ({ useShellBand: () => "desktop", usePanelPlacement: () => "beside" }))
-vi.mock("@/hooks/useHydrateUserSidebar", () => {
-  const answer = { data: { data: { user_uuid: "a1110000-0000-4000-8000-000000000001", user_name: "Me", user_is_admin: false, user_overdue_task_count: 0 } } }
-  return { useHydrateUserSidebar: () => answer }
-})
+// The sidebar's answer; a test with sections puts them on it (chat_sections), where the sidebar reads them.
+const { sidenav } = vi.hoisted(() => ({
+  sidenav: { answer: { data: { data: {} as Record<string, unknown> } } },
+}))
+vi.mock("@/hooks/useHydrateUserSidebar", () => ({ useHydrateUserSidebar: () => sidenav.answer, useSidenav: () => sidenav.answer }))
 vi.mock("@/hooks/useLater", async (orig) => ({ ...(await orig<object>()), useLaterList: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useNudgeCount", () => ({ useNudgeCount: () => 0 }))
 // Recent boards (miro-46): nothing opened yet, so no section to draw.
@@ -84,6 +86,16 @@ vi.mock("@/components/error/OfflineNotice", async (orig) => {
   return { ...real, FootPill: await stand(real.FootPill, "FootPill") }
 })
 vi.mock("@/components/docTree/DocsTreeGroups", async (orig) => ({ ...(await orig<object>()), default: await stand(undefined, "DocsTreeGroups") }))
+// The sidebar sections' lazy chunk (components/navigationBar/sections) comes only when a test lets it.
+const { sectionsChunk } = vi.hoisted(() => {
+  let open = () => {}
+  const came = new Promise<void>((r) => (open = r))
+  return { sectionsChunk: { came, open: () => open() } }
+})
+vi.mock("@/components/navigationBar/sections/SectionMenus", async (orig) => {
+  await sectionsChunk.came
+  return orig<object>()
+})
 
 afterEach(cleanup)
 
@@ -131,9 +143,15 @@ function Frame() {
   )
 }
 
-async function sidebarAt(url: string) {
-  const at = renderAtAddress(
-    <Provider store={store()}>
+// The store the sidebar last drew from, so a test can send it what the socket would (a message).
+let lastStore: ReturnType<typeof store>
+
+function drawSidebar(url: string, chatSections: ChatSection[] = []) {
+  sidenav.answer = {
+    data: { data: { user_uuid: "a1110000-0000-4000-8000-000000000001", user_name: "Me", user_is_admin: false, user_overdue_task_count: 0, chat_sections: chatSections } },
+  }
+  return renderAtAddress(
+    <Provider store={(lastStore = store())}>
       <MediaQueryProvider>
         <TooltipProvider>
           <Frame />
@@ -142,6 +160,10 @@ async function sidebarAt(url: string) {
     </Provider>,
     url,
   )
+}
+
+async function sidebarAt(url: string) {
+  const at = drawSidebar(url)
   // The docs tree's chunk, the sidebar's settle timer and what follows its first draw.
   await act(async () => {
     await new Promise((r) => setTimeout(r, 50))
@@ -152,6 +174,8 @@ async function sidebarAt(url: string) {
   return at
 }
 
+// The channels a section lists, by the id its rows link to.
+const inSection = (title: string) => [...document.querySelectorAll(`section[data-section="${title}"] a`)].map((a) => a.getAttribute("href")?.split("/").pop())
 const current = () => [...document.querySelectorAll('aside [aria-current="page"]')].map((a) => a.textContent?.trim())
 const SIDEBAR = ["SideNav", "NavSection", "SideNavLink", "PrimaryNav", "PrimaryRow", "MoreNav", "SidebarHeader", "SidebarSearchRow", "SidebarFoot", "FootPill", "DocsNav", "DocsTreeGroups"]
 const sidebarDraws = () => SIDEBAR.reduce((a, n) => a + renders.of(n), 0)
@@ -187,5 +211,108 @@ describe("the sidebar holds still", () => {
     // general's row, twice: once current, once for its chip's fade.
     expect(renders.of("SideNavLink"), renders.top()).toBeLessThanOrEqual(2)
     for (const n of ["SidebarHeader", "SidebarSearchRow", "SidebarFoot", "DocsNav", "DocsTreeGroups"]) expect(renders.of(n), `${n}: ${renders.top()}`).toBe(0)
+  })
+})
+
+// CHAT-B1-3 (main's size ruling, 6 Dec 2026): the sections' code is a lazy
+// chunk the sidebar asks for when it mounts. A person with none never waits
+// for it; a person with sections sees the loading rows until it is in, and
+// then the sidebar as it stays, never the plain lists first (e2e/chatSections
+// records the rows from the first paint on a real build).
+describe("the sidebar sections' code", () => {
+  const skeleton = () => document.querySelector("[data-sidebar-skeleton]")
+  const clients: ChatSection = {
+    chat_section_uuid: "e6660000-0000-4000-8000-000000000001",
+    chat_section_name: "Clients",
+    chat_section_rule: "",
+    chat_section_only_here: false,
+    chat_section_collapsed: false,
+    chat_section_channels: [{ ch_uuid: GENERAL }],
+    chat_section_dms: [],
+  } as ChatSection
+
+  it("draws a person with no sections the plain lists at once, while the code is still coming", async () => {
+    drawSidebar("/app/home")
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(skeleton()).toBeNull()
+    expect(screen.getByRole("link", { name: "general" })).toBeTruthy()
+    expect(inSection("Channels")).toEqual(expect.arrayContaining([GENERAL, DESIGN]))
+  })
+
+  it("holds a person with sections on the loading rows until the code is in, then draws their sections in place", async () => {
+    drawSidebar("/app/home", [clients])
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(skeleton()).not.toBeNull()
+    expect(screen.queryByRole("link", { name: "general" })).toBeNull()
+
+    await act(async () => {
+      sectionsChunk.open()
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    await waitFor(() => expect(skeleton()).toBeNull())
+    expect(inSection("Clients")).toEqual([GENERAL])
+    expect(inSection("Channels")).toEqual([DESIGN])
+  })
+})
+
+// CHAT-B1-6 (CR-847's first item): a person with sections, the sections' code
+// in, holds still as one without does. Each section's rows keep their array
+// while they are the same rows (laySidebar), so opening a channel or a message
+// draws only the sections whose rows changed, not every section the person has.
+describe("the sidebar holds still with sections", () => {
+  const clients = {
+    chat_section_uuid: "e6660000-0000-4000-8000-000000000002",
+    chat_section_name: "Clients",
+    chat_section_rule: "",
+    chat_section_only_here: false,
+    chat_section_collapsed: false,
+    chat_section_channels: [{ ch_uuid: DESIGN }],
+    chat_section_dms: [],
+  } as ChatSection
+  const unread = {
+    chat_section_uuid: "e6660000-0000-4000-8000-000000000003",
+    chat_section_name: "",
+    chat_section_rule: "unread",
+    chat_section_only_here: false,
+    chat_section_collapsed: false,
+  } as ChatSection
+
+  async function sectionsAt(url: string) {
+    sectionsChunk.open()
+    const at = drawSidebar(url, [clients, unread])
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    await waitFor(() => expect(document.querySelector("[data-sidebar-skeleton]")).toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-stub="DocsTreeGroups"]')).not.toBeNull())
+    // What follows the sections' first draw settles before the count starts.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(inSection("Clients")).toEqual([DESIGN])
+    expect(inSection("Unread")).toEqual([DESIGN])
+    expect(inSection("Channels")).toEqual([GENERAL])
+    return at
+  }
+
+  it("draws one section when a channel opens: Channels, not Clients or Unread", async () => {
+    const at = await sectionsAt("/app/inbox")
+    renders.reset()
+    act(() => at.go(`/app/channel/${GENERAL}`))
+    expect(current()).toContain("general")
+    expect(renders.of("NavSection"), renders.top()).toBeLessThanOrEqual(1)
+  })
+
+  it("draws two sections when a message comes into general: Channels and Unread, which takes it", async () => {
+    await sectionsAt("/app/inbox")
+    renders.reset()
+    act(() => void lastStore.dispatch(userSlice.actions.incrementUserChannelUnread({ ch_uuid: GENERAL })))
+    expect(inSection("Unread")).toEqual(expect.arrayContaining([GENERAL, DESIGN]))
+    expect(inSection("Clients")).toEqual([DESIGN])
+    expect(renders.of("NavSection"), renders.top()).toBeLessThanOrEqual(2)
   })
 })

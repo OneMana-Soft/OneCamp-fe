@@ -58,6 +58,8 @@ vi.mock("@/services/commandService", () => ({
       ? {
           response_type: "ephemeral",
           trigger_id: req.trigger_id,
+          // Sealed for the one person it is shown to (business/Cards): its Send goes back with this.
+          card_token: `sealed:${req.trigger_id}`,
           blocks: [
             { type: "image", image_url: GIF, alt_text: "launch" },
             {
@@ -70,14 +72,16 @@ vi.mock("@/services/commandService", () => ({
           ],
         }
       : { response_type: "ephemeral", client_action: { type: "post_message", payload: { text: `${req.text} ¯\\_(ツ)_/¯` } } },
-  // The card's Send: the GIF to post, replacing the card.
-  interactCommand: async (req: { trigger_id: string }) => ({
+  newTriggerID: () => "trigger-1",
+}))
+vi.mock("@/services/cardPressService", () => ({
+  // The card's Send (POST /cards/act with the card's token): the GIF to post, replacing the card, whose trigger the server answers with.
+  pressCard: async (token: string) => ({
     response_type: "ephemeral",
     replace_original: true,
-    trigger_id: req.trigger_id,
+    trigger_id: token.replace(/^sealed:/, ""),
     client_action: { type: "post_message", payload: { html: GIF_HTML } },
   }),
-  newTriggerID: () => "trigger-1",
 }))
 
 // jsdom lays nothing out: ProseMirror measures ranges as it scrolls the caret into view.

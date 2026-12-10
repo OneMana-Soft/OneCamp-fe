@@ -10,9 +10,14 @@
  * its title, where it came from and when it was saved, and the reminder pill
  * on the right. Hover shows Done, Remind and Remove. Done springs a moss check
  * over the lead, holds, and slides the row out (resolve) with an Undo.
+ *
+ * Its keys, with a row focused, as Home's needs list has them: E marks it
+ * done, Backspace or Delete removes it, J and K (or the arrows) move between
+ * rows, Enter and O open one. The tools promised E and ⌫ in their tips and no
+ * key did anything until 8 Dec 2026 (UX-REVIEW 7 Dec A30).
  */
 import Link from "next/link"
-import { useCallback, useRef, useState, type ReactNode } from "react"
+import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 
 import { ToastAction } from "@/components/ui/toast"
 import { useToast } from "@/hooks/use-toast"
@@ -32,6 +37,7 @@ import { reminderPill, type ReminderTone } from "@/lib/utils/later"
 import { relativeTime } from "@/lib/utils/relativeTime"
 import { optimistic } from "@/lib/optimistic"
 import { LocalizedErrorBoundary } from "@/components/error/LocalizedErrorBoundary"
+import { rowListKey } from "@/lib/rowListKey"
 import { useResolve } from "@/lib/hub/motion"
 import { cn } from "@/lib/utils/helpers/cn"
 import { SaveForLaterButton } from "@/components/later/SaveForLater"
@@ -69,6 +75,11 @@ function leadFor(item: LaterItem): ReactNode {
       return <LayoutDashboard className="size-4 text-ink-3" />
     // "Remind me" from the assistant (CAL-BUG-6): a reminder, not a thing saved.
     case "reminder":
+      return <Bell className="size-4 text-ink-3" />
+    // A notice snoozed from the Inbox (linear-45): it comes back there, unread. Bell, a notice's mark, is an icon
+    // Later's entry already loads; Inbox reaches Later's chunks only through the layout, and drawing it here moved
+    // its shared layout bucket (TABLE-282:100-118; app/inboxSnoozeLazy.test's icon row).
+    case "inbox":
       return <Bell className="size-4 text-ink-3" />
     default:
       return <Bookmark className="size-4 text-ink-3" />
@@ -255,7 +266,7 @@ export function LaterItems({ state }: { state: "open" | "done" }) {
     </LocalizedErrorBoundary>
   )
   return (
-    <div ref={list}>
+    <div ref={list} data-later-list="">
       {dueItems.length ? (
         <div data-later-group="" data-flip-key="h:due" className="flex h-7 items-center pl-12 pr-4 text-meta font-medium text-ink-3">
           Due
@@ -301,9 +312,30 @@ function LaterRow({
   }
   const meta = [item.context, done && item.done_at ? `done ${relativeTime(item.done_at)}` : `saved ${relativeTime(item.created_at)}`].filter(Boolean).join(" · ")
 
+  // E done (Saved only), Backspace or Delete remove, then the list's keys: only with the row itself focused,
+  // never from a control inside it. The focus goes on to the next row as this one leaves.
+  const keys = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return
+    const rows = [...(e.currentTarget.closest("[data-later-list]")?.querySelectorAll<HTMLElement>("[data-later-row]") ?? [])]
+    const at = rows.indexOf(e.currentTarget)
+    const k = e.key.toLowerCase()
+    // A held key repeats, and the focus has gone on to the next row: it would be removed too, and the next.
+    if (e.repeat && (k === "e" || k === "backspace" || k === "delete")) return e.preventDefault()
+    const act = (fn: (item: LaterItem) => void) => {
+      ;(rows[at + 1] ?? rows[at - 1])?.focus()
+      fn(item)
+    }
+    if (k === "e" && !done) act(onDone)
+    else if (k === "backspace" || k === "delete") act(onRemove)
+    else if (!rowListKey(e, rows)) return
+    e.preventDefault()
+  }
+
   return (
     <HubRow
       data-later-row=""
+      tabIndex={0}
+      onKeyDown={keys}
       data-hue={hueOf(item)}
       // Opens through its title, stretched over the row (SH-32).
       opens

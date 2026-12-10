@@ -100,6 +100,17 @@ describe("writing a formula", () => {
     expect(box().value).toBe("IF(")
   })
 
+  it("offers other rows' columns: ALL and the conditional totals, typed or listed (claude-sheets-03)", () => {
+    render(<Editing />)
+    expect(screen.getByText(/a whole column, with ALL/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Show functions" }))
+    expect(screen.getByText("Other rows")).toBeTruthy()
+    fireEvent.click(screen.getByTitle(`SUMIF(ALL({Status}), "Done", ALL({Price}))`))
+    expect(box().value).toBe("SUMIF(")
+    fireEvent.change(box(), { target: { value: "{Price} / SUM(AL", selectionStart: 16, selectionEnd: 16 } })
+    expect(screen.getByRole("option", { name: /ALL/ })).toBeTruthy()
+  })
+
   it("colours what is typed: fields as pills, functions, text and numbers in the camp inks", () => {
     render(<Editing initial={'IF({Paid}, "Paid", 2)'} />)
     const editor = document.querySelector("[data-formula-editor]") as HTMLElement

@@ -14,11 +14,17 @@ export function cellOf(thread: Pick<ThreadView, "anchor">): string | null {
 
 /** Where a thread is, in words: "On this row", "On Status", or a column since deleted. */
 export function threadPlace(thread: Pick<ThreadView, "anchor">, fields: Pick<TableField, "id" | "name">[]): string {
-  const field = cellOf(thread)
+  return fieldPlace(cellOf(thread), fields)
+}
+
+/** Where a thread on field's cell is, in words ("On Status"); null or "" for the row's own: "On this row". Pure. */
+export function fieldPlace(field: string | null, fields: Pick<TableField, "id" | "name">[]): string {
   if (!field) return "On this row"
   const f = fields.find((x) => x.id === field)
   return f ? `On ${f.name}` : "On a deleted column"
 }
+
+export { commentsLabel } from "./commentsLabel"
 
 /**
  * How many comments a row's open threads hold, in all and on each cell: what

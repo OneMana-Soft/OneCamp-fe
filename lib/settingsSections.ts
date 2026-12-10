@@ -10,7 +10,7 @@
  */
 
 import type { LucideIcon } from "lucide-react"
-import { Bell, Bot, Key, Plug, Sparkles, Zap } from "lucide-react"
+import { Bell, Bot, Key, Plug, Smile, Sparkles, Zap } from "lucide-react"
 import type { MarkHue } from "@/components/ui/graphics/hues"
 import { AREA_HUE } from "@/lib/areas"
 import { CAP_AGENT_MANAGE, CAP_WORKFLOW_MANAGE } from "@/services/capabilityService"
@@ -40,6 +40,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "Connectors",
     description: "Your Gmail, Google Calendar and GitHub accounts.",
     icon: Plug,
+    hue: "ink",
+  },
+  {
+    href: "/app/settings/emoji",
+    label: "Custom emoji",
+    description: "Your workspace's own emoji: add one, and delete the ones you added.",
+    icon: Smile,
     hue: "ink",
   },
   {

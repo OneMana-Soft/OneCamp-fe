@@ -34,7 +34,7 @@ describe('the doc registry contract (D-14)', () => {
     registry.registerBlock({ id: 'contract-block', editors: ['doc', 'guest'], edition: 'both', schema: [{ kind: 'node', name: 'contractBlock', attrs: [] }] })
     registry.registerAction({ id: 'contract-action', label: 'Contract', group: 'g', surfaces: ['blockMenu'], edition: 'both', run: () => {} })
     registry.registerPanel({ kind: 'contract-panel', title: 'Contract', edition: 'both', load })
-    registry.registerDialog({ id: 'contract-dialog', edition: 'both', load })
+    registry.registerDialog({ id: 'contract-dialog', what: 'the contract dialog', edition: 'both', load })
     registry.registerSlot({ slot: 'gutter', id: 'contract-slot', edition: 'both', load })
 
     const aiFree = { ai: false }

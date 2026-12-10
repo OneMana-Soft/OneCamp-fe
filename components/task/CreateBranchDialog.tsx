@@ -22,14 +22,13 @@ interface Props {
 export default function CreateBranchDialog({ open, onOpenChange, onSuccess, taskId, taskName }: Props) {
   const { toast } = useToast()
   const post = usePost()
-  const [branchName, setBranchName] = useState("")
+  // The suggested name is there as the dialog mounts: the app's overlays
+  // mount it already open (UnifiedUIManager), and Radix never calls
+  // onOpenChange(true) for that, so a name seeded there never came and the
+  // field stood empty under "We've auto-generated a name" (UX review 7 Dec, A23).
+  const [branchName, setBranchName] = useState(() => taskBranchName(taskId, taskName))
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  const handleOpen = () => {
-    setBranchName(taskBranchName(taskId, taskName))
-    setError(null)
-  }
 
   const handleClose = () => {
     setBranchName("")
@@ -68,7 +67,7 @@ export default function CreateBranchDialog({ open, onOpenChange, onSuccess, task
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose(); else handleOpen() }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose() }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

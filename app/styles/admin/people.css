@@ -369,8 +369,14 @@
     border: 0;
     background: transparent;
     outline: none;
-    font-size: 14px;
+    /* 16px, so iOS doesn't zoom the page as it takes focus; 14px with a mouse
+       (app/fieldZoomGuard.test.ts). It was 14px everywhere: the Invite people
+       sheet zoomed the page the moment it opened (UX-REVIEW 7 Dec A15). */
+    font-size: 16px;
     color: var(--ink);
+  }
+  @media (pointer: fine) {
+    .invite-field input { font-size: 14px; }
   }
   .invite-chip {
     display: inline-flex;

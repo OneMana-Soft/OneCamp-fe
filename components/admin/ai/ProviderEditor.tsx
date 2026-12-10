@@ -225,6 +225,17 @@ const EditProviderRow: React.FC<EditProps> = (props) => {
     }
   }
 
+  // Clearing deletes the stored key, and every model on this provider stops
+  // working until a new one is saved, so it asks first (UX review A20).
+  const askClearKey = () =>
+    confirm({
+      title: `Clear the API key for ${provider.label}?`,
+      description: "The stored key is deleted, and every model that uses this provider stops working until a new key is saved.",
+      confirmText: "Clear API key",
+      destructive: true,
+      onConfirm: () => clearKey(),
+    })
+
   const clearKey = async () => {
     setBusy(true)
     try {
@@ -378,7 +389,7 @@ const EditProviderRow: React.FC<EditProps> = (props) => {
                   }
                 />
                 {(provider.has_api_key || keyUnreadable) && (
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={clearKey}>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={askClearKey}>
                     clear
                   </Button>
                 )}

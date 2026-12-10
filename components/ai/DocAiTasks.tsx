@@ -14,8 +14,8 @@
 
 import * as React from "react"
 import type { Editor } from "@tiptap/core"
-import { useFetch } from "@/hooks/useFetch"
-import { GetEndpointUrl } from "@/services/endPoints"
+import { useProjectsForNewTask } from "@/hooks/useProjectsForNewTask"
+import { ProjectsForNewTaskNote } from "@/components/task/ProjectsForNewTaskNote"
 import { findBlock } from "@/components/docEditor/registry/commandBus"
 import { toast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils/helpers/cn"
@@ -24,13 +24,6 @@ import { Calendar, Check, Loader2, User } from "@/lib/icons"
 import { findDocTasks, makeDocTasks, type DocTask, type DocTasksMade } from "@/lib/ai/docAIApi"
 import { apiErrorMessage } from "@/lib/utils/apiError"
 
-interface ProjectOption {
-  project_uuid: string
-  project_name: string
-  project_deleted_at?: string
-}
-
-const live = (s?: string) => !s || s.startsWith("0001-01-01") || s.startsWith("1970-01-01")
 
 /** Each made task's chip at the end of its line, in one transaction. */
 function insertTaskChips(editor: Editor, made: DocTasksMade["tasks"]) {
@@ -61,8 +54,9 @@ export function DocAiTasks({ editor, docId, onDone }: { editor: Editor; docId: s
   const [projectId, setProjectId] = React.useState("")
   const [docProject, setDocProject] = React.useState("")
 
-  const { data } = useFetch<{ data: ProjectOption[] }>(GetEndpointUrl.projectListByAdminUID)
-  const projects = React.useMemo(() => (data?.data ?? []).filter((p) => live(p.project_deleted_at)), [data])
+  // The projects you may add tasks to, a member's as well as an admin's; never an archived one (UX-PROJECTS-H2).
+  const { projects: listed, status: projectsStatus, retry: retryProjects } = useProjectsForNewTask()
+  const projects = React.useMemo(() => listed ?? [], [listed])
 
   // The doc's own project first, when the person may add tasks to it,
   // whichever of the two answers comes first.
@@ -198,7 +192,7 @@ export function DocAiTasks({ editor, docId, onDone }: { editor: Editor; docId: s
           {phase === "making" ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Check className="size-3.5" aria-hidden="true" />}
           {count === 1 ? "Make 1 task" : `Make ${count} tasks`}
         </button>
-        {projects.length === 0 && data && <p className="basis-full text-meta text-ink-3">You aren&apos;t an admin of any project, so there&apos;s nowhere to make tasks.</p>}
+        <ProjectsForNewTaskNote status={projectsStatus} none={projects.length === 0} retry={retryProjects} className="basis-full" />
         {error && (
           <p className="basis-full text-meta text-danger-ink" role="alert">
             {error}

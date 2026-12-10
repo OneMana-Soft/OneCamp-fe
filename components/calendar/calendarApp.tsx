@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { addDays, addMonths, format, isSameDay, isSameMonth, parseISO, startOfWeek } from "date-fns";
 import { CalendarDays, ChevronLeft, ChevronRight, ListTodo, Plus, Search, SlidersHorizontal, Sparkles, X } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { useFetch, useFetchOnlyOnce } from "@/hooks/useFetch";
 import { usePreferences } from "@/lib/preferences/usePreference";
 import { useCalendarLive } from "@/lib/calendar/liveEvent";
 import { useAssignedTasks } from "@/hooks/useAssignedTasks";
+import { useCalendarRange } from "@/hooks/useCalendarRange";
 import { OWN_ERRORS } from "@/lib/axiosInstance";
 import { usePost } from "@/hooks/usePost";
 import { useToast } from "@/hooks/use-toast";
@@ -283,11 +284,13 @@ export function CalendarApp() {
     const { start: gridStart, end: gridEnd } = useMemo(() => asked, [`${+asked.start}-${+asked.end}`]);
     const rangeQuery = `startDate=${gridStart.toISOString()}&endDate=${gridEnd.toISOString()}`;
     const keep = { keepPreviousData: true };
-    // The calendar says a failed load itself (over the grid, with Try
-    // again), so the global error toast stays quiet: it doubled the message.
-    const { data: eventsRes, isLoading: isLoadingEvents, isError: eventsError, mutate: mutateEvents } = useFetch<GetEventsResponse>(
-        `${GetEndpointUrl.GoogleCalendarEvents}?${rangeQuery}`, undefined, keep, OWN_ERRORS
-    );
+    // Your events, read by month (gcal-10): a step or a view inside months
+    // already read asks for nothing. The last answer stays while the next
+    // loads, and a failure is said over the grid (with Try again), not in a
+    // toast: it doubled the message.
+    const ownRange = useMemo(() => ({ start: gridStart, end: gridEnd }), [gridStart, gridEnd]);
+    const { events: ownEvents, status: eventsStatus, answered: eventsAnswered, error: eventsError, mutate: mutateEvents } = useCalendarRange(ownRange);
+    const isLoadingEvents = eventsStatus === "loading";
     // An event changed elsewhere: the lists over its window read again (head A).
     useCalendarLive();
     // Every task of the grid, page by page: it asked for 100 and showed them as the month (FE-F-1).
@@ -345,7 +348,7 @@ export function CalendarApp() {
     const showTasks = !hidden.includes("tasks");
     const otherEvents = others?.events;
     // Google all-day events are placed by their dates from here on (CAL-BUG-2).
-    const allEvents = useMemo(() => placeAllByDates([...(eventsRes?.data || []), ...(otherEvents || [])]), [eventsRes, otherEvents]);
+    const allEvents = useMemo(() => placeAllByDates([...ownEvents, ...(otherEvents || [])]), [ownEvents, otherEvents]);
     // Each calendar's events as its row says (A6).
     const events = useMemo(() => {
         const shown = allEvents.filter((e) => (e.event_uuid.startsWith("gcal-") ? showGoogle : !!others || showEvents));
@@ -411,12 +414,21 @@ export function CalendarApp() {
         }
         goTo(stepAnchor(shownView, anchor, s, choices));
     }, [deskAgenda, agendaWindow, shownView, anchor, goTo, choices]);
+    const [wanted] = useState(wantStore);
     const pickView = useCallback((v: CalendarView) => {
+        wanted.set(v);
         setView(v);
         setViewChosen(true);
         setAgendaPage(null);
         setSelected(null);
-    }, []);
+    }, [wanted]);
+    const switchView = useCallback((v: CalendarView) => {
+        const code = v === "month" ? Month : v === "agenda" ? Agenda : v === "year" ? Year : null;
+        wanted.set(v);
+        const show = () => void (wanted.get() === v && startTransition(() => pickView(v)));
+        if (code) void code.warm().then(show, show);
+        else show();
+    }, [pickView, wanted]);
     /**
      * The full dialog, empty or with what it opens on. Its chunk is asked for
      * each time: one that failed to load (offline for a moment) loads now, and
@@ -739,12 +751,12 @@ export function CalendarApp() {
                 const title = document.querySelector<HTMLElement>("[data-calendar-header] [data-period-title]");
                 return !!title && took(() => setGoToAt(title));
             },
-            day: () => took(() => pickView("day")),
-            week: () => took(() => pickView("week")),
-            month: () => took(() => pickView("month")),
-            agenda: () => took(() => pickView("agenda")),
+            day: () => took(() => switchView("day")),
+            week: () => took(() => switchView("week")),
+            month: () => took(() => switchView("month")),
+            agenda: () => took(() => switchView("agenda")),
             custom: () => took(() => pickView("custom")),
-            year: () => took(() => pickView("year")),
+            year: () => took(() => switchView("year")),
             newEvent: () => took(newEvent),
             open: () => {
                 const it = picked();
@@ -780,7 +792,6 @@ export function CalendarApp() {
 
     const titles = useMemo(() => (deskAgenda ? agendaTitles(agendaWindow) : periodTitles(shownView, anchor, choices)), [deskAgenda, agendaWindow, shownView, anchor, choices]);
     const unit = shownView === "custom" ? spanWords(choices.span) : shownView === "day" || shownView === "week" || shownView === "year" ? shownView : "month";
-    const viewIndex = VIEWS.findIndex((v) => v.id === shownView);
     const stepBy = useStableCallback(step);
     const toToday = useStableCallback(() => goTo(new Date()));
     const periodKey = `${shownView}:${deskAgenda ? dayKey(agendaWindow.from) : shownView === "month" ? monthKey : dayKey(shown.start)}`;
@@ -896,9 +907,69 @@ export function CalendarApp() {
         setOptionsOpen(false);
         requestAnimationFrame(() => window.print());
     }, []);
-    const ownEvents = eventsRes?.data;
-    const otherLayer = useMemo(() => <OtherLayer.View fallback={null} render={(m) => <m.default from={gridStart} to={gridEnd} own={ownEvents} onChange={setOthers} weekCount={weekCount} />} />, [gridStart, gridEnd, ownEvents, weekCount]);
+    const otherLayer = useMemo(() => <OtherLayer.View fallback={null} render={(m) => <m.default from={gridStart} to={gridEnd} own={eventsAnswered ? ownEvents : undefined} onChange={setOthers} weekCount={weekCount} />} />, [gridStart, gridEnd, ownEvents, eventsAnswered, weekCount]);
     const openPanel = calendarsOpen ? panel : null;
+    const calendarsButton = useMemo(
+        () =>
+            !railShown ? (
+            <Popover open={calendarsOpen} onOpenChange={setCalendarsOpen}>
+                <PopoverTrigger asChild>
+                    <Button variant="ghost" size="sm" data-calendars-trigger="" aria-label={syncNote ? `Calendars, ${syncNote}` : "Calendars"} onPointerEnter={ahead(Calendars)} onFocus={ahead(Calendars)}>
+                        {/* Google or Outlook stopped answering (C9, B7): a danger dot; one that can't be read (gcal-18): amber. */}
+                        <span className="relative flex">
+                            <CalendarDays />
+                            {syncTone ? <span aria-hidden="true" {...{ [syncTone === "danger" ? "data-sync-broken" : "data-sync-stale"]: "" }} className={cn("absolute -right-0.5 -top-0.5 size-1.5 rounded-full ring-2 ring-sheet", syncTone === "danger" ? "bg-destructive" : "bg-warning")} /> : null}
+                        </span>
+                        {/* On a narrow sheet the icon and its colours carry it, so the period keeps its room. */}
+                        <span className="hidden @[61rem]/calhead:inline">Calendars</span>
+                        {/* The calendars on show, as the grid draws them: yours, and Google's events in Google's
+                            (Outlook's move brings calendars of your own, each in its own hue: DESIGN-BUILD-118 F2). */}
+                        <span className="flex items-center gap-0.5" aria-hidden="true" data-calendar-dots="">
+                            {showEvents ? <IdentityMark hue={OWN_HUE} variant="dot" size={6} className="!size-1.5" /> : null}
+                            {googleConnected && showGoogle ? <IdentityMark hue={otherHue("google")} variant="dot" size={6} className="!size-1.5" /> : null}
+                        </span>
+                    </Button>
+                </PopoverTrigger>
+                {/* It stays behind a confirm one of its rows asks (Disconnect, Remove calendar), to show what that did. */}
+                <PopoverContent align="end" className="content-float w-[300px] rounded-xl bg-pop p-3 shadow-e3" onInteractOutside={stayBehindConfirm}>
+                    {openPanel}
+                </PopoverContent>
+            </Popover>
+        ) : null,
+        [railShown, calendarsOpen, openPanel, showEvents, googleConnected, syncNote, syncTone, showGoogle],
+    );
+    const customShown = shownView === "custom";
+    const optionsButton = useMemo(
+        () => (
+            <Popover open={optionsOpen} onOpenChange={openOptions}>
+                <PopoverTrigger asChild>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label="View options"
+                        aria-pressed={customShown}
+                        title="View options"
+                        data-view-options-trigger=""
+                        // Chosen (a custom view) and open are states, not actions: icon and words in ink, never the accent.
+                        data-tone="neutral"
+                        className="aria-pressed:text-ink data-[state=open]:text-ink"
+                        onPointerEnter={ahead(Options)}
+                        onFocus={ahead(Options)}
+                    >
+                        <SlidersHorizontal />
+                        {customShown ? <span className="tabular-nums">{spanWords(choices.span)}</span> : null}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="content-float w-[300px] rounded-xl bg-pop p-0 shadow-e3">
+                    {/* While its code loads, the card keeps the loaded view's height: 565 px with Your week
+                        (in its own 180 px loading box), 330 px without. calendarHeaderFit's "View options
+                        while its code loads" holds both, so the card never grows as it lands (V-56). */}
+                    {optionsOpen ? <Options.View fallback={<div className={optionsWithWeek ? "h-[565px]" : "h-[330px]"} />} render={(m) => <m.ViewOptions span={choices.span} onSpan={pickSpan} link={viewLink} onPrint={printView} week={shownWeek} withWeek={optionsWithWeek} />} /> : null}
+                </PopoverContent>
+            </Popover>
+        ),
+        [optionsOpen, openOptions, customShown, optionsWithWeek, choices.span, viewLink, pickSpan, printView],
+    );
     const actions = useMemo(
         () => (
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -939,87 +1010,13 @@ export function CalendarApp() {
                         <Search />
                     </Button>
                 )}
-                {!railShown ? (
-                    <Popover open={calendarsOpen} onOpenChange={setCalendarsOpen}>
-                        <PopoverTrigger asChild>
-                            <Button variant="ghost" size="sm" data-calendars-trigger="" aria-label={syncNote ? `Calendars, ${syncNote}` : "Calendars"} onPointerEnter={ahead(Calendars)} onFocus={ahead(Calendars)}>
-                                {/* Google or Outlook stopped answering (C9, B7): a danger dot; one that can't be read (gcal-18): amber. */}
-                                <span className="relative flex">
-                                    <CalendarDays />
-                                    {syncTone ? <span aria-hidden="true" {...{ [syncTone === "danger" ? "data-sync-broken" : "data-sync-stale"]: "" }} className={cn("absolute -right-0.5 -top-0.5 size-1.5 rounded-full ring-2 ring-sheet", syncTone === "danger" ? "bg-destructive" : "bg-warning")} /> : null}
-                                </span>
-                                {/* On a narrow sheet the icon and its colours carry it, so the period keeps its room. */}
-                                <span className="hidden @[61rem]/calhead:inline">Calendars</span>
-                                {/* The calendars on show, as the grid draws them: yours, and Google's events in Google's
-                                    (Outlook's move brings calendars of your own, each in its own hue: DESIGN-BUILD-118 F2). */}
-                                <span className="flex items-center gap-0.5" aria-hidden="true" data-calendar-dots="">
-                                    {showEvents ? <IdentityMark hue={OWN_HUE} variant="dot" size={6} className="!size-1.5" /> : null}
-                                    {googleConnected && showGoogle ? <IdentityMark hue={otherHue("google")} variant="dot" size={6} className="!size-1.5" /> : null}
-                                </span>
-                            </Button>
-                        </PopoverTrigger>
-                        {/* It stays behind a confirm one of its rows asks (Disconnect, Remove calendar), to show what that did. */}
-                        <PopoverContent align="end" className="content-float w-[300px] rounded-xl bg-pop p-3 shadow-e3" onInteractOutside={stayBehindConfirm}>
-                            {openPanel}
-                        </PopoverContent>
-                    </Popover>
-                ) : null}
+                {calendarsButton}
                 {/* The view switch: five buttons over one sliding thumb, narrower (the search,
                     which / opens, aside) under 52rem of header, initials under 46rem (calendar.css). */}
-                <div role="group" aria-label="View" data-calendar-views="" className="relative flex rounded-lg bg-sunken p-0.5 [--seg:64px] @max-[52rem]/calhead:[--seg:52px]">
-                    <span
-                        aria-hidden="true"
-                        data-thumb=""
-                        className="calendar-thumb absolute bottom-0.5 left-0.5 top-0.5 rounded-md bg-raised shadow-e1"
-                        style={{ width: "var(--seg)", transform: `translateX(calc(var(--seg) * ${Math.max(viewIndex, 0)}))`, opacity: viewIndex < 0 ? 0 : undefined }}
-                    />
-                    {VIEWS.map((v) => (
-                        <button
-                            key={v.id}
-                            type="button"
-                            aria-pressed={shownView === v.id}
-                            onClick={() => pickView(v.id)}
-                            onPointerEnter={v.id === "month" ? ahead(Month) : v.id === "agenda" ? ahead(Agenda) : undefined}
-                            title={`${v.label} · ${calendarKeyHint(v.id)}`}
-                            style={{ width: "var(--seg)" }}
-                            data-touch-target=""
-                            className={cn(
-                                "relative h-6 rounded-md text-ui-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
-                                shownView === v.id ? "text-ink" : "text-ink-3 hover:text-ink",
-                            )}
-                        >
-                            <span className="calendar-view-name">{v.label}</span>
-                        </button>
-                    ))}
-                </div>
+                <ViewSwitch shown={shownView} onPick={switchView} wanted={wanted} />
                 <Week.View fallback={<i className="w-8 @max-[40rem]/calhead:hidden" data-week-button="" />} render={(m) => <m.WeekButton week={shownWeek} />} />
                 {/* View options: the custom view (named here while it shows) and the layout. */}
-                <Popover open={optionsOpen} onOpenChange={openOptions}>
-                    <PopoverTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label="View options"
-                            aria-pressed={shownView === "custom"}
-                            title="View options"
-                            data-view-options-trigger=""
-                            // Chosen (a custom view) and open are states, not actions: icon and words in ink, never the accent.
-                            data-tone="neutral"
-                            className="aria-pressed:text-ink data-[state=open]:text-ink"
-                            onPointerEnter={ahead(Options)}
-                            onFocus={ahead(Options)}
-                        >
-                            <SlidersHorizontal />
-                            {shownView === "custom" ? <span className="tabular-nums">{spanWords(choices.span)}</span> : null}
-                        </Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="end" className="content-float w-[300px] rounded-xl bg-pop p-0 shadow-e3">
-                        {/* While its code loads, the card keeps the loaded view's height: 565 px with Your week
-                            (in its own 180 px loading box), 330 px without. calendarHeaderFit's "View options
-                            while its code loads" holds both, so the card never grows as it lands (V-56). */}
-                        {optionsOpen ? <Options.View fallback={<div className={optionsWithWeek ? "h-[565px]" : "h-[330px]"} />} render={(m) => <m.ViewOptions span={choices.span} onSpan={pickSpan} link={viewLink} onPrint={printView} week={shownWeek} withWeek={optionsWithWeek} />} /> : null}
-                    </PopoverContent>
-                </Popover>
+                {optionsButton}
                 {member ? (
                     <>
                     <Button
@@ -1067,7 +1064,7 @@ export function CalendarApp() {
                 </Button>
             </div>
         ),
-        [searchOpen, searchQuery, railShown, calendarsOpen, openPanel, showEvents, googleConnected, syncNote, syncTone, showGoogle, shownView, viewIndex, pickView, newEvent, optionsOpen, openOptions, optionsWithWeek, choices.span, viewLink, pickSpan, printView, member, tasksShown, planShown],
+        [searchOpen, searchQuery, calendarsButton, shownView, switchView, newEvent, optionsButton, member, tasksShown, planShown],
     );
     // The week's inputs keep while an event's card opens, so the week isn't drawn for it (C3):
     // its days are `drawn`, kept by the range they show.
@@ -1097,7 +1094,9 @@ export function CalendarApp() {
                         now={now}
                         hasItems={hasItems}
                         goTo={goTo}
-                        onView={pickView}
+                        onView={switchView}
+                        onDay={openDay}
+                        wanted={wanted}
                         weekStart={weekStart}
                         onNew={newEvent}
                         onTasks={member ? openTasks : undefined}
@@ -1124,7 +1123,9 @@ export function CalendarApp() {
                 {/* The calendars beside yours, when their read failed: in the page's flow, never over your week. */}
                 {others ? <OtherLayer.View fallback={null} render={(m) => <m.OthersFailedRow shown={othersFailed} retrying={refreshing} onRetry={refresh} />} /> : null}
 
-                <div className="custom-scrollbar relative min-h-0 flex-1 overflow-auto overscroll-contain bg-sheet" aria-busy={loading || undefined} onPointerEnter={() => [QuickCreate, Card].forEach((surface) => ahead(surface)())}>
+                {/* The pointer over the grid fetches the event's card and quick create, but a phone's touch (pointerenter fires
+                    as it presses) only the card: a phone never shows quick create, and its fetch ran while the card opened. */}
+                <div className="custom-scrollbar relative min-h-0 flex-1 overflow-auto overscroll-contain bg-sheet" aria-busy={loading || undefined} onPointerEnter={() => [...(sheet ? [] : [QuickCreate]), Card].forEach((surface) => ahead(surface)())}>
                     {failed ? (
                         // Over the grid, where an empty view says it is empty.
                         <div className="absolute inset-0 z-40 flex items-start justify-center bg-sheet/90 pt-16" data-calendar-failed="">
@@ -1143,7 +1144,7 @@ export function CalendarApp() {
                                 <Agenda.View
                                     fallback={<AgendaSkeleton />}
                                     render={(m) =>
-                                        loading && !eventsRes ? (
+                                        loading && !eventsAnswered ? (
                                             <AgendaSkeleton />
                                         ) : (
                                             <m.CalendarAgenda
@@ -1307,6 +1308,71 @@ export function CalendarApp() {
     );
 }
 
+function wantStore() {
+    let want: CalendarView | null = null;
+    const tell = new Set<() => void>();
+    return {
+        get: () => want,
+        set: (v: CalendarView) => {
+            want = v;
+            tell.forEach((f) => f());
+        },
+        sub: (f: () => void) => {
+            tell.add(f);
+            return () => void tell.delete(f);
+        },
+    };
+}
+type Wanted = ReturnType<typeof wantStore>;
+
+function usePress(shown: CalendarView, onPick: (v: CalendarView) => void, wanted: Wanted) {
+    const [press, setPress] = useState<{ from: CalendarView; to: CalendarView } | null>(null);
+    const want = useSyncExternalStore(wanted.sub, wanted.get, wanted.get);
+    if (press && (press.from !== shown || press.to !== want)) setPress(null);
+    const pressed = press?.from === shown ? press.to : shown;
+    return [
+        pressed,
+        (v: CalendarView) => {
+            if (v === pressed) return;
+            setPress({ from: shown, to: v });
+            onPick(v);
+        },
+    ] as const;
+}
+
+const ViewSwitch = memo(function ViewSwitch({ shown, onPick, wanted }: { shown: CalendarView; onPick: (v: CalendarView) => void; wanted: Wanted }) {
+    const [pressed, press] = usePress(shown, onPick, wanted);
+    const at = VIEWS.findIndex((v) => v.id === pressed);
+    return (
+        <div role="group" aria-label="View" data-calendar-views="" className="relative flex rounded-lg bg-sunken p-0.5 [--seg:64px] @max-[52rem]/calhead:[--seg:52px]">
+            <span
+                aria-hidden="true"
+                data-thumb=""
+                className="calendar-thumb absolute bottom-0.5 left-0.5 top-0.5 rounded-md bg-raised shadow-e1"
+                style={{ width: "var(--seg)", transform: `translateX(calc(var(--seg) * ${Math.max(at, 0)}))`, opacity: at < 0 ? 0 : undefined }}
+            />
+            {VIEWS.map((v) => (
+                <button
+                    key={v.id}
+                    type="button"
+                    aria-pressed={pressed === v.id}
+                    onClick={() => press(v.id)}
+                    onPointerEnter={v.id === "month" ? ahead(Month) : v.id === "agenda" ? ahead(Agenda) : undefined}
+                    title={`${v.label} · ${calendarKeyHint(v.id)}`}
+                    style={{ width: "var(--seg)" }}
+                    data-touch-target=""
+                    className={cn(
+                        "relative h-6 rounded-md text-ui-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+                        pressed === v.id ? "text-ink" : "text-ink-3 hover:text-ink",
+                    )}
+                >
+                    <span className="calendar-view-name">{v.label}</span>
+                </button>
+            ))}
+        </div>
+    );
+});
+
 /** Tells the calendar when something else changes its address (a link, Back), passing over its own writes. Its own component, so the grid doesn't re-render. */
 
 function FollowAddress({ ours, onChange }: { ours: RefObject<string | null>; onChange: (place: ReturnType<typeof calendarPlace>) => void }) {
@@ -1334,6 +1400,8 @@ const PhoneBar = memo(function PhoneBar({
     hasItems,
     goTo,
     onView,
+    onDay,
+    wanted,
     weekStart: start,
     onNew,
     onTasks,
@@ -1347,6 +1415,8 @@ const PhoneBar = memo(function PhoneBar({
     hasItems: (d: Date) => boolean;
     goTo: (d: Date) => void;
     onView: (v: CalendarView) => void;
+    onDay: (d: Date) => void;
+    wanted: Wanted;
     weekStart: Date;
     onNew: () => void;
     /** The Tasks list's drawer, for a member of a project. */
@@ -1355,6 +1425,7 @@ const PhoneBar = memo(function PhoneBar({
     loading: boolean;
 }) {
     const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+    const [pressed, press] = usePress(view, onView, wanted);
     // Year too: reached by Y or 6, it is a view the switch shows as the one on.
     const phoneViews: CalendarView[] = ["agenda", "day", "month", "year"];
     return (
@@ -1404,7 +1475,7 @@ const PhoneBar = memo(function PhoneBar({
                         {days.map((d) => (
                             <div key={d.toISOString()} className="flex flex-col items-center gap-0.5">
                                 <span className="text-micro font-medium text-ink-3">{format(d, "EEEEE")}</span>
-                                <DayCell date={d} today={isSameDay(d, now)} selected={view === "day" && isSameDay(d, anchor)} dot={hasItems(d)} onClick={() => { goTo(d); onView("day"); }} aria-label={format(d, "EEEE d MMMM")} data-touch-target="" />
+                                <DayCell date={d} today={isSameDay(d, now)} selected={view === "day" && isSameDay(d, anchor)} dot={hasItems(d)} onClick={() => onDay(d)} aria-label={format(d, "EEEE d MMMM")} data-touch-target="" />
                             </div>
                         ))}
                     </div>
@@ -1418,10 +1489,10 @@ const PhoneBar = memo(function PhoneBar({
                     <button
                         key={v}
                         type="button"
-                        aria-pressed={view === v}
-                        onClick={() => onView(v)}
+                        aria-pressed={pressed === v}
+                        onClick={() => press(v)}
                         data-touch-target=""
-                        className={cn("h-8 rounded-md text-ui-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand", view === v ? "bg-raised text-ink shadow-e1" : "text-ink-3")}
+                        className={cn("h-8 rounded-md text-ui-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand", pressed === v ? "bg-raised text-ink shadow-e1" : "text-ink-3")}
                     >
                         {v[0].toUpperCase() + v.slice(1)}
                     </button>

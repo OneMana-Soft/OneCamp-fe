@@ -137,11 +137,19 @@ export function isDay(s: string): boolean {
   return mo >= 1 && mo <= 12 && Number(m[3]) >= 1 && Number(m[3]) <= daysIn(Number(m[1]), mo)
 }
 
-/** The rows with the text in any cell, in any case; every row when it's blank. */
+/**
+ * The rows with every word of the query in some cell, in any case; every row
+ * when it's blank. The server's search, word for word (business/RowQuery
+ * searchSQL and searchMatches): a view read in windows asks it there, and a
+ * table the page holds whole is searched here alike.
+ */
 export function searchRows(rows: TableRow[], query: string): TableRow[] {
-  const q = query.trim().toLowerCase()
-  if (!q) return rows
-  return rows.filter((r) => JSON.stringify(Object.values(parseRowValues(r))).toLowerCase().includes(q))
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return rows
+  return rows.filter((r) => {
+    const cells = Object.values(parseRowValues(r)).map((v) => (typeof v === "string" ? v : JSON.stringify(v) ?? "").toLowerCase())
+    return words.every((w) => cells.some((c) => c.includes(w)))
+  })
 }
 
 /** Why a row kept in sight isn't where the view's rules would have it. */

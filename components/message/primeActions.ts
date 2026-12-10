@@ -4,6 +4,26 @@ import { useEffect, useState } from "react"
 
 // Once per page: the first row to ask builds the toolbar; no other row does.
 let primed = false
+// Whether that idle moment has come, and what else waits for it (whenPrimed).
+let came = false
+const waiting = new Set<() => void>()
+
+/**
+ * Runs `run` at the messages' quiet moment: the idle moment the first row
+ * builds its toolbar in (at once, if it has come). The message keys fetch
+ * their chunk there (components/conversation/useMessageFocus), so a page
+ * that loads them imports no idle helper of its own: lib/whenIdle is the
+ * layout's, and a chat page that imported it re-cut the layout's chunks
+ * (MAIN 00:4x 3 Dec). Returns a cancel that drops it if it hasn't run.
+ */
+export function whenPrimed(run: () => void): () => void {
+    if (came) {
+        run()
+        return () => {}
+    }
+    waiting.add(run)
+    return () => void waiting.delete(run)
+}
 
 /**
  * Whether this row should build its actions toolbar once, hidden, right now.
@@ -27,7 +47,10 @@ export function usePrimeActions(): boolean {
         const handle = window.requestIdleCallback(
             () => {
                 ran = true
+                came = true
                 setPriming(true)
+                waiting.forEach((f) => f())
+                waiting.clear()
             },
             { timeout: 2000 },
         )

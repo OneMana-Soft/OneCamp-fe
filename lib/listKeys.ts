@@ -4,6 +4,8 @@
  * a field of what is selected. Pure, for its test.
  */
 
+import type { WorkCommandId } from "@/lib/work/workKeys"
+
 export type ListField = "status" | "assignee" | "tags" | "priority" | "due" | "cycle" | "milestone"
 
 /**
@@ -21,18 +23,46 @@ export type ListAction =
   | { type: "open" }
   | { type: "toggle" }
   | { type: "edit"; field: ListField }
+  /** A Work Command that isn't a field's picker (lib/work/workKeys): I, H, M then B, Space, … */
+  | { type: "command"; id: WorkCommandId }
+  /** A sequence's first key (M): the next key says which command. */
+  | { type: "arm"; key: string }
 
-interface Keys {
+export interface Keys {
   key: string
+  code?: string
   ctrlKey: boolean
   metaKey: boolean
   altKey: boolean
   shiftKey: boolean
 }
 
-/** What a key press means on a list, or null. Modified keys belong to others (Ctrl/⌘ K, the split view's Ctrl + Alt). */
-export function listKey(e: Keys): ListAction | null {
-  if (e.ctrlKey || e.metaKey || e.altKey) return null
+/**
+ * The Work Commands' keys as a list reads them (lib/work/workKeys
+ * LIST_COMMAND_KEYS), handed in by the lists that run them: this module is
+ * the shell's ("?" shows its rows), which never carries the keys' table.
+ */
+export interface CommandKeys {
+  /** The command a press runs on a list, or null; `after` is a sequence's first key pressed just before. */
+  of(e: Keys, after: string | null): WorkCommandId | null
+  /** Whether a press is a sequence's first key (M). */
+  starts(e: Keys): boolean
+}
+
+const FIELD_IDS: ReadonlySet<string> = new Set<ListField>(["status", "assignee", "tags", "priority", "due", "cycle", "milestone"])
+
+/**
+ * What a key press means on a list, or null; `after` is a sequence's first
+ * key pressed just before it (M). A task's keys are the Work Commands'
+ * (lib/work/workKeys), read from `commands`; without them, as on a list that
+ * runs none, they mean nothing here. The rest move and select. Other
+ * modified keys belong to others (Ctrl/⌘ K, the split view's Ctrl + Alt).
+ */
+export function listKey(e: Keys, after: string | null = null, commands?: CommandKeys): ListAction | null {
+  const id = commands?.of(e, after)
+  if (id) return FIELD_IDS.has(id) ? { type: "edit", field: id as ListField } : { type: "command", id }
+  if (after !== null || e.ctrlKey || e.metaKey || e.altKey) return null
+  if (commands?.starts(e)) return { type: "arm", key: e.key }
   switch (e.key) {
     case "j":
     case "J":
@@ -51,24 +81,6 @@ export function listKey(e: Keys): ListAction | null {
       return e.shiftKey ? null : { type: "open" }
     case "x":
       return { type: "toggle" }
-    case "s":
-      return { type: "edit", field: "status" }
-    case "a":
-      return { type: "edit", field: "assignee" }
-    // T for tags; L as Linear and GitHub call them labels.
-    case "t":
-    case "l":
-      return { type: "edit", field: "tags" }
-    case "p":
-      return { type: "edit", field: "priority" }
-    case "d":
-      return { type: "edit", field: "due" }
-    // Shift + C, as Linear has it: C alone makes a new task.
-    case "C":
-      return e.shiftKey ? { type: "edit", field: "cycle" } : null
-    // Shift + M, as Linear has it: a milestone of the list's project.
-    case "M":
-      return e.shiftKey ? { type: "edit", field: "milestone" } : null
   }
   return null
 }
@@ -104,19 +116,27 @@ export function stepAcross(columns: string[][], current: string | null, by: 1 | 
   return current
 }
 
-/** The keys, for the list behind "?". */
-export const LIST_SHORTCUTS: { keys: string; does: string }[] = [
-  { keys: "J / K (or ↓ / ↑)", does: "Move down or up a list or a board's column" },
-  { keys: "← / →", does: "The next column on a board" },
-  { keys: "Enter (or O)", does: "Open the task. J and K then move from task to task" },
-  { keys: "X", does: "Select it. Shift + J / K, or Shift-click, selects a run; Ctrl/⌘-click picks" },
-  { keys: "S", does: "Set the status of what's selected" },
-  { keys: "A", does: "Assign it to someone" },
-  { keys: "T (or L)", does: "Its tags" },
-  { keys: "P", does: "Its priority" },
-  { keys: "D", does: "Its due date" },
-  { keys: "Shift + C", does: "Move it into a cycle, on a project's backlog" },
-  { keys: "Shift + M", does: "Put it in one of the project's milestones" },
-  { keys: "Alt + ↓ / ↑", does: "Move it one place in a project's manual order" },
-  { keys: "Esc", does: "Clear the selection" },
-]
+/** A row of the keys list behind "?". */
+export interface ShortcutRow {
+  keys: string
+  does: string
+}
+
+/**
+ * The keys, for the list behind "?": moving and selecting, then every Work
+ * Command's keys by their own words (lib/work/workWords commandShortcutRows,
+ * which components/shortcuts/ShortcutsDialog loads as it opens), then the
+ * project's manual order and Esc. The list's own rows are the shell's, as this
+ * module is, so every list route shares its one copy.
+ */
+export function listShortcuts(commands: readonly ShortcutRow[]): ShortcutRow[] {
+  return [
+    { keys: "J / K (or ↓ / ↑)", does: "Move down or up a list or a board's column" },
+    { keys: "← / →", does: "The next column on a board" },
+    { keys: "Enter (or O)", does: "Open the task. J and K then move from task to task" },
+    { keys: "X", does: "Select it. Shift + J / K, or Shift-click, selects a run; Ctrl/⌘-click picks" },
+    ...commands,
+    { keys: "Alt + ↓ / ↑", does: "Move it one place in a project's manual order" },
+    { keys: "Esc", does: "Clear the selection, or close the peek" },
+  ]
+}

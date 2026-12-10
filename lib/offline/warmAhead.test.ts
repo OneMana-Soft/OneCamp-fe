@@ -84,4 +84,30 @@ describe("the offline layer's warm list", () => {
     expect(job).toHaveBeenCalledTimes(2)
     expect(ready()).toBe("warm")
   })
+
+  // A job is a fetch of code, so it can settle after its page is gone: a test file's environment is torn down under a
+  // task sheet still warming (app/app/shellRenders.test.tsx in a loaded related run threw "document is not defined"
+  // from say(), an unhandled rejection after teardown, 19 Nov). Then there is no page left to tell, and none to wait in.
+  it("tells nothing and waits for nothing when a job settles after its page is gone", async () => {
+    let done!: () => void
+    let fail!: (e: Error) => void
+    warmAhead(() => new Promise<void>((r) => (done = r)))
+    warmAhead(() => new Promise<void>((_, r) => (fail = r)))
+    await vi.advanceTimersByTimeAsync(50)
+    const rejections: unknown[] = []
+    const onRejection = (e: unknown) => void rejections.push(e)
+    process.on("unhandledRejection", onRejection)
+    try {
+      vi.stubGlobal("document", undefined)
+      vi.stubGlobal("window", undefined)
+      done()
+      fail(new Error("no network"))
+      vi.useRealTimers()
+      await new Promise((r) => setTimeout(r, 20))
+    } finally {
+      process.off("unhandledRejection", onRejection)
+      vi.unstubAllGlobals()
+    }
+    expect(rejections).toEqual([])
+  })
 })

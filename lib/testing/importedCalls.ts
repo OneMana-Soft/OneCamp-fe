@@ -28,6 +28,16 @@ export function specPath(file: string, spec: string): string {
   return path.replace(/\.(tsx?|jsx?|mjs)$/, "")
 }
 
+/** An import or export-from that carries code: not `import type`, not one whose every name is a type. */
+export function carriesCode(s: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  if (ts.isExportDeclaration(s)) return !s.isTypeOnly
+  const clause = s.importClause
+  if (!clause) return true
+  if (clause.isTypeOnly) return false
+  const names = clause.namedBindings
+  return !!clause.name || !names || ts.isNamespaceImport(names) || names.elements.length === 0 || names.elements.some((e) => !e.isTypeOnly)
+}
+
 /** A string an import names: a string literal, or a template literal with nothing put into it. */
 export function literalText(n: ts.Node | undefined): string | null {
   return n && (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) ? n.text : null

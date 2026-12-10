@@ -61,7 +61,7 @@ describe("effects chosen in the green room, on a computer that can't keep up", (
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] })
     const { applyCamera } = await import("@/lib/calls/processors/background")
     const { makeRunner } = await import("./effectsRunner")
-    const chosen: CallEffects = { background: { kind: "blur", strength: "strong" }, noise: "standard", touchUp: "off", lowLight: false }
+    const chosen: CallEffects = { background: { kind: "blur", strength: "strong" }, noise: "standard", touchUp: "off", lowLight: false, studio: false }
     const track = camera()
     // The green room puts the look on the preview, with no strain watch to tell.
     await applyCamera(track as never, lookOf(chosen))

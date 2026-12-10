@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 
 // Step 3, part 3 (the rivals review against Linear and Jira, 16 Oct): a
 // task's GitHub links were a grey box headed "GitHub", the checks a coloured
@@ -10,10 +10,16 @@ import { cleanup, render, screen, within } from "@testing-library/react"
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }))
 vi.mock("@/components/ai/MarkdownMessage", () => ({ default: () => null }))
 vi.mock("@/services/aiCodeAnalysisService", () => ({ analyzeCodeIssue: vi.fn() }))
+type Opts = { title: string; description: string; confirmText?: string; destructive?: boolean; onConfirm: () => unknown }
+const { asked } = vi.hoisted(() => ({ asked: [] as Opts[] }))
+vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => (o: Opts) => void asked.push(o) }))
 
 import { TaskGitHubSection, checksInWords, reviewInWords } from "./taskGitHubSection"
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  asked.length = 0
+})
 
 const noop = () => {}
 const handlers = { onRetrySync: noop, onRefresh: noop, onBackfill: noop, onUnlink: noop, onCreatePR: noop, onLinkGitHub: noop }
@@ -119,5 +125,20 @@ describe("the Development card", () => {
     const { container } = render(<TaskGitHubSection task={{ task_uuid: "t2", task_name: "x" } as never} isAdmin={false} taskUUID="t2" githubConnected={false} {...handlers} />)
     expect(screen.queryByRole("region", { name: "Development" })).toBeNull()
     expect(container.textContent).toBe("")
+  })
+})
+
+// UX review A20: Unlink took the task's issue, pull request and branch off it,
+// for everyone, at one tap. It asks first, saying what stays on GitHub.
+describe("the Development card's Unlink", () => {
+  it("asks, in red, and unlinks only on yes", () => {
+    const onUnlink = vi.fn()
+    render(<TaskGitHubSection task={linked as never} isAdmin taskUUID="t1" githubConnected {...handlers} onUnlink={onUnlink} />)
+    fireEvent.click(screen.getByRole("button", { name: "Unlink" }))
+    expect(onUnlink).not.toHaveBeenCalled()
+    expect(asked[0]).toMatchObject({ title: "Unlink this task from GitHub?", confirmText: "Unlink from GitHub", destructive: true })
+    expect(asked[0].description).toContain("stay on GitHub")
+    asked[0].onConfirm()
+    expect(onUnlink).toHaveBeenCalled()
   })
 })

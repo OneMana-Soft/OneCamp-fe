@@ -21,7 +21,7 @@ import type { ProjectGlance } from "@/lib/utils/projectGlance"
  * When this person's finish takes the project to 100 % done, the Camp tier
  * fires once from the header (work.md W04), with its one-line toast.
  */
-export function ProjectHeaderLine({ projectId, projectName, onOpenUpdates, onPickCount }: { projectId: string; projectName?: string; onOpenUpdates: () => void; onPickCount?: (kind: GlanceKind) => void }) {
+export function ProjectHeaderLine({ projectId, projectName, onOpenUpdates, onPickCount, triage }: { projectId: string; projectName?: string; onOpenUpdates: () => void; onPickCount?: (kind: GlanceKind) => void; triage?: { count: number; onOpen: () => void } }) {
   const line = useRef<HTMLDivElement>(null)
   const last = useRef<ProjectGlance | null>(null)
   const { toast } = useToast()
@@ -40,7 +40,7 @@ export function ProjectHeaderLine({ projectId, projectName, onOpenUpdates, onPic
   )
   return (
     <div ref={line} data-project-line className="flex h-6 min-w-0 items-center gap-x-3">
-      <ProjectGlanceLine projectId={projectId} className="shrink-0" onGlance={onGlance} onPick={onPickCount} />
+      <ProjectGlanceLine projectId={projectId} className="shrink-0" onGlance={onGlance} onPick={onPickCount} triage={triage} />
       <ProjectHealthChip projectId={projectId} onOpen={onOpenUpdates} className="shrink-0" />
       <LazyForecastChip projectId={projectId} className="shrink-0" />
       <ProjectGoalChip projectId={projectId} className="min-w-0 shrink-[4] overflow-hidden" />

@@ -17,6 +17,11 @@
  *  - In a text area (a text cell's lines), Shift+Enter adds a line, and up
  *    and down move the caret between its lines: the grid takes them only
  *    from its first and last line.
+ *  - Tab goes to the next cell and Shift+Tab to the one before, from any cell
+ *    whatever its caret, a row's end on to the next row's first cell, as
+ *    Airtable's and a sheet's do (V-1152): one being typed in saves on the
+ *    move, as on Enter's. From the grid's last cell (its first, going back)
+ *    there is none: the grid lets the focus out (gridMoves).
  *  - Anything with Alt, Ctrl or Meta is left alone (Alt+Down opens a select).
  *
  * Pure: the grid hands it the key, where the caret is and the grid's size.
@@ -64,6 +69,11 @@ export function nextCell(
     case "Enter":
       if (!COMMITS_ON_ENTER.includes(cell.kind) || (e.shiftKey && cell.lines)) return null
       return clamp({ row: e.shiftKey ? row - 1 : row + 1, col })
+    case "Tab": {
+      // The cells in reading order, row by row: the next one, or the one before.
+      const at = row * size.cols + col + (e.shiftKey ? -1 : 1)
+      return size.cols > 0 && at >= 0 && at < size.rows * size.cols ? { row: Math.floor(at / size.cols), col: at % size.cols } : null
+    }
     default:
       return null
   }

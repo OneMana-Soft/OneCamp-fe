@@ -56,6 +56,7 @@ import {
 import { FIRST_SLIDE, PRESENTING_FIELD, presentingStamp } from "@/lib/board/presenting"
 import { lazyPiece } from "@/lib/lazy/lazyPiece"
 import type { FrameNotesSource } from "@/components/board/frameNotesReads"
+import type { DeckExport } from "@/components/board/boardSlides"
 import { SlidesFailed } from "@/components/board/slidesDock"
 import { usePresenterFollow } from "@/components/board/usePresenterFollow"
 import { useGiveWay } from "@/components/board/useGiveWay"
@@ -73,6 +74,7 @@ import {
 } from "@/lib/board/facilitation"
 import { sceneToLocal } from "@/lib/board/viewport"
 import { PRIVATE_KEY, privateRoundOf, type PrivateRound } from "@/lib/board/privateNotes"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 // A board's frames as slides (miro-28): the bar and the outline, a chunk of their own, loaded once someone presents.
 const BoardSlides = lazyPiece(() => import("@/components/board/boardSlides"), { failed: SlidesFailed })
@@ -90,6 +92,8 @@ interface Props {
   /** The board page's client and the board's topic, for polls on its slides (miro-28 to_win 4). */
   http?: Pick<AxiosInstance, "get" | "post">
   topic?: string
+  /** The board's export as the deck, its PDF (claude-boards-09 2), with its icon: offered on the slides' outline. */
+  exportDeck?: DeckExport
 }
 
 const TIMER_MINUTES = [1, 3, 5, 10, 15]
@@ -117,7 +121,7 @@ function chime() {
   }
 }
 
-export default function BoardFacilitation({ provider, api, user, editable, hereKey, board, frameNotes, http, topic }: Props) {
+export default function BoardFacilitation({ provider, api, user, editable, hereKey, board, frameNotes, http, topic, exportDeck }: Props) {
   const yDoc = provider.document
   const yFac = React.useMemo(() => facilitationOf(yDoc), [yDoc])
   const awareness = provider.awareness
@@ -205,7 +209,7 @@ export default function BoardFacilitation({ provider, api, user, editable, hereK
 
   const goTo = (noteId: string) => {
     const el = api.getSceneElements().find((e) => e.id === noteId)
-    if (el) api.scrollToContent(el, { fitToContent: false, animate: true })
+    if (el) jumpToContent(api, el, { fitToContent: false, animate: true })
   }
 
   // ---- Presenting --------------------------------------------------------
@@ -693,7 +697,7 @@ export default function BoardFacilitation({ provider, api, user, editable, hereK
           <SlidesFailed retry={retrySlide} />
         ) : (
           <React.Suspense fallback={null}>
-            <BoardSlides api={api} doc={yDoc} slide={presenting ? slide : followedSlide} onSlide={presenting ? setSlide : undefined} outline={outline} onOutline={setOutline} board={board} frameNotes={frameNotes} notesOpen={notesOpen} onNotesOpen={setNotesOpen} polls={board && http ? { board, http, topic: topic ?? "" } : undefined} />
+            <BoardSlides api={api} doc={yDoc} slide={presenting ? slide : followedSlide} onSlide={presenting ? setSlide : undefined} outline={outline} onOutline={setOutline} exportDeck={exportDeck} board={board} frameNotes={frameNotes} notesOpen={notesOpen} onNotesOpen={setNotesOpen} polls={board && http ? { board, http, topic: topic ?? "" } : undefined} />
           </React.Suspense>
         ))}
 

@@ -14,6 +14,7 @@ import '@/components/docEditor/registry'
 import { extensionsFor, useBlocksReady } from '@/components/docEditor/registry/factory'
 import type { EditionGate } from '@/components/docEditor/registry/registry'
 import type { BlockContext, EditorKind } from '@/components/docEditor/registry/types'
+import axiosInstance from '@/lib/axiosInstance'
 
 // Where these live now, for what imports them from here.
 export { collaboratorCaret, collaboratorSelection } from '@/components/docEditor/registry/presence'
@@ -261,6 +262,7 @@ export const useMinimalTiptapEditor = ({
         docId,
         collaboration,
         provider: provider || undefined,
+        customFrom: axiosInstance.get,
       }
       return extensionsFor(context)
     },

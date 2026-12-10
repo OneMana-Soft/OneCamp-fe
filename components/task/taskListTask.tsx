@@ -16,12 +16,13 @@ import { HUE_CLASS } from "@/components/ui/graphics/hues"
 import { ProjectTile } from "@/components/ui/graphics/ProjectTile"
 import { TaskCheck, TaskTitle } from "@/components/task/TaskCheck"
 import { TaskPriorityCell } from "@/components/task/taskPriorityCell"
-import { DueLabel } from "@/components/task/DueLabel"
+import { TaskDue } from "@/components/task/TaskDueSlot"
 import { BlockedBadge, RestrictedMark } from "@/components/task/BlockedBadge"
 import { GitHubBadgeGroup } from "@/components/task/PRStatusBadge"
 import { TaskAvatar } from "@/components/task/taskRowParts"
 import { ReorderHold } from "@/components/task/reorderSlot"
 import { lazyPiece } from "@/lib/lazy/lazyPiece"
+import { DemandSlot } from "@/components/customers/demandSlot"
 
 const TaskTypeGlyph = lazyPiece(() => import("@/components/task/TaskTypeGlyph"))
 const SlaChip = lazyPiece(() => import("@/components/task/SlaChip"))
@@ -228,10 +229,11 @@ export const TaskListTask = React.memo(function TaskListTask({
                 <SlaChip sla={taskInfo.task_sla} hidden={taskInfo.task_hidden} done={isCompleted} className="self-center" />
               </Suspense>
             )}
-            <DueLabel date={taskInfo.task_due_date} done={isCompleted} className="text-xs" />
+            <TaskDue date={taskInfo.task_due_date} done={isCompleted} task={taskInfo} className="text-xs" />
           </span>
           <span className="flex min-w-0 items-center gap-2 text-2xs text-ink-3">
             <TaskPriorityCell priority={taskInfo.task_priority} label="tip" size={14} />
+            <DemandSlot task={taskInfo.task_uuid} card />
             {(taskInfo.task_key || taskInfo.task_work_type) && (
               <span data-task-key="" className="inline-flex shrink-0 items-center gap-1 font-[510] tabular-nums">
                 {taskInfo.task_work_type && (

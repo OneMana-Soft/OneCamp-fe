@@ -3,6 +3,7 @@ import { PinnedMenuItem } from "@/components/conversation/pins/PinnedMenuItem";
 import { ConnectedTrigger } from "@/components/workGraph/ConnectedTrigger"
 import { searchWithinHref } from "@/lib/search/within";
 import {useFetch} from "@/hooks/useFetch";
+import { takeAheadOf } from "@/lib/http/readAhead";
 import { ChannelWelcome, useWelcomeSend } from "@/components/onboarding/ChannelWelcome";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useChannelAgents } from "@/components/ai/ChannelAgents";
@@ -40,6 +41,7 @@ import { FeatureGate } from "@/components/common/withFeature"
 import { WithTooltip } from "@/components/common/withTooltip"
 import { FEATURE_AI, FEATURE_CALLS } from "@/hooks/useClientConfig"
 import { ChannelGuestTag } from "@/components/channel/channelGuestTag"
+import { TabbedBody } from "@/components/conversation/tabs/TabbedBody"
 
 export const ChannelIdDesktop = ({channelId, handleSend: send, focusComposer}: {channelId: string, handleSend: (latestContent?: string) => boolean | void, focusComposer?: boolean}) => {
     // A new member's first landing (admin E5): the welcome card heads the
@@ -48,7 +50,9 @@ export const ChannelIdDesktop = ({channelId, handleSend: send, focusComposer}: {
     const list = useMemo(() => channelList(channelId), [channelId])
     const dispatch = useDispatch()
     const postFav  = usePost()
-    const channelInfo  = useFetch<ChannelInfoInterfaceResp>(channelId ? `${GetEndpointUrl.ChannelBasicInfo}/${channelId}`:'')
+    // The first of the channel's readers to ask: it takes the answer read before the open, if any (lib/conversation/warmNext).
+    const infoKey = channelId ? `${GetEndpointUrl.ChannelBasicInfo}/${channelId}` : ''
+    const channelInfo  = useFetch<ChannelInfoInterfaceResp>(infoKey, undefined, undefined, takeAheadOf(infoKey))
     const [isFavorite, setFavorite] = useState<boolean>(false)
 
     // Only the name: the sidebar's channel list changes whenever any channel's
@@ -170,7 +174,7 @@ export const ChannelIdDesktop = ({channelId, handleSend: send, focusComposer}: {
     }
 
     return (
-        <div className='flex flex-col h-full w-full min-w-0'>
+        <div data-conversation={`channel:${channelId}`} className='flex flex-col h-full w-full min-w-0'>
             {/* The header is part of the sheet (design v3 chat, C01): 52px on
                 the sheet with a hairline below. A channel has no hue: a
                 monochrome # (a lock when private), the name at 15/590 and the
@@ -262,6 +266,8 @@ export const ChannelIdDesktop = ({channelId, handleSend: send, focusComposer}: {
                     </DropdownMenu>
                 </div>
             </header>
+            {/* Its tabs (chat B16): the strip, and an open tab in place of the messages, which stay mounted. */}
+            <TabbedBody />
             {channelCallActive && (
                 <FeatureGate feature={FEATURE_CALLS}>
                     <HuddleBanner href={channelCallHref} onOpen={(e) => openBeside({ kind: "call-channel", id: channelId }, e)} />

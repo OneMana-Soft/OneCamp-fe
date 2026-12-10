@@ -5,7 +5,7 @@ import { Provider } from "react-redux"
 // "/apps <name>" and the "/" menu's "Set up <app>" both landed on the whole
 // directory: the bridge dropped the name and had no app to open.
 const push = vi.fn()
-vi.mock("@/lib/navigation/appRouter", () => ({ useAppRouter: () => ({ push }) }))
+vi.mock("@/lib/navigation/appRouter", () => ({ useAppRouter: () => ({ push }), fromAway: (move: () => void) => move() }))
 vi.mock("@/hooks/useFetch", () => ({ useFetchOnlyOnce: () => ({ data: undefined }) }))
 vi.mock("@/hooks/usePauseNotifications", () => ({ usePauseNotifications: () => {} }))
 

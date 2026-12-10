@@ -8,6 +8,11 @@ import { BUILT_IN_STATUSES } from "@/lib/taskStatus"
 import { groupTasks, headedRows, whenOf } from "@/lib/tasks/grouping"
 import type { TaskInfoInterface } from "@/types/task"
 import { installPointerEvent } from "@/lib/testing/pointerEvent"
+import { loadMenuOnDemand } from "@/components/ui/menuOnDemandLazy"
+
+// The menus' code is in before the first press: a press made earlier is kept
+// and opens the menu when the code lands (components/ui/menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 vi.mock("@/hooks/useBulkTaskUpdate", () => ({ useBulkTaskUpdate: () => vi.fn(async () => ({ changed: 1, failed: 0, unchanged: 0 })) }))
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }))

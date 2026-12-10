@@ -1,6 +1,6 @@
 import { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page, type Request, type Route, type TestInfo } from "@playwright/test"
 
-import { brokerOn, mqttConfig, SAM, stubBackend } from "../stubbedApp"
+import { brokerOn, mqttConfig, SAM, stubBackend, type Answers } from "../stubbedApp"
 
 /** A table's live messages' type (services/mqttService Table_Row, the backend's MESSAGE_TABLE_ROW). */
 const TABLE_ROW = 26
@@ -38,6 +38,8 @@ export interface ViewQuery {
     groups?: { field: string; desc?: boolean; collapsed?: string[]; granularity?: string }[]
     sorts?: { field: string; desc?: boolean }[]
     summaries?: { field: string; fns: string[] }[]
+    /** The find box's words: the rows with every word in some cell, in any case (business/RowQuery searchSQL). */
+    search?: string
   }
   cursor?: string
   /** A window at a place in the view's order (a jump, airtable-04): the answer says it back. */
@@ -108,14 +110,30 @@ export class TableServer {
   /** How many times the trash was read, and how many of the next reads fail with a server error (V-130). */
   trashReads = 0
   trashReadsFail = 0
+  /** Trash tables whose base was deleted (airtable-17): their restore answers 409 base_deleted until a base is named. */
+  readonly baseDeleted = new Set<string>()
+  /** Each table restore from the tables' trash (POST /tables/{id}/restore): the table and its body. */
+  readonly tableRestores: { id: string; body: Record<string, unknown> }[] = []
   /** When set, those reads are refused instead (403), with these words, as the server refuses one. */
   trashRefusal = ""
   /** The table's own forms (B5), as GET /tables/{id}/forms lists them. */
   readonly forms: Record<string, unknown>[] = []
+  /** Its automations (#83, business/Workflow tableRules.go): its rules, what they did, and each write to them, in order. */
+  readonly rules: Record<string, unknown>[] = []
+  readonly ruleRuns: Record<string, unknown>[] = []
+  readonly ruleWrites: { path: string; body: Record<string, unknown> }[] = []
   /** Other tables' fields, by table id, for a link's or a rollup's settings (tables B2). */
   readonly linked = new Map<string, Field[]>()
   /** Why the preview can't read a formula, by the formula's text, as the server says it; every other formula gives a number. */
   readonly previewErrors = new Map<string, string>()
+  /**
+   * The AI's formula for the editor's Write and Fix (POST /tables/{id}/formula/assist, claude-sheets-03), by the ask,
+   * or by the formula for a fix (no ask): its formula, why, and the server's preview of it. An ask it has no answer
+   * for is refused in the server's words for a second miss.
+   */
+  readonly assists = new Map<string, { formula: string; why: string; preview: { result: string; values: unknown[]; error?: string } }>()
+  /** What the editor asked the AI, in order. */
+  readonly assistAsks: Record<string, unknown>[] = []
   /** Rows' pages (rows as pages), by row: none until one is made, or a test seeds one. */
   readonly pages = new Map<string, { doc: string; body: string }>()
   /** The rows whose pages were made here. */
@@ -128,6 +146,8 @@ export class TableServer {
    * does, for the filters and sorts these tests use.
    */
   answersQuery = false
+  /** More of the app's answers, beside the table's: a test's search (notion-db-13), say. */
+  answers: Answers = {}
   /**
    * How many counts to come answer without their sums and groups, as
    * business/RowQuery does when those run past their budget (SummaryBudget,
@@ -154,8 +174,25 @@ export class TableServer {
   bundleReads = 0
   /** The workspace's optional features, as /config/client answers them (AI's, for an AI column's fill). */
   features: Record<string, boolean> | null = null
-  /** The workspace's other tables, as GET /tables lists them after this one (a table's ⌘J switcher, airtable-04). */
-  others: { id: string; name: string }[] = []
+  /** The workspace's other tables, as GET /tables lists them after this one (a table's ⌘J switcher, airtable-04); a base_id puts one in a base (airtable-17). */
+  others: { id: string; name: string; base_id?: string }[] = []
+  /** The base this table is in (airtable-17): none is the Tables base, as a server before bases answered. */
+  baseId?: string
+  /**
+   * Each Move to base asked (POST /tables/{id}/move, airtable-17), for any listed table. Until a move is sent again with
+   * confirm, one that closes the table to someone answers 409 with moveLoses, as business/Base MoveTable does; then the
+   * table is in the base it named.
+   */
+  readonly moves: Record<string, unknown>[] = []
+  moveLoses: { workspace?: boolean; maker?: boolean } | null = null
+  /**
+   * Its record templates (airtable-17), as GET /tables/{id}/row-templates lists them by position: whoever edits the
+   * rows reads and uses them (a reader who doesn't is refused 403 read_only), its managers make, change and delete
+   * them, as business/DataTable rowTemplates.go decides. Each call is kept in templateAsks: its path after the
+   * templates' and its body.
+   */
+  rowTemplates: { id: string; name: string; cells: Values; position: number }[] = []
+  readonly templateAsks: { path: string; body: Record<string, unknown> }[] = []
   /**
    * Live (V-124): a page opened after this is set connects to a realtime
    * broker of the test's own (stubbedApp brokerOn) and hears the table's
@@ -181,8 +218,25 @@ export class TableServer {
   canEdit = true
   /** Who edits the table's rows (V-170), as GET /tables/{id}/editing answers it and the bundle carries it for a manager. */
   editing: { general: "edit" | "comment"; people: { user_id: string; name: string; email: string; granted_at: string }[] } = { general: "edit", people: [] }
+  /**
+   * Whether no one chosen goes out as people: null, as a server before V-1459's
+   * fix sends it (Go's empty slice), in the bundle and each /editing answer.
+   */
+  peopleAsNull = false
+  /** Its edit rules (gsheets-collab-05), as GET /tables/{id}/edit-rules answers them and the bundle carries them for every member. */
+  editRules: { rows_by: "anyone" | "owner_or_assignee"; assignee_field?: string; columns: Record<string, string[]> } = { rows_by: "anyone", columns: {} }
+  /** Each PUT /tables/{id}/edit-rules body, in order. */
+  readonly editRulesAsks: Record<string, unknown>[] = []
+  /** Who added each row, by its id (SAM when not named). */
+  readonly addedBy = new Map<string, string>()
+  /** The words every row write is refused with, as an edit rule refuses it (none: rows are written). */
+  refusedBy = ""
   /** Each POST /tables/{id}/editing body, in order. */
   readonly editingAsks: Record<string, unknown>[] = []
+  /** Who edits the table's rows, as the server sends it. */
+  private editingOut() {
+    return this.peopleAsNull && this.editing.people.length === 0 ? { ...this.editing, people: null } : this.editing
+  }
   /**
    * The table's saved views (migration 512), as the bundle lists them for its
    * reader: one made "personal" is the reader's own (owner_id), as on the server.
@@ -265,12 +319,53 @@ export class TableServer {
     return out
   }
 
+  /** What the rows read adds to a row beyond its values, by row id: its comment marks (comments, cell_comments). */
+  readonly marks = new Map<string, Record<string, unknown>>()
+
   private rowJson(r: Row) {
-    return { id: r.id, table_id: this.id, values: JSON.stringify(this.named(r.values)), position: r.position, created_at: r.updated_at, updated_at: r.updated_at }
+    return { id: r.id, table_id: this.id, values: JSON.stringify(this.named(r.values)), position: r.position, created_at: r.updated_at, updated_at: r.updated_at, created_by: this.addedBy.get(r.id) ?? SAM.user_uuid, ...this.marks.get(r.id) }
   }
 
   private table() {
-    return { id: this.id, name: this.name, visibility: this.visibility, created_by: SAM.user_uuid, created_at: new Date(0).toISOString(), updated_at: new Date().toISOString() }
+    return { id: this.id, name: this.name, visibility: this.visibility, created_by: SAM.user_uuid, created_at: new Date(0).toISOString(), updated_at: new Date().toISOString(), ...(this.baseId ? { base_id: this.baseId } : {}) }
+  }
+
+  /** A record templates' call (airtable-17): `rest` is the path after /row-templates. */
+  private templates(rest: string[], method: string, body: Record<string, unknown>, json: (status: number, body: unknown) => Promise<void>) {
+    if (method === "GET") {
+      if (!this.canEdit) return json(403, { msg: "You can view this table", read_only: true })
+      const at = new Date(0).toISOString()
+      const out = [...this.rowTemplates].sort((a, b) => a.position - b.position).map((t) => ({ ...t, table_id: this.id, created_by: SAM.user_uuid, created_at: at, updated_at: at }))
+      return json(200, { data: out })
+    }
+    this.templateAsks.push({ path: rest.join("/"), body })
+    const t = rest[0] ? this.rowTemplates.find((x) => x.id === rest[0]) : undefined
+    if (rest[1] === "use") {
+      if (!this.canEdit) return json(403, { msg: "You can view this table", read_only: true })
+      if (!t) return json(404, { msg: "template not found" })
+      const r: Row = { id: `00000000-0000-4000-b000-${String(this.rows.length).padStart(12, "0")}`, position: this.rows.length ? Math.max(...this.rows.map((x) => x.position)) + 1 : 0, values: { ...t.cells, ...((body.values as Values) ?? {}) }, updated_at: new Date().toISOString() }
+      this.rows.push(r)
+      const set = `c${String(this.changeSets.length + 1).padStart(7, "0")}`
+      this.changeSets.push({ id: set, kind: "create", before: [], created: [r.id] })
+      return json(201, { data: { ...this.rowJson(r), change_set: set } })
+    }
+    if (!this.canManage) return json(403, { msg: "you can't change this table" })
+    const named = (name: unknown, not?: string) => this.rowTemplates.some((x) => x.id !== not && x.name.toLowerCase() === String(name).trim().toLowerCase())
+    if (rest.length === 0) {
+      if (named(body.name)) return json(400, { msg: "Another template of this table has that name" })
+      const made = { id: `7e000000-0000-4000-8000-${String(this.rowTemplates.length).padStart(12, "0")}`, name: String(body.name).trim(), cells: (body.cells as Values) ?? {}, position: this.rowTemplates.length }
+      this.rowTemplates.push(made)
+      return json(201, { data: made })
+    }
+    if (!t) return json(404, { msg: "template not found" })
+    if (rest[1] === "delete") {
+      this.rowTemplates = this.rowTemplates.filter((x) => x !== t)
+      return json(200, { data: t })
+    }
+    if (body.name !== undefined && named(body.name, t.id)) return json(400, { msg: "Another template of this table has that name" })
+    if (typeof body.name === "string") t.name = body.name.trim()
+    if (typeof body.position === "number") t.position = body.position
+    return json(200, { data: t })
   }
 
   private bundle() {
@@ -282,7 +377,8 @@ export class TableServer {
       rows: rows.slice(0, BUNDLE_ROWS).map((r) => this.rowJson(r)),
       can_manage: this.canManage,
       can_edit: this.canEdit,
-      ...(this.canManage ? { editing: this.editing } : {}),
+      ...(this.canManage ? { editing: this.editingOut() } : {}),
+      ...(this.editRules.rows_by === "owner_or_assignee" || Object.keys(this.editRules.columns).length ? { edit_rules: this.editRules } : {}),
       mqtt_topic: `table/${this.id}`,
       ...(this.here ? { presence_topic: `here/${this.id}` } : {}),
       rows_truncated: rows.length > BUNDLE_ROWS,
@@ -419,7 +515,12 @@ export class TableServer {
 
   /** A view's rows in its order: its filter, its groups (blanks last), its sorts, then the table's; a window's without the groups it collapsed. */
   private worked(spec: ViewQuery["spec"]): Row[] {
-    const rows = [...this.rows].sort((a, b) => a.position - b.position).filter((r) => !spec.filter || this.passes(r, spec.filter))
+    const words = (spec.search ?? "").toLowerCase().split(/\s+/).filter(Boolean)
+    const has = (r: Row) => {
+      const cells = Object.values(r.values).flatMap((v) => (Array.isArray(v) ? v : [v])).map((v) => String(v ?? "").toLowerCase())
+      return words.every((w) => cells.some((c) => c.includes(w)))
+    }
+    const rows = [...this.rows].sort((a, b) => a.position - b.position).filter((r) => (!spec.filter || this.passes(r, spec.filter)) && has(r))
     const groups = spec.groups ?? []
     if (!this.levelsOf(spec).length) return rows
     const ordered = rows
@@ -473,7 +574,8 @@ export class TableServer {
     const body = (req.postDataJSON() ?? {}) as Record<string, unknown>
     const parts = url.pathname.slice(url.pathname.indexOf("/tables")).split("/").filter(Boolean)
     // ["tables"], ["tables", id], ["tables", id, "rows"], ["tables", id, "rows", rowId, "patch"], ...
-    if (parts.length === 1 && req.method() === "GET") return json(200, { data: this.listsNoTable ? [] : [this.table(), ...this.others.map((t) => ({ ...this.table(), ...t }))] })
+    // The reader made every table the list holds, so manages each (can_manage, as business ListTables marks them).
+    if (parts.length === 1 && req.method() === "GET") return json(200, { data: this.listsNoTable ? [] : [{ ...this.table(), can_manage: true }, ...this.others.map((t) => ({ ...this.table(), can_manage: true, base_id: undefined, ...t }))] })
     if (parts.length === 2 && parts[1] === "export" && req.method() === "POST") {
       // Every table the reader can open as one workbook (business/DataTable tablesExport.go), or its refusal in words.
       this.exportsAll.push(url.search)
@@ -494,9 +596,39 @@ export class TableServer {
     }
     const theirs = this.linked.get(parts[1])
     if (theirs && parts[2] === "fields" && req.method() === "GET") return json(200, { data: fieldsJson(parts[1], theirs) })
+    // Its automations (#83): everyone who opens it reads them and their runs; its keepers make, save, switch and
+    // delete them, and whoever saves one becomes its owner; anyone else is refused, as business/Workflow tableRules.go does.
+    if (parts[1] === this.id && parts[2] === "rules") {
+      if (req.method() === "GET") return json(200, { data: parts[3] === "runs" ? this.ruleRuns.filter((r) => !url.searchParams.get("rule") || r.workflow_id === url.searchParams.get("rule")) : this.rules })
+      if (!this.canManage) return json(403, { msg: "Only the table's owner or an admin changes its rules." })
+      this.ruleWrites.push({ path: parts.slice(3).join("/"), body })
+      const now = new Date().toISOString()
+      if (parts.length === 3) {
+        const rule = { ...body, id: `r${this.rules.length + 1}`, created_by: this.reader, run_count: 0, updated_at: now }
+        this.rules.push(rule)
+        return json(201, { data: rule })
+      }
+      const at = this.rules.findIndex((r) => r.id === parts[3])
+      if (at < 0) return json(404, { msg: "That isn't in this table." })
+      if (parts[4] === "delete") return json(200, { data: { deleted: !!this.rules.splice(at, 1).length } })
+      if (parts[4] === "active") this.rules[at] = { ...this.rules[at], is_active: body.is_active, created_by: this.reader }
+      else this.rules[at] = { ...this.rules[at], ...body, created_by: this.reader, updated_at: now }
+      return json(200, { data: parts[4] === "active" ? { is_active: body.is_active } : this.rules[at] })
+    }
+    // Its edit rules (gsheets-collab-05): its managers read them and set them whole, as business/DataTable
+    // GetEditRules and SetEditRules do; anyone else is refused.
+    if (parts.length === 3 && parts[2] === "edit-rules") {
+      if (!this.canManage) return json(403, { msg: "you can't change this table" })
+      if (req.method() === "GET") return json(200, { data: this.editRules })
+      this.editRulesAsks.push(body)
+      this.editRules = { rows_by: body.rows_by === "owner_or_assignee" ? "owner_or_assignee" : "anyone", ...(body.assignee_field ? { assignee_field: String(body.assignee_field) } : {}), columns: { ...((body.columns as Record<string, string[]>) ?? {}) } }
+      return json(200, { data: this.editRules, changed: true })
+    }
+    // A write an edit rule refuses anyway (the rules changed since the page read them), in the rule's words.
+    if (this.refusedBy && req.method() === "POST" && parts[2] === "rows") return json(403, { msg: this.refusedBy, locked: true })
     // Who edits the table (V-170): GET answers it, POST changes it as business/DataTable SetEditing does.
     if (parts.length === 3 && parts[2] === "editing") {
-      if (req.method() !== "POST") return json(200, { data: this.editing })
+      if (req.method() !== "POST") return json(200, { data: this.editingOut() })
       this.editingAsks.push(body)
       const before = JSON.stringify(this.editing)
       const remove = new Set((body.remove as string[] | undefined) ?? [])
@@ -508,7 +640,7 @@ export class TableServer {
           ...add.map((id) => ({ user_id: id, name: id, email: "", granted_at: new Date().toISOString() })),
         ],
       }
-      return json(200, { data: this.editing, changed: JSON.stringify(this.editing) !== before })
+      return json(200, { data: this.editingOut(), changed: JSON.stringify(this.editing) !== before })
     }
     if (!this.canEdit && req.method() === "POST" && parts[1] === this.id && parts[2] === "rows") return json(403, { msg: "You can view this table", read_only: true })
     // The trash, and a delete for good from it: the table leaves the trash at once (202), as the server answers.
@@ -520,6 +652,14 @@ export class TableServer {
       }
       return json(200, { data: this.trash })
     }
+    if (parts.length === 3 && parts[2] === "restore" && req.method() === "POST") {
+      const at = this.trash.findIndex((t) => t.table.id === parts[1])
+      if (at < 0) return json(404, { msg: "Table not found" })
+      this.tableRestores.push({ id: parts[1], body })
+      if (this.baseDeleted.has(parts[1]) && !body.base_id) return json(409, { msg: "Its base was deleted. Pick a base to restore it into.", code: "base_deleted" })
+      const [back] = this.trash.splice(at, 1)
+      return json(200, { data: { ...back.table, deleted_at: undefined, base_id: body.base_id } })
+    }
     if (parts.length === 3 && parts[2] === "purge" && req.method() === "POST") {
       const at = this.trash.findIndex((t) => t.table.id === parts[1])
       if (at < 0) return json(404, { msg: "Table not found" })
@@ -527,7 +667,18 @@ export class TableServer {
       this.purged.push(parts[1])
       return json(202, { msg: "Deleted for good." })
     }
+    // Move to base (airtable-17), for this table or another listed one.
+    if (parts.length === 3 && parts[2] === "move" && req.method() === "POST") {
+      this.moves.push(body)
+      if (this.moveLoses && !body.confirm) return json(409, { msg: "Moving it closes it to some who open it today", loses: this.moveLoses })
+      const other = this.others.find((t) => t.id === parts[1])
+      if (other) other.base_id = String(body.base_id)
+      else if (parts[1] === this.id) this.baseId = String(body.base_id)
+      else return json(404, { msg: "table not found" })
+      return json(200, { data: other ? { ...this.table(), ...other } : this.table() })
+    }
     if (parts[1] !== this.id) return json(404, { msg: "table not found" })
+    if (parts[2] === "row-templates") return this.templates(parts.slice(3), req.method(), body, json)
     // Its fields alone, as a sheet's import into it reads them.
     if (parts.length === 3 && parts[2] === "fields" && req.method() === "GET") return json(200, { data: fieldsJson(this.id, this.fields) })
     if (parts.length === 3 && parts[2] === "ai-fills" && req.method() === "GET") return json(200, { data: this.aiFill ? [this.aiFill] : [] })
@@ -621,6 +772,11 @@ export class TableServer {
       return json(200, { msg: "ok" })
     }
     // A formula being written: what the editor previews.
+    if (parts.length === 4 && parts[2] === "formula" && parts[3] === "assist" && req.method() === "POST") {
+      this.assistAsks.push(body)
+      const answer = this.assists.get(String(body.ask || body.formula || ""))
+      return answer ? json(200, { data: answer }) : json(400, { msg: "The AI's formula doesn't work here: that ask has no answer in this test" })
+    }
     if (parts.length === 4 && parts[2] === "formula" && parts[3] === "preview") {
       const error = this.previewErrors.get(String(body.formula ?? ""))
       return json(200, { data: { result: "number", values: [], ...(error ? { error } : {}) } })
@@ -685,7 +841,8 @@ export class TableServer {
         if (!whole) this.countsLeavingOut--
         return json(200, {
           data: {
-            rows: [],
+            // A first window counts its set too (business/DataTable QueryRows): its rows come with the count.
+            rows: shown.slice(0, Math.min(q.n || 500, 500)).map((r) => this.rowJson(r)),
             total: shown.length,
             ...(q.spec?.summaries && whole ? { summaries: this.summed(q.spec.summaries, shown) } : {}),
             ...(q.spec?.groups && whole ? { groups: this.grouped(q.spec, shown) } : {}),
@@ -894,6 +1051,7 @@ export class TableServer {
       "/user/allUsers": { msg: "ok", users: this.people },
       ...(this.features ? { "/config/client": { msg: "ok", data: { features: this.features } } } : {}),
       ...(this.live ? { "/config/mqttConfig": mqttConfig([`user/${person.user_uuid}`]) } : {}),
+      ...this.answers,
     })
     if (this.live) this.brokers.push((await brokerOn(page)).broker)
     // Registered after the stub, so it answers first for the table's calls.

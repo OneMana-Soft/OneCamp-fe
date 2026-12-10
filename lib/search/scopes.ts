@@ -4,13 +4,14 @@ import type { SearchResult } from "@/services/searchService"
  * The search page's scope chips (hub.md S8) and its grouping by type (S9).
  * Pure, so the grouping and the counts are tested without a page.
  */
-export type SearchScope = "all" | "messages" | "tasks" | "docs" | "events" | "projects" | "people" | "channels" | "files" | "calls"
+export type SearchScope = "all" | "messages" | "tasks" | "docs" | "tables" | "events" | "projects" | "people" | "channels" | "files" | "calls"
 
 export const SCOPES: { id: SearchScope; label: string; singular: string; plural: string }[] = [
   { id: "all", label: "All", singular: "result", plural: "results" },
   { id: "messages", label: "Messages", singular: "message", plural: "messages" },
   { id: "tasks", label: "Tasks", singular: "task", plural: "tasks" },
   { id: "docs", label: "Docs", singular: "doc", plural: "docs" },
+  { id: "tables", label: "Tables", singular: "table or row", plural: "tables and rows" },
   { id: "events", label: "Events", singular: "event", plural: "events" },
   { id: "calls", label: "Calls", singular: "line", plural: "lines" },
   { id: "projects", label: "Projects", singular: "project", plural: "projects" },
@@ -33,6 +34,8 @@ const SCOPE_OF: Record<SearchResult["type"], Exclude<SearchScope, "all">> = {
   attachment: "files",
   event: "events",
   transcript: "calls",
+  table: "tables",
+  row: "tables",
 }
 
 export function scopeOf(result: Pick<SearchResult, "type">): Exclude<SearchScope, "all"> {
@@ -89,6 +92,10 @@ const KINDS_OF: Partial<Record<Exclude<SearchScope, "all">, [SearchResult["type"
   channels: [
     ["channel", "Channels"],
     ["team", "Teams"],
+  ],
+  tables: [
+    ["table", "Tables"],
+    ["row", "Rows"],
   ],
 }
 function groupLabel(scope: Exclude<SearchScope, "all">, label: string, rows: SearchResult[]): string {

@@ -143,6 +143,47 @@ for (const theme of ["light", "dark"] as const) {
         expect(csv).toContain("\nPerson,Ana Diaz,2,30,60,70,140,2,100,,,\n")
         expect(csv).toContain("\nWrite the terms,")
       })
+
+      // The control chart's scatter comes the first time one shows (components/charts/scatterPart). While its code can't
+      // come, the chart says so in its own room with Try again, the measures and time in status stay, and nothing reaches
+      // the page's error boundary; once the connection is back, Try again draws the dots.
+      test("a control chart whose code can't come says so in its room, and Try again draws it", async ({ page }, testInfo) => {
+        test.setTimeout(180_000)
+        // The chunk that carries the scatter fails on every request while held.
+        let lost: string | undefined
+        let holding = true
+        await page.route("**/_next/static/chunks/*.js", async (route) => {
+          if (!holding) return route.fallback()
+          if (route.request().url() === lost) return route.abort("internetdisconnected")
+          const response = await route.fetch()
+          const body = await response.text()
+          if (body.includes("data-scatter-chart")) {
+            lost = route.request().url()
+            return route.abort("internetdisconnected")
+          }
+          return route.fulfill({ response, body })
+        })
+        const section = await openReports(page, testInfo, theme, phone)
+        const failed = section.locator("[data-chart-failed]")
+        await expect(failed).toContainText("Couldn't load this chart", { timeout: 30_000 })
+        expect(lost).toBeTruthy()
+        await expect(section.locator("[data-kpi]")).toHaveCount(4)
+        await expect(section.getByRole("region", { name: "Time in status" })).toBeVisible()
+        await expect(page.getByText("Something broke on this page")).toHaveCount(0)
+        // The row wraps its words in the chart's room, Try again in view.
+        await failed.scrollIntoViewIfNeeded()
+        const room = await failed.boundingBox()
+        const again = failed.getByRole("button", { name: /Try again/ })
+        const box = await again.boundingBox()
+        const right = box ? box.x + box.width : Infinity
+        expect(room && box ? [right <= room.x + room.width + 1, right <= (page.viewportSize()?.width ?? 0)] : "no box").toEqual([true, true])
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+        await reviewShot(page, "insights-scatter-failed", theme)
+        holding = false
+        await (phone ? again.tap() : again.click())
+        await expect(section.locator("[data-scatter-chart] [data-scatter-point]")).toHaveCount(2, { timeout: 30_000 })
+        await expect(failed).toHaveCount(0)
+      })
     })
   }
 }

@@ -4,6 +4,8 @@ import * as React from "react"
 import { useCallback, useEffect, useState } from "react"
 import dynamic from "next/dynamic"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { fromAway } from "@/lib/navigation/appRouter"
+import { unsavedWhat } from "@/lib/unsavedChanges"
 import { AdminCardSkeleton } from "@/components/admin/AdminCardSkeleton"
 import { AISubTabPanel, AISubTabs } from "@/components/admin/ai/AISubTabs"
 import { AI_CARD_TAB, aiSubTabFor, type AISubTab } from "@/components/admin/ai/aiTabs"
@@ -67,12 +69,16 @@ export default function AIAgentsSection() {
 
   const choose = useCallback(
     (next: AISubTab) => {
-      setTab(next)
       const q = new URLSearchParams(params.toString())
       q.set("tab", "ai-models")
       q.set("sub", next)
       // The #card belonged to the last sub-page; a chosen tab starts at its top.
-      router.replace(`${pathname || "/app/admin"}?${q.toString()}`, { scroll: false })
+      const url = `${pathname || "/app/admin"}?${q.toString()}`
+      // The tab change unmounts the sub-page, and a SaveBar's changes in it with it, so with any unsaved the move
+      // asks first, as one from away does, and the ?sub= it writes moves the tab (CODE-REVIEWER-902, CR 4997).
+      if (unsavedWhat()) return fromAway(() => router.replace(url, { scroll: false }))
+      setTab(next)
+      router.replace(url, { scroll: false })
     },
     [params, pathname, router],
   )

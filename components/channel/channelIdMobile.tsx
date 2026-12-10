@@ -18,6 +18,7 @@ import {isZeroEpoch} from "@/lib/utils/validation/isZeroEpoch";
 import { ChatSkeleton } from "@/components/ui/AppSkeleton";
 import CatchMeUpBanner from "@/components/ai/CatchMeUpBanner";
 import { ChannelWelcome, useWelcomeSend } from "@/components/onboarding/ChannelWelcome";
+import { TabbedBody } from "@/components/conversation/tabs/TabbedBody";
 
 export const ChannelIdMobile = ({channelId, handleSend: send, focusComposer}: {channelId: string, handleSend: (latestContent?: string) => boolean | void, focusComposer?: boolean }) => {
     // A new member's first landing (admin E5): the welcome card heads the feed.
@@ -95,13 +96,15 @@ export const ChannelIdMobile = ({channelId, handleSend: send, focusComposer}: {c
     }
     return (
         <div className='flex flex-col h-full'>
+            {/* Its tabs (chat B16), sideways under the header; an open tab takes the messages' place. */}
+            <TabbedBody phone />
             <CatchMeUpBanner
                 channelUUID={channelId}
                 channelName={channelDisplayName}
             />
             <ChannelWelcome channelId={channelId} channelName={channelDisplayName} info={channelInfo.data?.channel_info} show={focusComposer} sent={welcomeSent} className="mx-4 mt-3 shrink-0" />
             <div className="flex-1 min-h-0">
-                <ConversationMessages list={list}/>
+                <ConversationMessages list={list} isAdmin={channelInfo.data?.channel_info.ch_is_admin}/>
             </div>
 
             <div>

@@ -3,9 +3,9 @@
 import * as React from "react"
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes"
 
-/** ⌘⇧L (Ctrl+Shift+L elsewhere): Notion's key for light or dark (V27). Pure. */
-export function isThemeHotkey(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "isComposing" | "defaultPrevented">): boolean {
-    return (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && !e.isComposing && !e.defaultPrevented && e.key.toLowerCase() === "l"
+/** ⌥⇧D (Alt+Shift+D): light or dark, read by place as ⌥ changes a Mac's key. Pure. */
+export function isThemeHotkey(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "isComposing" | "defaultPrevented">): boolean {
+    return e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.isComposing && !e.defaultPrevented && e.code === "KeyD"
 }
 
 /** Switches between light and dark from the keyboard, from whichever shows now. */

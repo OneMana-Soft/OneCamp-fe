@@ -22,6 +22,7 @@ import { NO_PRIORITY, TASK_PRIORITIES } from "@/types/taskScale"
 
 const FIELD: Record<string, string> = {
   task_name: "Name",
+  task_description: "Description",
   task_status: "Status",
   task_priority: "Priority",
   task_start_date: "Start date",
@@ -39,7 +40,15 @@ export function FieldValue({ op, value }: { op: Op; value: unknown }) {
     const d = dueDateOf(text)
     return <>{d ? shortDate(d) : "No date"}</>
   }
+  if (op.field === "task_description") return <>{wordsOf(text) || "None"}</>
   return <>{text || "None"}</>
+}
+
+/** A description's words without its markup, its blocks a space apart. */
+function wordsOf(html: string): string {
+  const doc = new DOMParser().parseFromString(html, "text/html")
+  for (const block of doc.body.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, br")) block.after(" ")
+  return (doc.body.textContent ?? "").replace(/\s+/g, " ").trim()
 }
 
 function StatusWords({ projectId, value }: { projectId?: string; value: string }) {

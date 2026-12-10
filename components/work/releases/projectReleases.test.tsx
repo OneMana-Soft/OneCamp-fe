@@ -13,6 +13,9 @@ pinTestClock()
 const phone = vi.hoisted(() => ({ on: false }))
 vi.mock("@/components/ui/overlayMode", async (actual) => ({ ...(await actual<object>()), useSheetMode: () => phone.on }))
 const undo = vi.hoisted(() => ({ showUndo: vi.fn() }))
+type Opts = { title: string; description: string; confirmText?: string; cancelText?: string; destructive?: boolean; onConfirm: () => unknown }
+const { asked } = vi.hoisted(() => ({ asked: [] as Opts[] }))
+vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => (o: Opts) => void asked.push(o) }))
 vi.mock("@/components/ui/undoToast", () => undo)
 // A day as a plain field, as askApprovalSheet.test draws it: the picker's own tests are components/ui's.
 vi.mock("@/components/ui/date-field", () => ({
@@ -97,6 +100,7 @@ afterEach(() => {
   cleanup()
   phone.on = false
   undo.showUndo.mockReset()
+  asked.length = 0
 })
 
 describe("the releases list", () => {
@@ -501,4 +505,32 @@ describe("a release's burndown", () => {
     expect(await screen.findByText(/No tasks in this release yet\. Put tasks in it from their Release field/)).toBeTruthy()
   })
 
+})
+
+// UX review A19: a release's notes, typed and not saved, were lost when the
+// sheet closed. A close with edits asks first; Keep editing keeps them.
+describe("a release's sheet with edits not saved", () => {
+  it.each([[false, "a computer's sheet"], [true, "a phone's sheet"]])("asks before it closes (%s: %s)", async (onPhone) => {
+    phone.on = onPhone
+    draw(server(listing([release()])).http, false)
+    fireEvent.click(await screen.findByRole("button", { name: /v2\.4/ }))
+    const sheet = await screen.findByRole("dialog")
+    fireEvent.change(await within(sheet).findByLabelText("Notes"), { target: { value: "Pricing page, shipped." } })
+    fireEvent.keyDown(sheet, { key: "Escape" })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatchObject({ title: "Discard your unsaved changes to this release?", description: "There's no other copy.", confirmText: "Discard", cancelText: "Keep editing", destructive: true })
+    expect((within(screen.getByRole("dialog")).getByLabelText("Notes") as HTMLTextAreaElement).value).toBe("Pricing page, shipped.")
+    asked[0].onConfirm()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("closes at once with nothing changed", async () => {
+    draw(server(listing([release()])).http, false)
+    fireEvent.click(await screen.findByRole("button", { name: /v2\.4/ }))
+    const sheet = await screen.findByRole("dialog")
+    await within(sheet).findByLabelText("Notes")
+    fireEvent.keyDown(sheet, { key: "Escape" })
+    expect(asked).toEqual([])
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
 })

@@ -1,7 +1,8 @@
 "use client"
 
-// A row of faces is the graphics' own now (components/ui/graphics/Faces), drawn here as before.
-export { Faces } from "@/components/ui/graphics/Faces"
+// A row of faces is the graphics' own now (components/ui/graphics/Faces), drawn as before: take it
+// from there, not through this file. A re-export here put the whole Faces chain into every chunk
+// that takes these parts, the tables' lazy trash chunk among them.
 import * as React from "react"
 import type { LucideIcon } from "lucide-react"
 import { EmptyState } from "@/components/ui/empty-state"

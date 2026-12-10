@@ -97,7 +97,10 @@ describe("a phone thread page deletes only after the sheet's question", () => {
     const manager = read("components/ui/UnifiedUIManager.tsx")
     for (const [key, file] of Object.entries(KEYS)) {
       expect(manager, `${key} is not drawn from ${file}`).toMatch(new RegExp(`import\\("@/components/drawers/${file}"\\)`))
-      expect(manager).toMatch(new RegExp(`deleteMessage=\\{ui\\.${key}\\.data\\.deleteMessage\\}`))
+      // The sheet is drawn through its exit (components/ui/keptOverlay): its props read the key's kept slot.
+      const at = manager.indexOf(`<Kept slot={ui.${key}}>`)
+      expect(at, `${key} is not kept through its exit`).toBeGreaterThan(-1)
+      expect(manager.slice(at, manager.indexOf(")}</Kept>", at))).toMatch(/deleteMessage=\{slot\.data\.deleteMessage\}/)
       const chain = sheetOf(file)
       expect(chain.at(-1), `${key}: ${chain.join(" -> ")}`).not.toBe("(no sheet)")
       expect(read(`components/drawers/${chain.at(-1)}.tsx`)).toMatch(/deleteMessage=\{deleteMessage\}/)
@@ -110,6 +113,12 @@ describe("a phone thread page deletes only after the sheet's question", () => {
     // The destructured prop and the question's Delete button: nothing else touches it.
     expect(calls).toHaveLength(2)
     expect(sheet).toMatch(/<DeleteConfirm[\s\S]*?<Button size="lg" variant="destructive" onClick=\{then\(deleteMessage, 100\)\}>\s*Delete\s*<\/Button>\s*<\/DeleteConfirm>/)
-    expect(sheet).toMatch(/label="Delete message" danger onClick=\{\(\) => setConfirmingDelete\(true\)\}/)
+    // The Delete row only asks. Its words come from the one list of a message's actions (slack-11 H4): says()
+    // gives the phone's own word, else MESSAGE_WORDS; the phone has none of its own for delete, so it reads
+    // "Delete message" as it did.
+    expect(sheet).toMatch(/<Row action="delete" icon=\{Trash2\} label=\{says\("delete"\)\} danger onClick=\{\(\) => setConfirmingDelete\(true\)\}/)
+    expect(sheet).toMatch(/const says = \(id: MessageActionId\) => PHONE_WORDS\[id\] \?\? MESSAGE_WORDS\[id\]/)
+    expect(sheet).not.toMatch(/PHONE_WORDS[^\n]*=[^\n]*\bdelete:/)
+    expect(read("lib/conversation/messageWords.ts")).toMatch(/^\s*delete: "Delete message",$/m)
   })
 })

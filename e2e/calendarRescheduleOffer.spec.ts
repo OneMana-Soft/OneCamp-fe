@@ -7,10 +7,11 @@ import { expectTouchSize } from "./touchTarget"
 // review: the inbox tells Sam, and the notice opens the event, where under the
 // guests one calm line says who can't go, with "Find a better time" (the
 // assistant's one dialog: a sheet on a phone). The dialog proposes times and
-// writes nothing until one is picked; the pick moves the event, and the offer
-// goes. A guest never sees the offer, on an event where someone declined. At
-// 1280 and at 390 by touch; with SHOTS_DIR set, each state is saved for
-// review, light and dark.
+// writes nothing until one is picked; the pick asks first (it moves the
+// meeting for everyone on it), then moves the event, and the offer goes. A
+// guest never sees the offer, on an event where someone declined. At 1280 and
+// at 390 by touch; with SHOTS_DIR set, each state is saved for review, light
+// and dark.
 
 // Wednesday 21 October 2026, 10:00 on the browser's clock.
 const NOW = new Date(2026, 9, 21, 10, 0)
@@ -156,7 +157,20 @@ for (const theme of ["light", "dark"] as const) {
         await reviewShot(page, "reschedule-offer-dialog", theme)
         expect(confirmed).toHaveLength(0)
 
+        // A pick moves the meeting for everyone on it, so it asks first (UX review A13): Keep the time
+        // writes nothing and leaves the times to pick from; Move meeting moves it.
         await press(thursday, phone)
+        const ask = page.getByRole("alertdialog", { name: "Move this meeting for everyone?" })
+        await expect(ask).toBeVisible()
+        await expect(ask).toContainText("all 3 people on it see the new time")
+        if (phone) expectTouchSize((await ask.getByRole("button", { name: "Move meeting" }).boundingBox())?.height, "Move meeting")
+        await reviewShot(page, "reschedule-offer-ask", theme)
+        await press(ask.getByRole("button", { name: "Keep the time" }), phone)
+        await expect(ask).toHaveCount(0)
+        await expect(thursday).toBeVisible()
+        expect(confirmed).toHaveLength(0)
+        await press(thursday, phone)
+        await press(page.getByRole("alertdialog", { name: "Move this meeting for everyone?" }).getByRole("button", { name: "Move meeting" }), phone)
         await expect.poll(() => confirmed.length).toBe(1)
         expect(confirmed[0]).toMatchObject({ event_uuid: LAUNCH, start: THURSDAY.start, end: THURSDAY.end })
         await expect(dialog).toHaveCount(0)

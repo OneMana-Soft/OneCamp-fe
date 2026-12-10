@@ -14,6 +14,7 @@ import type { UserProfileInterface } from "@/types/user";
 import { BotTag } from "@/components/ui/botTag";
 import {ChatUserListUserAvatar} from "@/components/chat/chatUserListUserAvatar";
 import {cn} from "@/lib/utils/helpers/cn";
+import { ErrorState } from "@/components/ui/error-state";
 
 interface ForwardMessageDropdownProps {
     onSelect: (users: UserProfileDataInterface[]) => void
@@ -143,8 +144,14 @@ export function SelectUserToMessageDropdown({
                     ))}
                 </div>
             )}
+            {usersList.isError && !usersList.data ? (
+                // A failed read of the people, said as one with Try again, not "No one to message yet".
+                <ErrorState compact subject="people" onRetry={() => void usersList.mutate()} />
+            ) : (
             <div role="listbox" aria-label="People" aria-multiselectable="true" className="-mx-2 max-h-80 overflow-y-auto">
-                {filteredUsers.length === 0 ? (
+                {usersList.isLoading && !usersList.data ? (
+                    <p role="status" className="px-2 py-6 text-center text-ui-sm text-ink-3">Finding people…</p>
+                ) : filteredUsers.length === 0 ? (
                     <p className="px-2 py-6 text-center text-ui-sm text-ink-3">
                         {searchQuery.trim() ? `No one called \u201c${searchQuery.trim()}\u201d here` : "No one to message yet"}
                     </p>
@@ -201,6 +208,7 @@ export function SelectUserToMessageDropdown({
                     })
                 )}
             </div>
+            )}
         </div>
     )
 }

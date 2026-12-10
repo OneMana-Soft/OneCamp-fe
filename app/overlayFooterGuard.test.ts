@@ -58,7 +58,6 @@ const PENDING: Record<string, string[]> = {
   ai: [
     "components/ai/AiScheduleDialog.tsx",
     "components/ai/ComposerAIButton.tsx",
-    "components/ai/ExtractTasksDialog.tsx",
     "components/ai/ReleaseNotesDialog.tsx",
     "components/ai/SocialComposeDialog.tsx",
   ],

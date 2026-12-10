@@ -87,12 +87,12 @@ for (const device of devices) {
   const itemOf = (page: Page, rowIndex: number) => rowAt(page, rowIndex).getByRole("textbox", { name: "Item" })
 
   /** Priya's page, then Sam's (in a view of his own when rules are given), both listening; Sam's reads counted from here. */
-  async function open(server: TableServer, browser: Browser, testInfo: TestInfo, rules?: object) {
+  async function open(server: TableServer, browser: Browser, testInfo: TestInfo, rules?: object, look: BrowserContextOptions = {}) {
     testInfo.setTimeout(240_000)
     const baseURL = String(testInfo.project.use.baseURL || "http://localhost:3001")
-    const priya = await server.open(browser, testInfo, PRIYA, device.options)
+    const priya = await server.open(browser, testInfo, PRIYA, { ...device.options, ...look })
     const saved = rules ? { storageState: { cookies: [], origins: [{ origin: new URL(baseURL).origin, localStorage: [{ name: `onecamp:tableView:${server.id}`, value: JSON.stringify(rules) }] }] } } : {}
-    const sam = await server.open(browser, testInfo, SAM, { ...device.options, ...saved })
+    const sam = await server.open(browser, testInfo, SAM, { ...device.options, ...look, ...saved })
     const reads = readsOf(sam.page, server.id)
     await expect(itemOf(sam.page, 2)).toHaveValue("Line 0", { timeout: 60_000 })
     await expect(itemOf(priya.page, 2)).toHaveValue("Line 0", { timeout: 60_000 })
@@ -140,6 +140,79 @@ for (const device of devices) {
     await priya.close()
     await sam.close()
   })
+
+  // notion-db-16: the page that made a write put its answer; the write's
+  // message names its change set, so that page reads nothing back, while
+  // every other page reads the cell, within 2 s, in light and in dark. In a
+  // table its pages hold whole (300 rows, in the bundle): a view read in
+  // windows reads its own echo as anyone's, for its run (the next case).
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${device.name}, ${colorScheme}, a cell Priya edits shows on Sam's page within 2 s and isn't read back on hers`, async ({ browser }, testInfo) => {
+      const server = served(300)
+      const { priya, sam, reads } = await open(server, browser, testInfo, undefined, { colorScheme })
+      const hers = readsOf(priya.page, server.id)
+      await reads.quiet()
+      await hers.quiet()
+      reads.clear()
+      hers.clear()
+
+      const patched = `/rows/${server.rows[0].id}/patch`
+      const answered = priya.page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(patched))
+      await edit(priya.page, server, 0, 0, "Booth")
+      await answered
+      const set = server.changeSets.at(-1)!.id
+      const said = Date.now()
+      expect(server.say({ action: "updated", row_id: server.rows[0].id, fields: ["item"], change_set: set }), "both pages heard the edit").toBe(2)
+      await expect(itemOf(sam.page, 2)).toHaveValue("Booth", { timeout: 2_000 })
+      expect(Date.now() - said, "the edit shows on Sam's page within 2 s").toBeLessThan(2_000)
+      await reads.quiet()
+      await hers.quiet()
+      expect(reads.reads, "Sam's page reads the row's Item, once").toEqual({ ids: ["item"], windows: [], counts: 0, bundles: 0 })
+      expect(hers.reads, "Priya's page, which put her edit's answer, reads nothing back").toEqual({ ids: [], windows: [], counts: 0, bundles: 0 })
+      await expect(itemOf(priya.page, 2)).toHaveValue("Booth")
+      await priya.close()
+      await sam.close()
+    })
+
+    // notion-db-16 (CODE-REVIEWER-856): in a view read in windows, put() neither places a row nor asks the bar
+    // again, so Priya's page reads her own edit's message as anyone's: her bar sums it, and her row moves.
+    test(`${device.name}, ${colorScheme}, in Priya's view sorted by Amount, read in windows, her own Amount edit shows on her bar and moves her row`, async ({ browser }, testInfo) => {
+      testInfo.setTimeout(240_000)
+      const server = served(700)
+      const baseURL = String(testInfo.project.use.baseURL || "http://localhost:3001")
+      const rules = { sort: [{ field: "amount", dir: "asc" }], filters: [], match: "all" }
+      const saved = { storageState: { cookies: [], origins: [{ origin: new URL(baseURL).origin, localStorage: [{ name: `onecamp:tableView:${server.id}`, value: JSON.stringify(rules) }] }] } }
+      const priya = await server.open(browser, testInfo, PRIYA, { ...device.options, colorScheme, ...saved })
+      const hers = readsOf(priya.page, server.id)
+      await expect(itemOf(priya.page, 2)).toHaveValue("Line 0", { timeout: 60_000 })
+      await expect.poll(() => server.listening(), { message: "her page listens on the table's topic", timeout: 30_000 }).toBe(true)
+      // Amounts 0, 10 … 6,990: the bar's sum of Amount, from the server (a count of the view; not all 700 are held).
+      const bar = priya.page.locator("[data-summary-bar]")
+      await expect(bar.getByRole("button", { name: "Amount summary: Sum 2,446,500" })).toBeVisible({ timeout: 15_000 })
+      await hers.quiet()
+      hers.clear()
+
+      // Line 3's Amount, 30, as 4,055: in her order, from the 4th row to after Line 405 (4,050), the 406th.
+      const patched = `/rows/${server.rows[3].id}/patch`
+      const answered = priya.page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(patched))
+      await edit(priya.page, server, 3, 1, "4055")
+      await answered
+      const set = server.changeSets.at(-1)!.id
+      expect(server.say({ action: "updated", row_id: server.rows[3].id, fields: ["amount"], change_set: set }), "her page heard her edit").toBe(1)
+
+      await expect(bar.getByRole("button", { name: "Amount summary: Sum 2,450,525" })).toBeVisible({ timeout: 15_000 })
+      await expect(itemOf(priya.page, 5)).toHaveValue("Line 4", { timeout: 15_000 })
+      await scrollTo(priya.page, 400)
+      await expect(itemOf(priya.page, 407)).toHaveValue("Line 3", { timeout: 15_000 })
+      await expect(itemOf(priya.page, 406)).toHaveValue("Line 405")
+      await expect(itemOf(priya.page, 408)).toHaveValue("Line 406")
+      await hers.quiet()
+      expect(hers.reads.counts, "her bar's sums asked again once").toBe(1)
+      expect(hers.reads.windows.filter((w) => w !== ""), "the first window alone, which holds both the row's places").toEqual([])
+      expect(hers.reads.bundles, "no bundle").toBe(0)
+      await priya.close()
+    })
+  }
 
   test(`${device.name}, a row another person deletes leaves the view with no read`, async ({ browser }, testInfo) => {
     const server = served(700)

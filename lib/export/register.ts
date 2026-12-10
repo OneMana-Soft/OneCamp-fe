@@ -47,6 +47,7 @@ for (const e of EXPORTS) {
 
 registerDialog({
   id: 'doc.import',
+  what: 'the import',
   edition: 'both',
   load: () => import('@/components/doc/ImportDocDialog'),
 })

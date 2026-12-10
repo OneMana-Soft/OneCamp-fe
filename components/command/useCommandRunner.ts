@@ -13,13 +13,13 @@
 
 import { useCallback, useEffect, useRef } from "react"
 import { useDispatch } from "react-redux"
-import { useAppRouter } from "@/lib/navigation/appRouter"
+import { useAwayRouter } from "@/lib/navigation/awayRouter"
 import { useToast } from "@/hooks/use-toast"
 import {
     executeCommand,
-    interactCommand,
     newTriggerID,
 } from "@/services/commandService"
+import { pressCard } from "@/services/cardPressService"
 import { COMMAND_POST, type CommandPost } from "@/components/minimal-tiptap/extensions/slash-command/slashCommand"
 import { setBackendCommandProvider, type BackendCommandEntry } from "@/components/command/commandItems"
 import { upsertCard, dismissCard } from "@/store/slice/commandSlice"
@@ -33,6 +33,10 @@ import { executeRequest } from "@/lib/command/executeRequest"
 import { escapeText } from "@/lib/codec/htmlEscape"
 import { useCommandCatalog } from "@/components/command/useCommandCatalog"
 import { saysWriteFailure } from "@/lib/http/writeSaid"
+import { apiErrorMessage } from "@/lib/utils/apiError"
+
+/** How a press on a card went: answered at once, to be answered later (an app's, over MQTT), or refused. */
+export type PressOutcome = "answered" | "later" | "refused"
 
 export interface CommandSurfaceContext {
     surfaceKey: string          // channel uuid or dm grouping id
@@ -43,7 +47,8 @@ export interface CommandSurfaceContext {
 
 export function useCommandRunner(ctx: CommandSurfaceContext) {
     const dispatch = useDispatch()
-    const router = useAppRouter()
+    // A way that goes anywhere from anywhere: its moves ask as a link's press does, even within the page.
+    const router = useAwayRouter()
     const { toast } = useToast()
 
     // The catalog, filtered client-side as the person types to keep the
@@ -233,25 +238,27 @@ export function useCommandRunner(ctx: CommandSurfaceContext) {
         return () => window.removeEventListener("chat-slash-command", handler)
     }, [runCommand, ctx.surfaceKey])
 
-    // Handle a Block Kit button/select click on a card.
+    // A press on a card's button or select goes back with the card's sealed
+    // token, and the server checks it (services/cardPressService pressCard). A
+    // card the server sealed nothing on draws its buttons disabled
+    // (BlockKitCard), so a press without a token can't be made. The answer at
+    // once is routed like a command's; an app's comes later, over MQTT, and
+    // GlobalCommandHost puts it in the card's place.
     const handleInteract = useCallback(
-        async (triggerId: string, command: string, el: BlockElement) => {
+        async (triggerId: string, command: string, el: BlockElement, token: string): Promise<PressOutcome> => {
             try {
-                const resp = await interactCommand({
-                    trigger_id: triggerId,
-                    action_id: el.action_id,
-                    value: el.value,
-                    command,
-                    channel_id: ctx.channelId,
-                    dm_group_id: ctx.dmGroupId,
-                })
+                const resp = await pressCard(token, el.action_id, el.value)
+                if (!resp) return "later"
                 routeResponse(resp, triggerId, command)
+                return "answered"
             } catch (error) {
                 saysWriteFailure(error)
-                toast({ variant: "destructive", title: "Action failed" })
+                // Why, in the server's words: an expired card says to run the command again.
+                toast({ variant: "destructive", title: "Action failed", description: apiErrorMessage(error) || undefined })
+                return "refused"
             }
         },
-        [ctx, routeResponse, toast],
+        [routeResponse, toast],
     )
 
     const dismiss = useCallback(

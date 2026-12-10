@@ -2,6 +2,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
 import { SAM, reviewShot, stubBackend } from "./stubbedApp"
 import { expectToastClearsSheet } from "./toastClearsSheet"
+import { toast } from "./toasts"
 
 // A project's time report as a CSV file, on a production build. The time
 // dialog's Download CSV saves the report under the name the server gives,
@@ -126,9 +127,9 @@ for (const theme of ["light", "dark"] as const) {
       const download = page.getByRole("dialog", { name: "Time on Spring fair" }).getByRole("button", { name: "Download CSV" })
       await expect(download).toBeEnabled({ timeout: 30_000 })
       await download.click()
-      // Exact: while the toast opens, its screen-reader announcement holds the same words.
-      await expect(page.getByText(WHY, { exact: true })).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByText("Couldn't download the report", { exact: true })).toHaveCount(1)
+      // The server's words, read in the toast list: its screen-reader announcement says them outside it too.
+      await expect(toast(page, WHY)).toBeVisible({ timeout: 15_000 })
+      await expect(toast(page, "Couldn't download the report")).toHaveCount(1)
       expect(asked).toHaveLength(1)
       await page.mouse.move(0, 0)
       await reviewShot(page, "time-download-refused", theme)
@@ -147,11 +148,11 @@ for (const theme of ["light", "dark"] as const) {
       const download = page.getByRole("dialog", { name: "Time on Spring fair" }).getByRole("button", { name: "Download CSV" })
       await expect(download).toBeEnabled({ timeout: 30_000 })
       await download.tap()
-      await expect(page.getByText(WHY, { exact: true })).toBeInViewport({ timeout: 15_000 })
-      await expect(page.getByText("Couldn't download the report", { exact: true })).toHaveCount(1)
+      await expect(toast(page, WHY)).toBeInViewport({ timeout: 15_000 })
+      await expect(toast(page, "Couldn't download the report")).toHaveCount(1)
       expect(asked).toHaveLength(1)
       // The time dialog is a sheet on a phone: the toast keeps off its By person, its range and its Download CSV (V-111).
-      await expectToastClearsSheet(page.getByText(WHY, { exact: true }))
+      await expectToastClearsSheet(toast(page, WHY))
       await reviewShot(page, "time-download-refused-phone", theme)
     })
   })

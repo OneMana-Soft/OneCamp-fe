@@ -684,6 +684,23 @@ export function keyStats(m, typed) {
   return { typed, slow: keys.filter((d) => d > 16).length, p50: Math.round(pct(all, 0.5)), p95: Math.round(pct(all, 0.95)), max: Math.round(all.at(-1) || 0) }
 }
 
+/**
+ * Types `text` a key every `delay` ms, as a person does, and lets the last key
+ * go as it goes down, for a step timed from its last key (fluid-13, 6 Dec
+ * 2026). Playwright's keyboard.type(text, { delay }) holds every key down for
+ * the delay before it lets it go, the last one too, and a step's ready() only
+ * starts looking once act() is back: the palette's found task, on screen 0.8 s
+ * before the last key, read as that hold and the key-up (102 ms at 90 ms a
+ * key), so no build could read under ~100 ms against fluid-13's 100. The keys
+ * still go down `delay` apart; nothing in the app reads a key-up.
+ */
+export async function typeAsPerson(keyboard, text, delay) {
+  const keys = [...text]
+  const last = keys.pop()
+  if (keys.length) await keyboard.type(keys.join(""), { delay })
+  if (last !== undefined) await keyboard.press(last)
+}
+
 export const median = (xs) => {
   const s = xs.filter((x) => typeof x === "number" && !Number.isNaN(x)).sort((a, b) => a - b)
   if (!s.length) return null
@@ -1062,8 +1079,19 @@ export async function netBytes(cdp) {
   const urls = new Map()
   // Each script address counted in this document, with its bytes.
   let counted = new Map()
-  const fresh = () => ({ script: 0, other: 0, scripts: 0, requests: 0, files: [], repeat: 0, repeats: 0 })
+  const fresh = () => ({ script: 0, other: 0, scripts: 0, requests: 0, files: [], repeat: 0, repeats: 0, paths: {}, aborted: 0, texts: new Set() })
   let seen = fresh()
+  // The texts a search sent (searchText), so a step can say what each text cost in requests.
+  cdp.on("Network.requestWillBeSent", (e) => {
+    const text = searchText(e.request?.url ?? "", e.request?.postData)
+    if (text !== null) seen.texts.add(text)
+  })
+  // A request given up (a stale search aborted, a navigation that left) never finishes: counted apart.
+  cdp.on("Network.loadingFailed", (e) => {
+    if (e.canceled) seen.aborted++
+    kinds.delete(e.requestId)
+    urls.delete(e.requestId)
+  })
   cdp.on("Network.responseReceived", (e) => {
     kinds.set(e.requestId, e.type)
     urls.set(e.requestId, e.response?.url ?? "")
@@ -1072,6 +1100,8 @@ export async function netBytes(cdp) {
     const kind = kinds.get(e.requestId)
     const url = urls.get(e.requestId) ?? ""
     seen.requests++
+    const path = pathKind(url)
+    seen.paths[path] = (seen.paths[path] || 0) + 1
     if (kind === "Script" && counted.has(url)) {
       seen.repeat += e.encodedDataLength
       seen.repeats++
@@ -1086,7 +1116,7 @@ export async function netBytes(cdp) {
   })
   return {
     take() {
-      const out = { scriptKB: Math.round(seen.script / 1024), otherKB: Math.round(seen.other / 1024), scripts: seen.scripts, requests: seen.requests, topScripts: topScripts(seen.files), repeatKB: Math.round(seen.repeat / 1024), repeats: seen.repeats }
+      const out = { scriptKB: Math.round(seen.script / 1024), otherKB: Math.round(seen.other / 1024), scripts: seen.scripts, requests: seen.requests, topScripts: topScripts(seen.files), repeatKB: Math.round(seen.repeat / 1024), repeats: seen.repeats, paths: topPaths(seen.paths), aborted: seen.aborted, texts: [...seen.texts] }
       seen = fresh()
       return out
     },
@@ -1123,6 +1153,51 @@ export function addNet(a, b) {
     topScripts: topScripts([...(a.topScripts ?? []), ...(b.topScripts ?? [])]),
     repeatKB: (a.repeatKB ?? 0) + (b.repeatKB ?? 0),
     repeats: (a.repeats ?? 0) + (b.repeats ?? 0),
+    paths: topPaths(Object.entries(b.paths ?? {}).reduce((o, [k, n]) => ({ ...o, [k]: (o[k] || 0) + n }), { ...(a.paths ?? {}) })),
+    aborted: (a.aborted ?? 0) + (b.aborted ?? 0),
+    texts: [...new Set([...(a.texts ?? []), ...(b.texts ?? [])])],
+  }
+}
+
+/** A take's requests by what they asked for (pathKind), the most first. */
+const topPaths = (paths, n = 12) => Object.fromEntries(Object.entries(paths).sort((a, b) => b[1] - a[1]).slice(0, n))
+
+/**
+ * What a request asked for, without its own words or ids: the address's first
+ * two segments (/search/unifiedSearch, /query/search, /_next/static), so a
+ * step's requests read endpoint by endpoint.
+ */
+export function pathKind(url) {
+  try {
+    const u = new URL(url)
+    return u.pathname.split("/").slice(0, 3).join("/") + (u.searchParams.has("_rsc") ? " (rsc)" : "")
+  } catch {
+    return String(url).slice(0, 40)
+  }
+}
+
+/**
+ * The text a search request sent, or null when it is no search: the palette's
+ * GET /search/unifiedSearch/<text> or POST /search/unifiedSearch
+ * ({ global_search_text }), and the search page's POST /query/search ({ q }).
+ * A step's requests per text are its requests over these texts.
+ */
+export function searchText(url, body) {
+  let u
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  const got = u.pathname.match(/\/search\/unifiedSearch\/([^/]+)/)
+  if (got) return decodeURIComponent(got[1])
+  const unified = /\/search\/unifiedSearch$/.test(u.pathname)
+  if ((!unified && !/\/query\/search$/.test(u.pathname)) || !body) return null
+  try {
+    const sent = JSON.parse(body)
+    return String((unified ? sent.global_search_text : sent.q) ?? "")
+  } catch {
+    return null
   }
 }
 

@@ -70,8 +70,12 @@ export function useEntityLinks(sourceType: LinkSourceType, sourceUUID: string) {
   const hasPayload = (res?: LinksPayload | null) =>
     !!res && (Array.isArray(res.docs) || Array.isArray(res.boards))
 
+  /**
+   * Links a doc or board; true once the server has it. A failure is said here,
+   * or, `quiet` (an unlink's Undo, whose toast says how it went), thrown.
+   */
   const addLink = useCallback(
-    async (refType: LinkRefType, refUUID: string) => {
+    async (refType: LinkRefType, refUUID: string, quiet = false): Promise<boolean> => {
       try {
         const res = await makeRequest<
           { source_type: string; source_uuid: string; ref_type: string; ref_uuid: string },
@@ -83,15 +87,19 @@ export function useEntityLinks(sourceType: LinkSourceType, sourceUUID: string) {
         })
         if (hasPayload(res)) writeCache(res)
         else void mutate()
-      } catch {
+        return true
+      } catch (e) {
+        if (quiet) throw e
         toast({ title: "Could not link", description: "Please try again.", variant: "destructive" })
+        return false
       }
     },
     [sourceType, sourceUUID, makeRequest, writeCache, mutate, toast],
   )
 
+  /** Unlinks a doc or board; true once the server took it (a failure is said here, and the list read again). */
   const removeLink = useCallback(
-    async (refType: LinkRefType, refUUID: string) => {
+    async (refType: LinkRefType, refUUID: string): Promise<boolean> => {
       // Optimistic removal for snappy UX; the response is authoritative.
       const optimistic: LinksPayload = {
         docs: refType === "doc" ? docs.filter((d) => d.doc_uuid !== refUUID) : docs,
@@ -109,9 +117,11 @@ export function useEntityLinks(sourceType: LinkSourceType, sourceUUID: string) {
         })
         if (hasPayload(res)) writeCache(res)
         else void mutate() // confirm the optimistic change against the server
+        return true
       } catch {
         toast({ title: "Could not unlink", description: "Please try again.", variant: "destructive" })
         void mutate() // revalidate from server to undo the optimistic change
+        return false
       }
     },
     [sourceType, sourceUUID, docs, boards, mutate, makeRequest, writeCache, toast],

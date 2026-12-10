@@ -30,6 +30,7 @@ const section = (subtasks: never[], onToggleStatus = noop as (id: string, s: "do
     projectMembers={[]}
     onToggleStatus={onToggleStatus}
     onRename={noop}
+    onDropRename={noop}
     onUpdateStart={noop}
     onUpdateDue={noop}
     onUpdateAssignee={noop}

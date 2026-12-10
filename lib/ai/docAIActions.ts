@@ -76,21 +76,8 @@ export const DOC_AI_TONES = [
   { id: "friendly", label: "Friendly" },
 ] as const
 
-/** The languages "Translate" offers first; any other can be typed. */
-export const DOC_AI_LANGUAGES = [
-  "English",
-  "Spanish",
-  "French",
-  "German",
-  "Portuguese",
-  "Italian",
-  "Dutch",
-  "Hindi",
-  "Japanese",
-  "Korean",
-  "Chinese (Simplified)",
-  "Arabic",
-] as const
+/** The languages "Translate" offers first; any other can be typed (lib/ai/languages). */
+export { AI_LANGUAGES as DOC_AI_LANGUAGES } from "@/lib/ai/languages"
 
 /** Where the bar was opened, as far as its offer depends on it. */
 interface DocAIPlace {

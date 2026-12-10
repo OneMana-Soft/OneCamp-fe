@@ -104,16 +104,24 @@ describe("the realtime engine", () => {
     await engineAt(1200)
     const catchUps = () => store.getState().messageResync.catchUpNonce
     const before = catchUps()
+    // And says so to what reads conversations ahead (lib/conversation/warmNext): what it holds missed the gap.
+    let said = 0
+    const say = () => void (said += 1)
+    window.addEventListener("onecamp:resubscribed", say)
     connect.onConnect!()
     expect(catchUps(), "not on connecting: the subscriptions aren't answered yet").toBe(before)
     expect(handler.catchUpWork, "nor the boards").not.toHaveBeenCalled()
+    expect(said, "nor the reading ahead").toBe(0)
     connect.onSubscribed!()
     expect(catchUps()).toBe(before + 1)
     expect(handler.catchUpWork).toHaveBeenCalledTimes(1)
+    expect(said).toBe(1)
     connect.onConnect!()
     connect.onSubscribed!()
+    window.removeEventListener("onecamp:resubscribed", say)
     expect(catchUps(), "and on every connection after").toBe(before + 2)
     expect(handler.catchUpWork, "the boards too").toHaveBeenCalledTimes(2)
+    expect(said, "the reading ahead too").toBe(2)
   })
 
   it("asks the open boards to catch up each time the tab is shown again, never on focus or on hiding", async () => {

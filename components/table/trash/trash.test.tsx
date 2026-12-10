@@ -8,6 +8,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 
 const ledger = vi.hoisted(() => ({ readTableTrash: vi.fn(), restoreFromTrash: vi.fn(), readTablesTrash: vi.fn(), restoreTable: vi.fn(), purgeTable: vi.fn() }))
 vi.mock("@/lib/tables/ledger", async (orig) => ({ ...(await orig<typeof import("@/lib/tables/ledger")>()), ...ledger }))
+const axios = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ ...(await vi.importActual<typeof import("@/lib/axiosInstance")>("@/lib/axiosInstance")), default: { get: axios.get, post: vi.fn() } }))
 const confirm = vi.fn()
 vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => confirm }))
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: false, isTablet: false, isDesktop: true }) }))
@@ -15,6 +17,18 @@ const push = vi.fn()
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
 const { toast } = vi.hoisted(() => ({ toast: vi.fn() }))
 vi.mock("@/hooks/use-toast", async (orig) => ({ ...(await orig<typeof import("@/hooks/use-toast")>()), useToast: () => ({ toast }) }))
+// Each warm-up of a lazy part (the trash's one is its put back to a time), counted: a tap has no pointerenter (CR-714 N3).
+const warms = vi.hoisted(() => ({ n: 0 }))
+vi.mock("@/lib/lazy/lazyView", async (orig) => {
+  const m = await orig<typeof import("@/lib/lazy/lazyView")>()
+  return {
+    ...m,
+    lazyView: <M,>(load: () => Promise<M>) => {
+      const part = m.lazyView(load)
+      return { ...part, warm: () => (warms.n++, part.warm()) }
+    },
+  }
+})
 
 import { TableTrash, trashRowName } from "@/components/table/trash/TableTrash"
 import { TablesTrash } from "@/components/table/trash/TablesTrash"
@@ -25,6 +39,8 @@ import type { TableField } from "@/services/tableService"
 
 // The clock stands still, so "just now" and a date the server sends read the same every day.
 pinTestClock()
+// What the table page hands the trash's Versions part; these tests open its Trash part.
+const parts = { me: null, confirm, renderFailed: () => null, moreIcon: null }
 
 /** A trash row's "Deleted … by …", read whole: "by" and the name sit in a box of their own inside it. */
 const saysWho = (text: string) => (_: string, el: Element | null) => el?.matches("span[title]") === true && el.textContent === text
@@ -37,11 +53,14 @@ const now = TEST_TODAY.toISOString()
 // The page's write (the table's undo order), as a stand-in that sends at once and keeps what entered it (V-369).
 const made: string[] = []
 const write = <T,>(what: string, send: () => Promise<T>) => (made.push(what), send())
+// The page's edit path the trash takes: that write, and the toasts' Undo.
+const commit = { write, undo: vi.fn() }
 
 afterEach(() => {
   cleanup()
   for (const f of Object.values(ledger)) f.mockReset()
   made.length = 0
+  warms.n = 0
   confirm.mockReset()
   toast.mockReset()
   push.mockReset()
@@ -67,7 +86,7 @@ describe("a table's trash", () => {
     })
     ledger.restoreFromTrash.mockResolvedValue({ change_set: "cs" })
     const restored = vi.fn()
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={restored} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={restored} />)
     expect(await screen.findByText("Booth")).toBeTruthy()
     expect(screen.getByText("Deleted just now by Bo")).toBeTruthy()
     expect(screen.getByText("Cost")).toBeTruthy()
@@ -94,7 +113,7 @@ describe("a table's trash", () => {
     })
     ledger.restoreFromTrash.mockResolvedValue({})
     const restored = vi.fn()
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={restored} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={restored} />)
     const views = await screen.findByRole("region", { name: "Deleted views" })
     expect(within(views).getByText("By stage")).toBeTruthy()
     expect(within(views).getByText("My week")).toBeTruthy()
@@ -114,7 +133,7 @@ describe("a table's trash", () => {
   // A server from before views' trash sends no views (or null): the trash reads as before.
   it("reads an answer without views as no deleted views", async () => {
     ledger.readTableTrash.mockResolvedValue({ rows: [], more: false, fields: [], views: null })
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={vi.fn()} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
     expect(await screen.findByText("The trash is empty")).toBeTruthy()
     expect(screen.queryByRole("region", { name: "Deleted views" })).toBeNull()
   })
@@ -127,7 +146,7 @@ describe("a table's trash", () => {
       fields: [{ field: { id: "cost", table_id: "t", name: "Cost", type: "number", config: "{}", position: 3, deleted_at: now } }],
       views: [{ id: "v2", table_id: "t", name: "My week", type: "calendar", config: "{}", position: 2, owner_id: "me", deleted_at: now }],
     })
-    render(<TableTrash tableId="t" fields={fields} write={write} canEdit={false} onClose={vi.fn()} onRestored={vi.fn()} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} canEdit={false} onClose={vi.fn()} onRestored={vi.fn()} />)
     expect(await screen.findByRole("button", { name: "Restore My week" })).toBeTruthy()
     expect(screen.getByText("Your views deleted from this table, newest first.")).toBeTruthy()
     expect(screen.queryByText("Booth")).toBeNull()
@@ -146,7 +165,7 @@ describe("a table's trash", () => {
       fields: [{ field: { id: "cost", table_id: "t", name: "Cost", type: "number", config: "{}", position: 3, deleted_at: now } }],
     })
     ledger.restoreFromTrash.mockReturnValue(new Promise(() => {}))
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={vi.fn()} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
     const booth = await screen.findByRole<HTMLButtonElement>("button", { name: "Restore Booth" })
     await act(async () => fireEvent.click(booth))
     expect(booth.getAttribute("aria-busy")).toBe("true")
@@ -170,7 +189,7 @@ describe("a table's trash", () => {
       ],
     })
     ledger.restoreFromTrash.mockReturnValue(new Promise(() => {}))
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={vi.fn()} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
     const stage = await screen.findByRole<HTMLButtonElement>("button", { name: "Restore By stage" })
     await act(async () => fireEvent.click(stage))
     expect(stage.getAttribute("aria-busy")).toBe("true")
@@ -191,7 +210,7 @@ describe("a table's trash", () => {
       fields: [],
     })
     ledger.restoreFromTrash.mockReturnValue(new Promise(() => {}))
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={vi.fn()} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
     const all = await screen.findByRole<HTMLButtonElement>("button", { name: "Restore all 2" })
     await act(async () => fireEvent.click(all))
     expect(ledger.restoreFromTrash).toHaveBeenCalledWith("t", { rows: ["r1", "r2"] })
@@ -202,14 +221,14 @@ describe("a table's trash", () => {
 
   it("says it's empty", async () => {
     ledger.readTableTrash.mockResolvedValue({ rows: [], more: false, fields: [] })
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={vi.fn()} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
     expect(await screen.findByText("The trash is empty")).toBeTruthy()
   })
 
   it("reads more, from the last row shown", async () => {
     ledger.readTableTrash.mockResolvedValueOnce({ rows: [{ id: "r1", values: { item: "Booth" }, deleted_at: now }], more: true, fields: [] })
     ledger.readTableTrash.mockResolvedValueOnce({ rows: [{ id: "r0", values: { item: "Older" }, deleted_at: now }], more: false, fields: [] })
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={vi.fn()} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
     const more = await screen.findByRole("button", { name: "Show more" })
     await act(async () => fireEvent.click(more))
     expect(ledger.readTableTrash).toHaveBeenLastCalledWith("t", "r1")
@@ -227,12 +246,35 @@ describe("the tables' trash", () => {
     expect(await screen.findByText("Budget")).toBeTruthy()
     expect(screen.getByText(saysWho("Deleted just now by Maya"))).toBeTruthy()
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restore Budget" })))
-    expect(ledger.restoreTable).toHaveBeenCalledWith("t1")
+    expect(ledger.restoreTable).toHaveBeenCalledWith("t1", undefined, true)
     expect(restored).toHaveBeenCalled()
     const said = toast.mock.lastCall?.[0] as { title: string; action: { props: { onClick: () => void } } }
     expect(said.title).toBe("Restored “Budget”")
     said.action.props.onClick()
     expect(push).toHaveBeenCalledWith("/app/tables/t1")
+  })
+
+  it("asks where a table whose base was deleted goes, among the bases its restorer may add to, never anywhere unasked (AT17-7)", async () => {
+    ledger.readTablesTrash.mockResolvedValue([{ table: { id: "t1", name: "Budget", visibility: "workspace", created_by: "u", created_at: now, updated_at: now, deleted_at: now } }])
+    const words = "Its base was deleted. Pick a base to restore it into."
+    ledger.restoreTable.mockReset()
+    ledger.restoreTable.mockRejectedValueOnce(Object.assign(new Error("409"), { response: { status: 409, data: { msg: words, code: "base_deleted" } } })).mockResolvedValueOnce({ id: "t1" })
+    axios.get.mockResolvedValue({ data: { data: [{ id: "b-1", name: "Tables", can_add: true }, { id: "b-2", name: "Ops", can_add: true }, { id: "b-3", name: "Read only", can_add: false }] } })
+    const restored = vi.fn()
+    render(<TablesTrash onClose={vi.fn()} renderFailed={() => null} onRestored={restored} />)
+    const restore = await screen.findByRole("button", { name: "Restore Budget" })
+    await act(async () => fireEvent.click(restore))
+    expect(await screen.findByText(`“Budget”: ${words}`)).toBeTruthy()
+    expect(restored).not.toHaveBeenCalled()
+    const pick = await screen.findByRole("region", { name: "Restore “Budget” into a base" })
+    await waitFor(() => expect(within(pick).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringContaining("Tables"), expect.stringContaining("Ops"), "Back to the trash"]))
+    // A base with no icon wears its tile, as in the list and in Move to base, never a folder (DESIGN-REVIEWER-3 item 10).
+    for (const name of [/Tables/, /Ops/]) expect(within(pick).getByRole("button", { name }).querySelector("[data-table-glyph]")).not.toBeNull()
+    expect(pick.textContent).not.toContain("📁")
+    await act(async () => fireEvent.click(within(pick).getByRole("button", { name: /Ops/ })))
+    expect(ledger.restoreTable).toHaveBeenLastCalledWith("t1", "b-2", true)
+    expect(restored).toHaveBeenCalled()
+    expect(screen.queryByText("Budget")).toBeNull()
   })
 
   it("deletes a table for good only once its confirmation says what goes, and takes it off the list", async () => {
@@ -333,11 +375,32 @@ describe("a view's layout glyph in the trash", () => {
         { id: "v2", table_id: "t", name: "Intake", type: "form", config: "{}", position: 2, deleted_at: now },
       ],
     })
-    render(<TableTrash tableId="t" fields={fields} write={write} onClose={vi.fn()} onRestored={vi.fn()} />)
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
     const views = await screen.findByRole("region", { name: "Deleted views" })
     const glyphs = [...views.querySelectorAll("[data-trash-item] svg")].map((s) => s.getAttribute("class") ?? "")
     expect(glyphs).toHaveLength(2)
     expect(glyphs[0]).toMatch(/lucide-(kanban|square-kanban)/)
     expect(glyphs[1]).toMatch(/lucide-(layout-grid|grid)/)
+  })
+})
+
+describe("putting a table back to a time, from its trash", () => {
+  const time = "Put the table back to a time"
+  it("is offered to the table's managers, and opens its own dialog in the trash's place", async () => {
+    ledger.readTableTrash.mockResolvedValue({ rows: [], more: false, fields: [], views: [] })
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} canManage commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
+    // Its code is on its way as the trash opens, before any press: a tap has no pointerenter.
+    expect(warms.n).toBeGreaterThan(0)
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: time })))
+    expect(await screen.findByLabelText("Back to")).toBeTruthy()
+    expect(screen.queryByRole("dialog", { name: "Trash" })).toBeNull()
+  })
+
+  it("is not offered to anyone else", async () => {
+    ledger.readTableTrash.mockResolvedValue({ rows: [], more: false, fields: [], views: [] })
+    render(<TableTrash tableId="t" fields={fields} versionParts={parts} commit={commit} onClose={vi.fn()} onRestored={vi.fn()} />)
+    await screen.findByText("The trash is empty")
+    expect(screen.queryByRole("button", { name: time })).toBeNull()
+    expect(warms.n).toBe(0)
   })
 })

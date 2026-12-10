@@ -3,6 +3,7 @@ import { expect, test, type Locator } from "@playwright/test"
 import { SAM, reviewShot } from "../stubbedApp"
 import { TableServer } from "./tableServer"
 import { expectTouchSize } from "../touchTarget"
+import { toast } from "../toasts"
 
 // V-121: a table in the trash is deleted for good with the same button and
 // confirmation as docs' trash (components/trash/DeleteForGood). It asks
@@ -61,7 +62,7 @@ for (const phone of [false, true]) {
 
     await press(page.getByRole("button", { name: "Delete for good", exact: true }))
     await expect.poll(() => server.purged).toEqual([OLD])
-    await expect(page.getByText("Deleted “Old budget” for good", { exact: true })).toBeVisible()
+    await expect(toast(page, "Deleted “Old budget” for good")).toBeVisible()
     await expect(page.getByText("The trash is empty")).toBeVisible()
     await expect(page.getByText("A table you delete waits here until you bring it back or delete it for good.")).toBeVisible()
     await expect(page.getByRole("button", { name: "Restore Old budget" })).toHaveCount(0)

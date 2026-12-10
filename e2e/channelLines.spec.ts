@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { SAM, stubBackend, tidy } from "./stubbedApp"
+import { SAM, brokerOn, mqttConfig, stubBackend, tidy } from "./stubbedApp"
 
 // A channel's history says what happened to it (chat B28), in a real browser
 // with no backend: three joins within minutes read as one line, a rename and a
@@ -37,6 +37,30 @@ const views = [
   { name: "1280", viewport: { width: 1280, height: 860 }, phone: false },
   { name: "390", viewport: { width: 390, height: 844 }, phone: true },
 ] as const
+
+// The reads the channel's page makes, its topic as `topic` says now.
+const reads = (topic: { about: string }) => ({
+  "/command/catalog": { msg: "ok", data: { commands: [] } },
+  "/message/scheduled": { msg: "ok", data: [] },
+  "/user/notificationStatus": { msg: "ok", data: {} },
+  "/ai/voice-input": { msg: "ok", data: {} },
+  "/drafts": { msg: "ok", data: { drafts: [], max: 500 } },
+  "/ch/getFile": { msg: "ok", data: [] },
+  "/ch/markSeen": { msg: "ok" },
+  "/activity/seen": { msg: "ok" },
+  "/user/botKinds": { msg: "ok", data: {} },
+  "/ch/publishChannelTyping": { msg: "ok" },
+  "/user/sidebarNav": () => ({ msg: "ok", data: { ...SAM, user_channels: [{ ...channel, ch_about: topic.about }] } }),
+  "/user/allUsers": { msg: "ok", users: [ME, MAYA, JONAS, ADA] },
+  [`/ch/${LAUNCH}/mention-agents`]: { users: [] },
+  [`/ch/channelBasicInfo/${LAUNCH}`]: () => ({ msg: "ok", channel_info: { ...channel, ch_about: topic.about } }),
+  [`/po/latestPosts/${LAUNCH}`]: { msg: "ok", data: { posts: [...POSTS].reverse(), has_more: false } },
+  "/conversations/channel/": { msg: "ok", data: { pins: [], can_pin: true, max: 100 } },
+})
+const OWN = "user/sam"
+// MqttMessageType.Post and MqttActionType.Create (services/mqttService.ts).
+const POST_MESSAGE = 0
+const CREATE = 0
 
 for (const view of views) {
   for (const scheme of ["light", "dark"] as const) {
@@ -79,6 +103,51 @@ for (const view of views) {
       await expect(tab.getByText("Maya Chen set the topic: Ship on Friday")).toBeVisible()
       await tab.waitForTimeout(400)
       if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/lines-${view.name}-${scheme}.png` })
+      await context.close()
+    })
+  }
+}
+
+// slack-11 gap 1: a topic can be removed. Maya removes it on her own device;
+// the line "Maya Chen removed the topic." arrives live, and the header (at
+// 1280: the phone's header shows no topic) no longer says it, with no
+// reload. The details' Description then invites one.
+for (const view of views) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`at ${view.name}, ${scheme}: a topic removed is a line, and the header loses it at once`, async ({ browser }, testInfo) => {
+      test.setTimeout(300_000)
+      const context = await browser.newContext({
+        baseURL: String(testInfo.project.use.baseURL), viewport: view.viewport, colorScheme: scheme,
+        ...(view.phone ? { isMobile: true, hasTouch: true } : {}),
+      })
+      const tab = await context.newPage()
+      tab.on("pageerror", (e) => console.log(`PAGEERROR ${e.message}`))
+      const topic = { about: "Ship on Friday" }
+      await stubBackend(tab, testInfo, { ...reads(topic), "/config/mqttConfig": mqttConfig([OWN]) })
+      const { broker } = await brokerOn(tab)
+      await tab.goto(`/app/channel/${LAUNCH}`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+      await expect(tab.getByText("Staging is green.")).toBeVisible({ timeout: 150_000 })
+      await expect.poll(() => broker.subscriptions(), { timeout: 60_000 }).toContain(OWN)
+      await tidy(tab)
+      const header = tab.locator("[data-header-topic]")
+      if (!view.phone) await expect(header).toHaveText("Ship on Friday")
+
+      topic.about = ""
+      broker.publish(OWN, {
+        type: POST_MESSAGE,
+        data: {
+          type: CREATE, post_uuid: id(), post_channel_uuid: LAUNCH, post_html_text: "<p>Maya Chen removed the topic.</p>",
+          user_uuid: MAYA.user_uuid, user_full_name: MAYA.user_name, post_created_at: new Date().toISOString(),
+          post_kind: "system", post_system: JSON.stringify({ kind: "channel.topic", actor: MAYA.user_uuid }),
+        },
+      })
+      // The line itself: a live line is also said once by the list's polite announcer (sr-only, in the same list).
+      await expect(tab.getByText("Maya Chen removed the topic.").and(tab.locator(":not([data-announcer])"))).toBeVisible({ timeout: 15_000 })
+      await expect(tab.locator("[data-announcer]")).toContainText("Maya Chen removed the topic.")
+      await expect(tab.getByText("Maya Chen set the topic: Ship on Friday")).toBeVisible()
+      if (!view.phone) await expect(header).toHaveText("Add a topic")
+      await expect(tab.locator("[data-header-topic]", { hasText: "Ship on Friday" })).toHaveCount(0)
+      if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/topic-removed-${view.name}-${scheme}.png` })
       await context.close()
     })
   }

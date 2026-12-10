@@ -20,6 +20,7 @@ import { WorkToolbar, type Layout } from "@/components/task/WorkToolbar"
 import { KeyboardList } from "@/components/task/KeyboardList"
 import { GroupedTaskList, PROJECT_PROPS, type RowProp } from "@/components/task/GroupedTaskList"
 import { useListDisplay, keepsFinished } from "@/hooks/useListDisplay"
+import { useListViews } from "@/hooks/useListViews"
 import { usePost } from "@/hooks/usePost"
 import { useTaskUpdate } from "@/hooks/useTaskUpdate"
 import { useStableCallback } from "@/hooks/useStableCallback"
@@ -28,7 +29,9 @@ import dynamic from "next/dynamic"
 
 const ProjectStatusesDialog = dynamic(() => import("@/components/project/ProjectStatusesDialog").then((m) => m.ProjectStatusesDialog), { loading: () => null })
 import { whenOf, type TaskGroup } from "@/lib/tasks/grouping"
-import { isManualSort } from "@/lib/tasks/manualSort"
+import { CUSTOMERS_SORT, isManualSort } from "@/lib/tasks/manualSort"
+import { DemandContext, type DemandView } from "@/components/customers/demandSlot"
+import { DemandRead } from "@/components/customers/demandRead"
 import { DUE_WEEK, filtersFromAddress, filtersToAddress } from "@/lib/tasks/listAddress"
 import { projectTaskListQuery } from "@/lib/tasks/listQuery"
 import { WorkState } from "@/components/task/workFrame"
@@ -52,11 +55,17 @@ interface ProjectTaskTableProps {
 }
 
 const ALL_PROPS: RowProp[] = ["priority", "labels", "due", "assignee", "estimate", "badges"]
+/** A member's, once the counts come: the Customers column, and its sort (linear-25). */
+const MEMBER_PROPS: RowProp[] = [...ALL_PROPS, "customers"]
 const DISPLAY_DEFAULTS = { grouping: "status" as const, props: PROJECT_PROPS, showCompleted: "all" as const }
 
-const SORT_WORDS: Record<string, string> = { task_due_date: "due date", task_start_date: "start date", task_created_at: "date created", task_sla: "SLA" }
+const SORT_WORDS: Record<string, string> = { task_due_date: "due date", task_start_date: "start date", task_created_at: "date created", task_sla: "SLA", [CUSTOMERS_SORT]: "customers" }
 
-const projectTasksOf = (answer: ProjectInfoRawInterface) => answer.data?.project_tasks
+/** A project task list's first page: the project's default saved view, when it has one (linear-30).
+ * Typed here, not in types/project, which every layout reaches. */
+type ProjectTaskPage = ProjectInfoRawInterface & { default_view?: string }
+
+const projectTasksOf = (answer: ProjectTaskPage) => answer.data?.project_tasks
 
 const safeJsonParse = <T,>(value: string | null, fallback: T): T => {
     if (!value) return fallback
@@ -95,7 +104,7 @@ export const ProjectTaskTable = ({ projectId, onLayout }: ProjectTaskTableProps)
     const exportCSV = useCallback(async () => (await import("@/lib/tasks/exportTaskList")).exportTaskList(projectId, listQuery), [projectId, listQuery])
 
     // No pages to turn (work.md W18): "Show more" at the foot reads the next.
-    const pages = useTaskPages<ProjectInfoRawInterface>(
+    const pages = useTaskPages<ProjectTaskPage>(
         projectId,
         projectId && apiQueryString ? `${GetEndpointUrl.GetProjectTaskList}/${projectId}?${apiQueryString}` : "",
         projectTasksOf,
@@ -155,12 +164,18 @@ export const ProjectTaskTable = ({ projectId, onLayout }: ProjectTaskTableProps)
     const filtered = columnFilters.length > 0 || !!globalFilter
     const failed = !!pages.first?.isError && pages.tasks.length === 0
     const dueWeek = columnFilters.some((f) => f.id === DUE_WEEK)
+    // How many customers asked for each loaded task, a page at a time, for a member (linear-25).
+    const taskIds = useMemo(() => pages.tasks.map((t) => t.task_uuid), [pages.tasks])
+    const [demand, setDemand] = useState<DemandView | null>(null)
+    const byCustomers = sorting[0]?.id === CUSTOMERS_SORT ? sorting[0] : undefined
     const shown = useMemo(() => {
         let tasks = display.showCompleted === "all" ? pages.tasks : pages.tasks.filter((t) => keepsFinished(t, display.showCompleted))
         // Due this week has no server filter: it is the list's own.
         if (dueWeek) tasks = tasks.filter((t) => ["today", "week"].includes(whenOf(t)))
+        // So is the Customers sort, over what has come.
+        if (byCustomers && demand) tasks = demand.sort(tasks, byCustomers.desc)
         return tasks
-    }, [pages.tasks, display.showCompleted, dueWeek])
+    }, [pages.tasks, display.showCompleted, dueWeek, byCustomers, demand])
     const sortedBy: RowProp | undefined = sorting[0]?.id === "task_due_date" ? "due" : undefined
 
     const post = usePost()
@@ -187,6 +202,20 @@ export const ProjectTaskTable = ({ projectId, onLayout }: ProjectTaskTableProps)
         [post, projectId, revalidateTaskKeys, toast],
     )
     const [managing, setManaging] = useState(false)
+    // Saved views (linear-30): the list opens on its address's view, the
+    // person's own last one here, or the project's default (its first page
+    // names it); never over a shared link's own filters or sort.
+    const applyView = useListViews({
+        scope: `project:${projectId}`,
+        table,
+        setDisplay,
+        layout: "list",
+        onLayout,
+        addressed: addressKey.replace(/\|/g, "") !== "" || searchParams.has("sort"),
+        last: display.view,
+        defaultView: pages.first?.data?.default_view,
+    })
+
     // One function for the page's life: every row takes it (F-1 #1).
     const manageStatuses = useStableCallback(() => setManaging(true))
     const manual = isManualSort(sorting)
@@ -204,8 +233,11 @@ export const ProjectTaskTable = ({ projectId, onLayout }: ProjectTaskTableProps)
                 canCreate={access.create_tasks}
                 grouping={display.grouping}
                 onGrouping={(grouping) => setDisplay({ grouping })}
+                subGrouping={display.subGrouping}
+                onSubGrouping={(subGrouping) => setDisplay({ subGrouping })}
+                onView={applyView}
                 props={display.props}
-                allProps={ALL_PROPS}
+                allProps={demand ? MEMBER_PROPS : ALL_PROPS}
                 onProps={(props) => setDisplay({ props })}
                 showCompleted={display.showCompleted}
                 onShowCompleted={(showCompleted) => setDisplay({ showCompleted })}
@@ -224,10 +256,14 @@ export const ProjectTaskTable = ({ projectId, onLayout }: ProjectTaskTableProps)
                     <ErrorState subject="this project's tasks" onRetry={() => void pages.first?.mutate()} />
                 </WorkState>
             ) : (
+                <DemandContext.Provider value={demand}>
+                <DemandRead tasks={taskIds} onView={setDemand} />
                 <GroupedTaskList
                     tasks={shown}
                     options={statusOpts}
                     grouping={display.grouping}
+                    subGrouping={display.subGrouping}
+                    collapseKey={display.view}
                     props={display.props}
                     canEdit={canEdit}
                     projectId={projectId}
@@ -251,6 +287,7 @@ export const ProjectTaskTable = ({ projectId, onLayout }: ProjectTaskTableProps)
                         </WorkState>
                     }
                 />
+                </DemandContext.Provider>
             )}
             {pages.more && !firstLoad && (
                 <button
@@ -258,7 +295,7 @@ export const ProjectTaskTable = ({ projectId, onLayout }: ProjectTaskTableProps)
                     onClick={pages.showMore}
                     className="flex h-9 w-full items-center pl-[66px] text-left text-ui-sm text-ink-3 hover:bg-hover hover:text-ink-2"
                 >
-                    Show more tasks
+                    {byCustomers && demand ? demand.more : "Show more tasks"}
                 </button>
             )}
             {access.manage && managing && <ProjectStatusesDialog projectId={projectId} open={managing} onOpenChange={setManaging} />}

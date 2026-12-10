@@ -246,3 +246,61 @@ describe("a board's comments, for a board link's guest (miro-33)", () => {
     expect(hoisted.post).not.toHaveBeenCalled()
   })
 })
+
+describe("a pin's card near the bottom of the board (UX review A28a)", () => {
+  // jsdom draws nothing: the layer is the board's 800 x 600, the thread's card 300px tall and the composer's 150px.
+  const drawn: [object, string, PropertyDescriptor | undefined][] = []
+  const fake = (proto: object, key: string, get: (this: HTMLElement) => number) => {
+    drawn.push([proto, key, Object.getOwnPropertyDescriptor(proto, key)])
+    Object.defineProperty(proto, key, { configurable: true, get })
+  }
+  const cardHeights: Record<string, number> = { thread: 300, composer: 150 }
+  afterEach(() => {
+    cleanup()
+    for (const [proto, key, was] of drawn.splice(0)) {
+      if (was) Object.defineProperty(proto, key, was)
+      else delete (proto as Record<string, unknown>)[key]
+    }
+  })
+  const drawLayer = () => {
+    fake(HTMLElement.prototype, "offsetHeight", function () {
+      return cardHeights[this.dataset.pinCard ?? ""] ?? 0
+    })
+    fake(Element.prototype, "clientHeight", () => 600)
+    fake(Element.prototype, "clientWidth", () => 800)
+  }
+  const cardOf = (text: string | RegExp) => {
+    const card = screen.getByText(text).closest("[data-pin-card]") as HTMLElement
+    return { top: parseFloat(card.style.top), max: card.style.getPropertyValue("--pin-card-max") }
+  }
+
+  it("lifts the thread by its own height to stay inside the layer, and keeps it to the layer's height", async () => {
+    drawLayer()
+    const b = board()
+    b.doc.getMap("comments").set("p1", { id: "p1", x: 40, y: 560, resolved: false, createdAt: 1, authorId: ANN.id, authorName: ANN.name, messages: [msg("m1", ANN, "Ship it")] })
+    show(b, CAL, { editable: false })
+    fireEvent.click(await screen.findByRole("button", { name: "Comment by Ann Lee" }))
+    await screen.findByText("Ship it")
+    const card = cardOf("Ship it")
+    expect(card.top + 300).toBeLessThanOrEqual(600 - 8)
+    expect(card.max).toBe("584px")
+  })
+
+  it("lifts the new comment's box the same way", async () => {
+    drawLayer()
+    const b = board()
+    const { container } = show(b, CAL, { editable: false, commenter: true }, true)
+    fireEvent.click(container.firstElementChild as HTMLElement, { clientX: 120, clientY: 560 })
+    const box = await screen.findByLabelText("Add a comment… (use @ to mention)")
+    const card = box.closest("[data-pin-card]") as HTMLElement
+    expect(parseFloat(card.style.top) + 150).toBeLessThanOrEqual(600 - 8)
+  })
+
+  it("stays beside a pin with room below it", async () => {
+    drawLayer()
+    show(board(), CAL, { editable: false })
+    fireEvent.click(await screen.findByRole("button", { name: "Comment by Ann Lee" }))
+    await screen.findByText("Ship it")
+    expect(cardOf("Ship it").top).toBe(50 - 8)
+  })
+})

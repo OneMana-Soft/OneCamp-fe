@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test"
 // collaboration server. Nothing leaves the machine.
 import { USERS, collabFor, fakeApp } from "../scripts/fluidity/fakeApp.mjs"
 import { boardDoc, boardDocName, boardFixtures, note, ordered, shape } from "../scripts/fluidity/fakeBoard.mjs"
+import { AI_FIXTURES } from "./boardOpen"
 import { finger } from "./finger"
 import { FOREIGN, closeForeign, expectSheet, foreign, reachMoreTools } from "./foreignSheets"
 import { openKeyboard } from "./keyboard"
@@ -70,7 +71,8 @@ async function open(page: Page, theme: "light" | "dark") {
     user: USERS.sam,
     docs: [],
     collab: collabFor([{ id: NAME, update: board.update, levels: LEVELS }]),
-    fixtures: [...boardFixtures([board], USERS.sam, USERS.sam)],
+    // AI on (V-1341: Ask AI shows only where it is), so the AI composer is reached.
+    fixtures: [...AI_FIXTURES, ...boardFixtures([board], USERS.sam, USERS.sam)],
   })
   await page.goto(`/app/board/${BOARD}`)
   await expect(page.locator('[data-board-canvas][data-board-synced="true"]')).toBeAttached({ timeout: 30_000 })

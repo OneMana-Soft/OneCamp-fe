@@ -16,6 +16,7 @@ import {
   type Ranked,
 } from "@/lib/tasks/listOrder"
 import { pinTestClock } from "@/lib/testing/testClock"
+import { CUSTOMERS_SORT } from "@/lib/tasks/manualSort"
 
 // The dates here are tasks' creation times, never read against today; the clock is pinned all the same.
 pinTestClock()
@@ -31,6 +32,12 @@ describe("the list's manual order is the project's one order (L-1)", () => {
     expect(isManualSort([])).toBe(true)
     expect(isManualSort([{ id: "task_rank", desc: false }])).toBe(true)
     expect(isManualSort([{ id: "task_created_at", desc: false }])).toBe(false)
+  })
+
+  it("never sends the list's own Customers sort: the server keeps its order under it (linear-25)", () => {
+    expect(requestSorting([{ id: CUSTOMERS_SORT, desc: true }])).toEqual([MANUAL_SORT])
+    expect(requestSorting([{ id: CUSTOMERS_SORT, desc: true }, { id: "task_due_date", desc: false }])).toEqual([{ id: "task_due_date", desc: false }])
+    expect(isManualSort([{ id: CUSTOMERS_SORT, desc: true }])).toBe(false)
   })
 
   it("ranks a never-moved task by minus its creation time in ms, so the newest come first, before ranked ones near 0", () => {

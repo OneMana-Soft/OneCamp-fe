@@ -6,7 +6,8 @@ import { Switch } from "@/components/ui/switch"
 import { PrincipalTag } from "@/components/ui/principalTag"
 import { cn } from "@/lib/utils/helpers/cn"
 import { sectionTitle } from "@/lib/ui/fieldRow"
-import { answerWordOf, countsLine, responseOf } from "@/lib/calendar/answers"
+import { answerWordOf, countsLine, responseOf, type GuestResponse } from "@/lib/calendar/answers"
+import { agoOrDate } from "@/lib/utils/date/dateWords"
 import { GuestFace, type FaceGuest } from "@/components/calendar/rsvp/guestFaces"
 import { Proposals } from "@/components/calendar/rsvp/proposalsChunk"
 import type { EventProposal } from "@/types/calendar"
@@ -16,6 +17,16 @@ import type { EventGuests } from "@/components/calendar/rsvp/eventGuests"
 export const INVITE_WORDS: Record<string, string> = {
   not_sent: "Not emailed. Copy their link and send it yourself.",
   failed: "Their invitation couldn't be emailed. Copy their link and send it yourself.",
+}
+
+const OLD_TIME: Partial<Record<GuestResponse, string>> = { declined: "declined", accepted: "accepted", tentative: "said maybe to" }
+
+/** "declined the old time 3h ago" (gcal-16); an unknown time drops "3h ago". */
+function oldTimeWords(e: FaceGuest["earlierAnswer"]): string {
+  const word = e && OLD_TIME[responseOf(e.response)]
+  if (!word) return ""
+  const at = new Date(e?.answeredAt ?? "")
+  return `${word} the old time${at.getTime() > 0 ? ` ${agoOrDate(at)}` : ""}`
 }
 
 /**
@@ -77,6 +88,7 @@ export function EventGuestList({
             const unsent = organiser && g.outside && g.email && g.invite ? INVITE_WORDS[g.invite] : undefined
             const proposal = g.key !== guests.self ? g.proposal : undefined
             const dismissable = !g.outside || !!g.email
+            const oldTime = oldTimeWords(g.earlierAnswer)
             return (
               <li key={g.key} className="flex min-h-9 min-w-0 items-start gap-2.5 py-1.5 text-sm" data-guest-row={g.organiser ? "organiser" : responseOf(g.response)}>
                 <GuestFace g={g} size={24} />
@@ -87,6 +99,7 @@ export function EventGuestList({
                     {g.detail ? <span className="truncate text-xs text-muted-foreground">{g.detail}</span> : null}
                   </div>
                   {g.note ? <p className="text-meta text-ink-2">“{g.note}”</p> : null}
+                  {oldTime ? <p className="text-meta text-ink-2">{oldTime}</p> : null}
                   {proposal ? (
                     <Proposals.View fallback={null} render={(m) => <m.ProposedRow guest={g} proposal={proposal} onUse={onUseProposal} onDismiss={dismissable ? onDismissProposal : undefined} />} />
                   ) : null}

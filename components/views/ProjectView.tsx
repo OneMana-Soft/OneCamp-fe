@@ -11,6 +11,8 @@ import type { ProjectInfoRawInterface } from "@/types/project"
 import { OWN_ERRORS } from "@/lib/axiosInstance"
 import { LoadFailureState } from "@/components/ui/load-failure-state"
 import { app_project_path } from "@/types/paths"
+import { TaskDueSlot } from "@/components/task/TaskDueSlot"
+import { DueAwayLabel } from "@/components/task/DueAwayLabel"
 
 // The phone's project page is its own chunk: a desktop never loads it.
 const ProjectListTabs = dynamic(() => import("@/components/project/projectListTabs").then((m) => m.ProjectListTabs), { loading: () => <TabLoading kind="list" /> });
@@ -40,10 +42,12 @@ export function ProjectView({ projectId }: { projectId: string }) {
         )
     }
 
+    // The project's list, board and table read due_while_away, so their rows'
+    // due dates mark a day the assignee is away (TaskDueSlot).
     return (
-        <>
+        <TaskDueSlot.Provider value={DueAwayLabel}>
             {isMobile && <ProjectListTabs projectId={projectId}/>}
             {isDesktop && <ProjectTaskDesktop projectId={projectId}/>}
-        </>
+        </TaskDueSlot.Provider>
     )
 }

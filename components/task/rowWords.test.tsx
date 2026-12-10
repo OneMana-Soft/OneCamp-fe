@@ -1,5 +1,5 @@
 import { act, cleanup, render } from "@testing-library/react"
-import { getI18n } from "react-i18next"
+import i18n from "i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/lib/celebrate", () => ({ celebrateTask: () => 8, prefersReducedMotion: () => false }))
@@ -32,12 +32,12 @@ const rows = (n: number) =>
 afterEach(async () => {
   cleanup()
   vi.restoreAllMocks()
-  await act(() => getI18n().changeLanguage("en"))
+  await act(() => i18n.changeLanguage("en"))
 })
 
 describe("a row's words", () => {
   it("come from the one i18n: no row makes its own t", () => {
-    const fixedT = vi.spyOn(getI18n(), "getFixedT")
+    const fixedT = vi.spyOn(i18n, "getFixedT")
     const { container } = rows(40)
     expect(fixedT).not.toHaveBeenCalled()
     expect(container.querySelector("[data-priority-level]")!.getAttribute("data-tip")).toBe("Medium")
@@ -45,7 +45,6 @@ describe("a row's words", () => {
   })
 
   it("follow a switch of language", async () => {
-    const i18n = getI18n()
     i18n.addResourceBundle("de", "translation", { medium: "Mittel", todo: "Zu erledigen" }, true, true)
     const { container } = rows(2)
     await act(() => i18n.changeLanguage("de"))

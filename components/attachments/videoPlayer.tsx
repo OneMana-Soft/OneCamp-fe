@@ -34,24 +34,27 @@ export default function VideoPlayer({ url, fileName, foot }: VideoPlayerProps) {
     const [isMuted, setIsMuted] = useState(false)
     const [isFullscreen, setIsFullscreen] = useState(false)
     const [showControls, setShowControls] = useState(true)
+    const barRef = useRef<HTMLDivElement>(null)
     const [playbackRate, setPlaybackRate] = useState(1)
 
     // Control visibility timer
     useEffect(() => {
         let timer: NodeJS.Timeout
 
+        // A control with the keyboard's focus keeps them shown: faded, the focus would be on nothing to see.
+        const focusIn = () => !!barRef.current?.contains(document.activeElement)
         const handleMouseMove = () => {
             setShowControls(true)
             clearTimeout(timer)
             timer = setTimeout(() => {
-                if (isPlaying) {
+                if (isPlaying && !focusIn()) {
                     setShowControls(false)
                 }
             }, 3000)
         }
 
         const handleMouseLeave = () => {
-            if (isPlaying) {
+            if (isPlaying && !focusIn()) {
                 setShowControls(false)
             }
         }
@@ -211,10 +214,14 @@ export default function VideoPlayer({ url, fileName, foot }: VideoPlayerProps) {
                     showControls ? "opacity-100" : "opacity-0"
                 }`}
             >
-                {/* Bottom controls */}
-                <div 
-                    className="p-4 space-y-3 bg-gradient-to-t from-black/90 via-black/60 to-transparent pt-12 pointer-events-auto"
+                {/* Bottom controls. Faded, they take no press (UX review A28d): a tap on the picture's foot went to a
+                    seek bar or a button nobody could see, not to Play. A key that reaches one shows them all. */}
+                <div
+                    ref={barRef}
+                    data-video-controls={showControls ? "shown" : "faded"}
+                    className={`p-4 space-y-3 bg-gradient-to-t from-black/90 via-black/60 to-transparent pt-12 ${showControls ? "pointer-events-auto" : "pointer-events-none"}`}
                     onClick={(e) => e.stopPropagation()}
+                    onFocus={() => setShowControls(true)}
                 >
                     <Slider
                         value={[currentTime]}

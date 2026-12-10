@@ -19,6 +19,8 @@ const sheet = vi.hoisted(() => ({ on: false }))
 vi.mock("@/components/ui/overlayMode", () => ({ useSheetMode: () => sheet.on, SHEET_QUERY: "" }))
 
 const levels: Record<string, TreeNodeJSON[]> = {}
+// The levels whose read fails, until a test takes them out.
+const failing = new Set<string>()
 const post = vi.fn(async (url: string, body: unknown, config?: unknown): Promise<{ data: { data: unknown } }> => {
   void body
   void config
@@ -30,7 +32,10 @@ const post = vi.fn(async (url: string, body: unknown, config?: unknown): Promise
 })
 vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({
   default: {
-    get: async (url: string) => ({ data: { data: { parent: "", nodes: levels[url] ?? [], hidden: 0, count: (levels[url] ?? []).length } } }),
+    get: async (url: string) => {
+      if (failing.has(url)) throw Object.assign(new Error("Request failed with status code 500"), { response: { status: 500, data: {} } })
+      return { data: { data: { parent: "", nodes: levels[url] ?? [], hidden: 0, count: (levels[url] ?? []).length } } }
+    },
     post: (url: string, body: unknown, config?: unknown) => post(url, body, config),
   },
 }))
@@ -62,6 +67,7 @@ beforeEach(() => {
   toasts.mockClear()
   close.mockClear()
   for (const k of Object.keys(levels)) delete levels[k]
+  failing.clear()
 })
 afterEach(cleanup)
 
@@ -161,6 +167,21 @@ describe("Move to…", () => {
     ]))
     await waitFor(() => expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ title: "Moved 2 items to “Drafts”" })))
     expect(close).toHaveBeenCalled()
+  })
+
+  // UX review A27 (CODE-REVIEWER-888 item 6 triage): a level whose read failed said "Nothing to move into here.",
+  // and the request's own toast is quiet here (OWN_ERRORS), so nothing said it failed.
+  it("says a level didn't load, with Try again, never 'Nothing to move into here.'", async () => {
+    const top = "/doc/children?space=project%3Ap-1&limit=100"
+    levels[top] = [node("drafts", "Drafts", "folder")]
+    failing.add(top)
+    show({ kind: "move", items: [{ id: "n", title: "Notes", from: "drafts" }], space: "project:p-1", start: [{ id: null, title: "Website relaunch" }] })
+    expect(await screen.findByText("Couldn't load the pages and folders here")).toBeTruthy()
+    expect(screen.queryByText("Nothing to move into here.")).toBeNull()
+    failing.clear()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("button", { name: "Drafts" })).toBeTruthy()
+    expect(screen.queryByText("Couldn't load the pages and folders here")).toBeNull()
   })
 
   it("goes back up the way it came", async () => {

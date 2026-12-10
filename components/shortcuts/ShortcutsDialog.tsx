@@ -4,7 +4,9 @@ import * as React from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { SPLIT_SHORTCUTS } from "@/lib/split"
 import { GO_KEYS } from "@/lib/goKeys"
-import { LIST_SHORTCUTS } from "@/lib/listKeys"
+import { chordWords } from "@/lib/keys/chord"
+import { loadKeys } from "@/hooks/useAppKeys"
+import { listShortcuts } from "@/lib/listKeys"
 import { calendarShortcutRows } from "@/lib/calendar/keys"
 import { pageGroups, subscribePageGroups } from "@/lib/shortcuts/pageGroups"
 import { app_calendar_path } from "@/types/paths"
@@ -20,6 +22,7 @@ export const openShortcuts = () => window.dispatchEvent(new Event(EVENT))
 export interface ShortcutRow {
   keys: string
   does: string
+  note?: string
 }
 
 export interface ShortcutGroup {
@@ -32,46 +35,8 @@ const typing = (t: EventTarget | null) => {
   return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
 }
 
-/**
- * The groups in the dialog's order (shell §K); Calendar comes first on the
- * calendar, and a page's own (lib/shortcuts/pageGroups) before all. "Ctrl/⌘"
- * reads ⌘ on a Mac. Go to is lib/goKeys', one row per place.
- */
-export function shortcutGroups({ ai, calendar = false }: { ai: boolean; calendar?: boolean }): ShortcutGroup[] {
-  const goRows: ShortcutRow[] = []
-  for (const g of GO_KEYS) {
-    const keys = `G then ${g.key.toUpperCase()}`
-    const same = goRows.find((r) => r.does === g.label)
-    if (same) same.keys = `${same.keys} or ${keys}`
-    else goRows.push({ keys, does: g.label })
-  }
-  const groups: ShortcutGroup[] = [
-    {
-      title: "Everywhere",
-      rows: [
-        { keys: "Ctrl/⌘ + K", does: "Search or ask" },
-        ...(ai ? [{ keys: "Ctrl/⌘ + J", does: "Ask OneCamp AI" }] : []),
-        { keys: "Ctrl/⌘ + \\", does: "Toggle the sidebar" },
-        { keys: "? or Ctrl/⌘ + / or F1", does: "This list" },
-      ],
-    },
-    { title: "Go to", rows: goRows },
-    { title: "Lists and boards", rows: LIST_SHORTCUTS },
-    { title: "Split view", rows: SPLIT_SHORTCUTS },
-    {
-      title: "Composer",
-      rows: [
-        { keys: "Enter", does: "Send" },
-        { keys: "Shift + Enter", does: "A new line" },
-        { keys: "Ctrl/⌘ + B", does: "Bold" },
-        { keys: "Ctrl/⌘ + I", does: "Italic" },
-        { keys: "@", does: "Mention someone" },
-      ],
-    },
-  ]
-  const calendarGroup = { title: "Calendar", rows: calendarShortcutRows() }
-  return calendar ? [calendarGroup, ...groups] : [...groups, calendarGroup]
-}
+/** What the dialog lists beside the key table, handed to its groups (lib/keys/chatKeys may import none of it). */
+const LISTS = { go: GO_KEYS, split: SPLIT_SHORTCUTS, calendar: calendarShortcutRows, words: chordWords }
 
 /** One piece of a written shortcut: a key, or a word between keys ("then", "or", "click"). */
 export type Piece = { key: string } | { word: string }
@@ -169,6 +134,18 @@ const noGroups: ReturnType<typeof pageGroups> = []
  */
 export function ShortcutsDialog() {
   const [open, setOpen] = React.useState(false)
+  // The app's key table (lib/keys/chatKeys) loads off the shell's path with the list's groups; the list reads it once open.
+  // A list's keys (lib/listKeys listShortcuts) come with it: its own rows are the shell's, and the Work Commands' rows
+  // their words' (lib/work/workWords), which are the surfaces' that show words and never the shell's (linear-27). A
+  // page's group of the commands (lib/shortcuts/pageGroups commands: the open task's) has its rows made from them too.
+  // The words come through the keys' chunk (lib/work/listCommands loadWords), as every surface's do: one table for both.
+  const [keys, setKeys] = React.useState<{ table: typeof import("@/lib/keys/chatKeys"); list: ShortcutRow[]; words: typeof import("@/lib/work/workWords") }>()
+  React.useEffect(() => {
+    if (open)
+      void Promise.all([loadKeys(), import("@/lib/work/listCommands").then((code) => code.loadWords())]).then(([table, words]) =>
+        setKeys({ table, list: listShortcuts(words.commandShortcutRows("list", "toolbar")), words }),
+      )
+  }, [open])
   const [filter, setFilter] = React.useState("")
   const [hit, setHit] = React.useState<{ id: string; n: number } | null>(null)
   const filterRef = React.useRef<HTMLInputElement>(null)
@@ -202,7 +179,13 @@ export function ShortcutsDialog() {
   // A page's keys that come while the list is open (a table's lazy chunk) join it.
   const follow = React.useCallback((f: () => void) => (open ? subscribePageGroups(f) : () => {}), [open])
   const page = React.useSyncExternalStore(follow, () => (open ? pageGroups() : noGroups), () => noGroups)
-  const groups = React.useMemo(() => [...page.map((g) => ({ ...g, page: true })), ...shortcutGroups({ ai, calendar: onCalendar })], [ai, onCalendar, page])
+  const groups = React.useMemo(
+    () => [
+      ...page.map((g) => ({ title: g.title, rows: g.commands ? (keys?.words.commandShortcutRows(...g.commands) ?? []) : g.rows, page: true })),
+      ...(keys?.table.shortcutGroups({ ai, calendar: onCalendar, lists: { ...LISTS, list: keys.list } }) ?? []),
+    ],
+    [ai, onCalendar, keys, page],
+  )
 
   // Live keys: while the list is open, a listed combination lights its row and
   // goes no further, so ⌘K finds "Search or ask" rather than opening the palette.
@@ -259,9 +242,9 @@ export function ShortcutsDialog() {
               key={id}
               data-shortcut-row={id}
               data-hit={lit || undefined}
-              className={cn("flex min-h-8 items-center justify-between gap-4 border-b border-line py-1 text-sm", lit ? "text-foreground" : "text-ink-2")}
+              className={cn("flex min-h-8 border-b border-line py-1 text-sm", lit ? "text-foreground" : "text-ink-2")}
             >
-              <span className="min-w-0">{r.does}</span>
+              <span>{r.does}{r.note && <small>{r.note}</small>}</span>
               <Keys key={lit ? hit.n : 0} keys={r.keys} mac={mac} hit={lit} />
             </li>
           )

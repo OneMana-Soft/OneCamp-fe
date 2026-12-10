@@ -12,9 +12,13 @@ import {useEmojiMartData} from "@/hooks/reactions/useEmojiMartData";
 import {useAddFrequentlyUsedReaction, useFrequentlyUsedReactions} from "@/hooks/reactions/useFrequentlyUsedReactions";
 import {notEmpty} from "@/lib/utils/validation/notEmpty";
 import {useSearchReactions} from "@/hooks/reactions/useSearchReactions";
+import {useCustomReactions} from "@/hooks/reactions/useReactionsData";
+import {formatReactionData} from "@/lib/utils/reaction/formatReaction";
+import type {Get} from "@/lib/emoji/customEmoji";
 import { SearchInput } from "@/components/ui/search-input";
 import {MobileReactionPickerCategory} from "@/components/reactionPicker/MobileReactionPickerCategory";
-import {Apple, Clock, Flag, Heart, Lightbulb, PawPrint, Plane, Smile, Trophy} from "@/lib/icons";
+import {Apple, Building2, Clock, Flag, Heart, Lightbulb, PawPrint, Plane, Plus, Smile, Trophy} from "@/lib/icons";
+import Link from "next/link";
 import {ix} from "@/lib/ui/interactive";
 import {cn} from "@/lib/utils/helpers/cn";
 
@@ -23,12 +27,15 @@ export interface MobileReactionPickerProps {
     reactionDrawerOpenState: boolean;
     setReactionDrawerOpenState: (state: boolean) => void;
     showCustomReactions?: boolean
+    /** Reads the workspace's own emoji for the Custom group (chat B25b): the API's get, from the code that opened this. */
+    customFrom?: Get
     onReactionSelect: (reaction: StandardReaction | SyncCustomReaction) => void
 }
 
 /** Each group's glyph in the bar (mobile.md K4). */
 const GROUP_ICON: Record<string, typeof Clock> = {
     frequent: Clock,
+    custom: Building2,
     people: Smile,
     nature: PawPrint,
     foods: Apple,
@@ -62,7 +69,10 @@ const sheetBody = (el: HTMLElement | null) => el?.closest<HTMLElement>("[data-sh
  * repositioning stays off: it left the sheet floating over a gap once the
  * keyboard closed (cccaad84).
  */
-export function EmojiPickerDrawer({ showCustomReactions, onReactionSelect, reactionDrawerOpenState, setReactionDrawerOpenState }: MobileReactionPickerProps) {
+export function EmojiPickerDrawer({ showCustomReactions, customFrom, onReactionSelect, reactionDrawerOpenState, setReactionDrawerOpenState }: MobileReactionPickerProps) {
+    const custom = useCustomReactions(showCustomReactions ? customFrom : undefined)
+    // The reader may add a custom emoji (chat B25b): the Custom group ends with a link to Settings › Custom emoji.
+    const mayAddCustom = !!showCustomReactions && custom.mayAdd
     // The list, once the sheet's portal has drawn it: the scroller is found from it.
     const [list, setList] = useState<HTMLDivElement | null>(null)
     const headRef = useRef<HTMLDivElement>(null)
@@ -96,7 +106,8 @@ export function EmojiPickerDrawer({ showCustomReactions, onReactionSelect, react
 
     const groups = useMemo<Group[]>(() => ALL_REACTION_CATEGORIES.map((id) => {
         if (id === 'frequent') return { id, reactions: frequentlyUsedReactions }
-        // The catalogue's own emoji: a workspace's have no store, so no group offers them.
+        // The workspace's own emoji (chat B25b), where this picker offers them.
+        if (id === 'custom') return { id, reactions: showCustomReactions ? custom.ids.map((c) => formatReactionData(custom.reactions[c])) : [] }
         const reactions = data?.categories
             .find((category) => category.id === id)
             ?.emojis.map((emojiId): StandardReaction | undefined => {
@@ -106,7 +117,8 @@ export function EmojiPickerDrawer({ showCustomReactions, onReactionSelect, react
             })
             .filter(notEmpty)
         return { id, reactions: reactions ?? [] }
-    }).filter((g) => g.reactions.length > 0), [frequentlyUsedReactions, data])
+    // The Custom group stays for a reader who may add one, for its way to.
+    }).filter((g) => g.reactions.length > 0 || (g.id === 'custom' && mayAddCustom)), [frequentlyUsedReactions, data, custom, showCustomReactions, mayAddCustom])
 
     // A new search starts at the top.
     useLayoutEffect(() => {
@@ -188,7 +200,20 @@ export function EmojiPickerDrawer({ showCustomReactions, onReactionSelect, react
                             <p className="px-1.5 py-6 text-center text-ui text-ink-2">No emoji match “{query.trim()}”</p>
                         )
                     ) : (
-                        groups.map((g) => <MobileReactionPickerCategory key={g.id} id={g.id} reactions={g.reactions} onReactionSelect={handleReactionSelect} />)
+                        groups.map((g) => (
+                            <MobileReactionPickerCategory
+                                key={g.id}
+                                id={g.id}
+                                reactions={g.reactions}
+                                onReactionSelect={handleReactionSelect}
+                                foot={g.id === 'custom' && mayAddCustom ? (
+                                    <Link href="/app/settings/emoji" onClick={close} {...ix("row")} className="flex h-11 items-center gap-2 rounded-[10px] px-2.5 text-ui text-ink-2">
+                                        <Plus className="size-5 text-ink-3" aria-hidden="true" />
+                                        Add emoji
+                                    </Link>
+                                ) : undefined}
+                            />
+                        ))
                     )}
                 </div>
             </DrawerContent>

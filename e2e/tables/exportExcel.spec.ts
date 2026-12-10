@@ -47,7 +47,7 @@ for (const device of [
     page.on("download", () => downloads++)
     await press(page.getByRole("button", { name: "More", exact: true }))
     await press(page.getByRole("menu").getByRole("menuitem", { name: "Export Excel" }))
-    await expect(page.getByText("It's gone, or you can no longer open it.")).toBeVisible({ timeout: 20_000 })
+    await expect(toast(page, "It's gone, or you can no longer open it.")).toBeVisible({ timeout: 20_000 })
     expect(server.exports).toHaveLength(1)
     expect(downloads).toBe(0)
     await close()

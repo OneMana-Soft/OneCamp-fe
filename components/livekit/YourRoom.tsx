@@ -7,7 +7,8 @@
 // the meeting's own page, as an instant meeting's are (/app/meet/m/<id>).
 
 import * as React from "react"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
+import { goBack } from "@/lib/navigation/back"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -40,10 +41,9 @@ export function YourRoom() {
   const { data, isLoading, isError, mutate } = useFetch<{ data: MyRoom | null }>(MY_ROOM, undefined, undefined, OWN_ERRORS)
   const room = data?.data ?? null
   const show = React.useCallback((next: MyRoom | null) => void mutate({ data: next }, { revalidate: false }), [mutate])
-  const back = () => {
-    if (window.history.length > 1) router.back()
-    else router.push("/app/home")
-  }
+  // Back in the app, or up to Home when this is where they came in (lib/navigation/back): never out of the app.
+  const pathname = usePathname()
+  const back = () => goBack(router, pathname ?? "")
 
   let body: React.ReactNode
   if (isLoading && !data) {

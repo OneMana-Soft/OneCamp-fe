@@ -1,6 +1,5 @@
 "use client"
 
-import { apiErrorMessage } from "@/lib/utils/apiError"
 import { avatarSeed } from "@/lib/utils/getAvatarColor"
 import { isComposingKey } from "@/lib/keys/ime"
 import * as React from "react"
@@ -27,6 +26,9 @@ import { saidHere } from "@/lib/http/saidHere"
 import type { AccessLevel } from "@/types/docAccess"
 import type { UserProfileDataInterface } from "@/types/user"
 import { MenuCheck } from "@/components/ui/menuCheck"
+import { lazyPart } from "@/lib/lazy/lazyPart"
+import { ShareInviteUnavailable } from "@/components/dialog/shareInviteUnavailable"
+import type { ShareInviteRowProps } from "@/components/dialog/shareInviteRow"
 
 /**
  * What a doc's and a board's share dialogs have in common (content.md D18):
@@ -38,6 +40,10 @@ export interface ShareRole {
   value: string
   /** The role as the menu says it: "Can edit". */
   label: string
+  /** What it lets someone do, under its name in the menu. */
+  hint?: string
+  /** A role a team can't be given (Full access): left out of the menu once a team is picked. */
+  peopleOnly?: boolean
 }
 
 /** The 12/510 ink-2 heading over a group, in sentence case, never a capitals eyebrow. */
@@ -261,6 +267,7 @@ export function CopyLinkButton({
   const [copied, setCopied] = React.useState(false)
   return (
     <Button
+      type="button"
       variant="secondary"
       size="sm"
       className={cn("gap-1.5", className)}
@@ -277,208 +284,6 @@ export function CopyLinkButton({
       )}
       {copied ? "Copied" : label}
     </Button>
-  )
-}
-
-/**
- * The invite row (D18): one token input, 32 px on the raised ground. Picked
- * people become 22 px chips; the role is a ghost menu inside the input on the
- * right. Invite (primary sm) appears only once someone is picked; until then
- * the slot shows the ⏎ key. A person who already has access says so and can't
- * be picked. Errors show under the input.
- */
-export function ShareTokenInvite({
-  search,
-  roles,
-  defaultRole,
-  existing,
-  onInvite,
-}: {
-  search: (q: string) => Promise<UserProfileDataInterface[]>
-  roles: ShareRole[]
-  defaultRole: string
-  /** Who already has access. */
-  existing: Set<string>
-  onInvite: (users: UserProfileDataInterface[], role: string) => Promise<void>
-}) {
-  const [query, setQuery] = React.useState("")
-  const [results, setResults] = React.useState<UserProfileDataInterface[]>([])
-  const [picked, setPicked] = React.useState<UserProfileDataInterface[]>([])
-  const [role, setRole] = React.useState(defaultRole)
-  const [busy, setBusy] = React.useState(false)
-  const [error, setError] = React.useState("")
-  const [active, setActive] = React.useState(0)
-  const inputRef = React.useRef<HTMLInputElement>(null)
-  const listId = React.useId()
-
-  React.useEffect(() => {
-    const q = query.trim()
-    if (q.length < 2) {
-      setResults([])
-      return
-    }
-    let live = true
-    const t = setTimeout(async () => {
-      try {
-        const res = await search(q)
-        if (live) {
-          setResults(Array.isArray(res) ? res : [])
-          setActive(0)
-        }
-      } catch {
-        if (live) setResults([])
-      }
-    }, 300)
-    return () => {
-      live = false
-      clearTimeout(t)
-    }
-  }, [query, search])
-
-  const shown = results.filter((u) => !picked.some((p) => p.user_uuid === u.user_uuid))
-  const pick = (u: UserProfileDataInterface) => {
-    if (existing.has(u.user_uuid)) return
-    setPicked((p) => [...p, u])
-    setQuery("")
-    setResults([])
-    setError("")
-    inputRef.current?.focus()
-  }
-  const invite = async () => {
-    if (!picked.length || busy) return
-    setBusy(true)
-    setError("")
-    try {
-      await onInvite(picked, role)
-      setPicked([])
-    } catch (e) {
-      // A refusal in the server's words (an editor's invite past their own level, say).
-      setError(saidHere(e, "Couldn't invite them. Try again."))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const roleLabel = roles.find((r) => r.value === role)?.label ?? role
-
-  return (
-    <div className="relative">
-      <div className="flex items-start gap-2">
-        <div
-          className="@container flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg bg-raised py-1 pl-1.5 pr-1 shadow-e1 focus-within:focus-halo"
-          data-share-field-row=""
-          onClick={() => inputRef.current?.focus()}
-        >
-          {picked.map((u) => (
-            <span key={u.user_uuid} className="content-pop-in inline-flex h-[22px] max-w-full items-center gap-1 rounded-md bg-sunken pl-0.5 pr-1 text-ui-sm text-ink" data-share-chip="">
-              <IdentityMark variant="avatar" size={18} id={avatarSeed(u)} label={displayNameOf(u)} />
-              <span className="truncate">{displayNameOf(u)}</span>
-              <button
-                type="button"
-                aria-label={`Remove ${displayNameOf(u)}`}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setPicked((p) => p.filter((x) => x.user_uuid !== u.user_uuid))
-                }}
-                className="inline-flex size-4 items-center justify-center rounded-xs text-ink-3 hover:bg-hover hover:text-ink"
-              >
-                <X className="size-3" />
-              </button>
-            </span>
-          ))}
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              // An input method's Enter picks its word (a name in Japanese, say), never a person.
-              if (isComposingKey(e.nativeEvent)) return
-              if (e.key === "ArrowDown" && shown.length) {
-                e.preventDefault()
-                setActive((i) => (i + 1) % shown.length)
-              } else if (e.key === "ArrowUp" && shown.length) {
-                e.preventDefault()
-                setActive((i) => (i - 1 + shown.length) % shown.length)
-              } else if (e.key === "Enter") {
-                e.preventDefault()
-                if (shown[active]) pick(shown[active])
-                else void invite()
-              } else if (e.key === "Backspace" && !query && picked.length) {
-                setPicked((p) => p.slice(0, -1))
-              }
-            }}
-            placeholder={picked.length ? "" : "Add people by name or email"}
-            aria-label="Add people"
-            role="combobox"
-            aria-expanded={shown.length > 0}
-            aria-controls={listId}
-            aria-activedescendant={shown[active] ? `${listId}-${shown[active].user_uuid}` : undefined}
-            className="h-6 min-w-24 flex-1 bg-transparent px-1 text-ui text-ink outline-none placeholder:text-ink-3 @max-[420px]:basis-full max-sm:text-base pointer-coarse:h-11"
-          />
-          {roles.length > 1 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="ml-auto h-6 shrink-0 gap-1 px-1.5 text-ui-sm font-medium text-ink-2 @max-[420px]:ml-0" aria-label={`Role: ${roleLabel}`}>
-                {roleLabel}
-                <ChevronDown className="size-3.5" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {roles.map((r) => (
-                <DropdownMenuItem key={r.value} onSelect={() => setRole(r.value)} aria-current={r.value === role ? "true" : undefined} className="justify-between gap-4">
-                  {r.label}
-                  <MenuCheck checked={r.value === role} />
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          )}
-        </div>
-        {picked.length > 0 ? (
-          <Button size="sm" onClick={() => void invite()} busy={busy} className="shrink-0" data-share-invite="">
-            Invite
-          </Button>
-        ) : (
-          <kbd className="kbd mt-2 shrink-0 max-sm:hidden" aria-hidden="true">⏎</kbd>
-        )}
-      </div>
-      {shown.length > 0 ? (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label="People"
-          className="content-float absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-xl bg-raised p-1 shadow-e3"
-        >
-          {shown.map((u, i) => {
-            const has = existing.has(u.user_uuid)
-            return (
-              <li
-                key={u.user_uuid}
-                id={`${listId}-${u.user_uuid}`}
-                role="option"
-                aria-selected={i === active}
-                aria-disabled={has}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => pick(u)}
-                onMouseEnter={() => setActive(i)}
-                className={cn("flex h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2", i === active && "bg-hover", has && "cursor-default")}
-              >
-                <IdentityMark variant="avatar" size={24} id={avatarSeed(u)} label={displayNameOf(u)} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-ui-sm font-medium text-ink">{displayNameOf(u)}</span>
-                  {u.user_email_id ? <span className="block truncate text-meta text-ink-3">{u.user_email_id}</span> : null}
-                </span>
-                {has ? <span className="shrink-0 text-meta text-ink-3">Already has access</span> : null}
-              </li>
-            )
-          })}
-        </ul>
-      ) : null}
-      {error ? (
-        <p role="alert" className="mt-1.5 text-meta text-danger-ink">
-          {error}
-        </p>
-      ) : null}
-    </div>
   )
 }
 
@@ -637,81 +442,145 @@ export function ShareTeamRow({ name, members, until, children }: { name: string;
   )
 }
 
-/** Someone or a team picked in the invite row. */
+/** Someone or a team picked in the invite input. */
 export type InvitePick = { kind: "user"; id: string; name: string; user: UserProfileDataInterface } | { kind: "team"; id: string; name: string; members?: number }
 
+/** The people among the picks, for a dialog that shares with people alone. */
+export const usersOf = (picked: InvitePick[]): UserProfileDataInterface[] => picked.flatMap((p) => (p.kind === "user" ? [p.user] : []))
+
+/** A doc's levels as the invite input's roles: each with what it lets someone do; a team is at most an editor. */
+export const levelRoles = (levels: GrantLevel[]): ShareRole[] =>
+  levels.map((l) => ({ value: l, label: ACCESS_LEVEL_LABEL[l], hint: LEVEL_HINT[l], peopleOnly: l === "full" }))
+
 /**
- * The invite row (D18, with teams and an end date): one token input for
- * people (the server's search) and teams (the ones the inviter is in), the
- * level inside it, capped at the inviter's own, and Invite once someone is
- * picked. A team is at most an editor; whoever has access says so.
+ * The Invite row (V-1461) is a part of its own (V-1515): the nine share dialogs
+ * are each a chunk, and what the row needs (the capability check, the
+ * invitation call, the address test, the invitation's words) shipped in all
+ * nine. Its code comes once a search in the workspace finds no one for text
+ * that could be an address. While it comes, the box says what it said before
+ * the row was there: nothing is offered and no one is told to ask an admin.
+ * When it can't come, the box says so, with a way to try again (it tries again
+ * by itself once the browser is back online: lib/lazy/lazyPart). The chunk's
+ * failure raises no toast (lib/lazy/lazyPiece's codeOrSaid only warns), so the
+ * box's words are the one saying, and they are no read's error state: they
+ * take back no toast of a read that failed beside them
+ * (components/dialog/shareInviteUnavailable).
  */
-export function InviteRow({
-  searchPeople,
-  teams,
-  levels,
-  defaultLevel,
+/** Text the Invite row may offer: in a workspace's dialog, with an "@" (the row itself decides with isEmailAddress). */
+const mayBeAddress = (from: "workspace" | "project", text: string) => from === "workspace" && text.includes("@")
+const InviteRow = lazyPart<ShareInviteRowProps>(() => import("@/components/dialog/shareInviteRow").then((m) => m.ShareInviteRow), {
+  placeholder: ({ shown, frame }) => (shown ? frame() : null),
+  failed: ({ shown, text, frame, retry }) =>
+    shown
+      ? frame(
+          text.includes("@") ? <ShareInviteUnavailable retry={retry} /> : undefined,
+        )
+      : null,
+})
+
+/**
+ * The invite input (D18), the one every share dialog uses: one token input,
+ * 32 px on the raised ground, for people (the dialog's search) and, where the
+ * dialog offers them, teams. Picks become 22 px chips; the role is a ghost
+ * menu inside the input on the right (with when access ends, where the dialog
+ * sets it). Invite (primary sm) appears once someone is picked; until then the
+ * slot shows the ⏎ key. Whoever has access says so and can't be picked.
+ * A search that finds no one says so (V-1461), and for text that could be an
+ * address, in a workspace's dialog, draws the Invite row (shareInviteRow.tsx, a
+ * lazy part): the workspace's own invitation for whoever may invite people, the
+ * ask-an-admin line for everyone else. The row owns what it offers and sends;
+ * the input reads one thing from it, the invite option's send, for Enter and
+ * the combobox's aria.
+ */
+export function ShareTokenInvite({
+  search,
+  roles,
+  defaultRole,
   existing,
   onInvite,
-  placeholder = "Add people or teams",
+  teams,
+  until: ends = false,
+  placeholder,
+  from = "workspace",
 }: {
-  searchPeople: (q: string) => Promise<UserProfileDataInterface[]>
-  teams: { team_uuid: string; team_name: string; team_member_count?: number }[]
-  /** The levels this person may give, strongest first. */
-  levels: GrantLevel[]
-  defaultLevel: GrantLevel
+  search: (q: string) => Promise<UserProfileDataInterface[]>
+  /** The roles this person may give, strongest first. */
+  roles: ShareRole[]
+  defaultRole: string
   /** Who (and which teams) already have access. */
   existing: Set<string>
-  onInvite: (picked: InvitePick[], level: GrantLevel, until: string | null) => Promise<void>
+  onInvite: (picked: InvitePick[], role: string, until: string | null) => Promise<void>
+  /** The teams the inviter is in, offered beside people (a doc's). */
+  teams?: { team_uuid: string; team_name: string; team_member_count?: number }[]
+  /** Whether the role menu also sets when access ends (a doc's). */
+  until?: boolean
   placeholder?: string
+  /** Whose people the search finds: the workspace's, or a project's (a task's), which offers no workspace invite. */
+  from?: "workspace" | "project"
 }) {
   const [query, setQuery] = React.useState("")
-  const [people, setPeople] = React.useState<UserProfileDataInterface[]>([])
+  const [found, setFound] = React.useState<{ q: string; people: UserProfileDataInterface[]; failed?: boolean } | null>(null)
   const [picked, setPicked] = React.useState<InvitePick[]>([])
-  const [level, setLevel] = React.useState<GrantLevel>(defaultLevel)
+  const [role, setRole] = React.useState(defaultRole)
   const [until, setUntil] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState("")
   const [active, setActive] = React.useState(0)
+  const [sendInvite, setSendInvite] = React.useState<(() => void) | null>(null)
+  const [rowKept, keepRow] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
   const listId = React.useId()
+  const onOffer = React.useCallback((send: (() => void) | null) => setSendInvite(() => send), [])
+  const clearQuery = React.useCallback(() => setQuery(""), [])
 
   React.useEffect(() => {
     const q = query.trim()
     if (q.length < 2) {
-      setPeople([])
+      setFound(null)
       return
     }
     let live = true
     const t = setTimeout(async () => {
       try {
-        const res = await searchPeople(q)
-        if (live) setPeople(Array.isArray(res) ? res : [])
+        const res = await search(q)
+        if (!live) return
+        const people = Array.isArray(res) ? res : []
+        // No one has it: the Invite row's code starts coming as the answer is drawn.
+        if (!people.length && mayBeAddress(from, q)) void InviteRow.warm()
+        setFound({ q, people })
       } catch {
-        if (live) setPeople([])
+        // A search that failed found no one, and says nothing about it.
+        if (live) setFound({ q, people: [], failed: true })
       }
     }, 250)
     return () => {
       live = false
       clearTimeout(t)
     }
-  }, [query, searchPeople])
+  }, [query, search, from])
   React.useEffect(() => setActive(0), [query])
 
-  const q = query.trim().toLowerCase()
+  const q = query.trim()
+  const lower = q.toLowerCase()
   const options: InvitePick[] = [
-    ...(q ? teams.filter((t) => t.team_name.toLowerCase().includes(q)).slice(0, 4) : []).map((t) => ({ kind: "team" as const, id: t.team_uuid, name: t.team_name, members: t.team_member_count })),
-    ...people.map((u) => ({ kind: "user" as const, id: u.user_uuid, name: displayNameOf(u) || "Someone", user: u })),
+    ...(lower && teams ? teams.filter((t) => t.team_name.toLowerCase().includes(lower)).slice(0, 4) : []).map((t) => ({ kind: "team" as const, id: t.team_uuid, name: t.team_name, members: t.team_member_count })),
+    ...(found?.people ?? []).map((u) => ({ kind: "user" as const, id: u.user_uuid, name: displayNameOf(u) || "Someone", user: u })),
   ].filter((o) => !picked.some((p) => p.id === o.id))
+  const none = !!found && found.q === q && !found.failed && found.people.length === 0 && options.length === 0
+  // Once drawn, the row stays drawn (hidden while the box is), so an invitation on its way, or made, is still said.
+  if (none && mayBeAddress(from, q) && !rowKept) keepRow(true)
+  const offer = sendInvite !== null
   const hasTeam = picked.some((p) => p.kind === "team")
-  const allowed = hasTeam ? levels.filter((l) => l !== "full") : levels
-  const shownLevel: GrantLevel = allowed.includes(level) ? level : (allowed[0] ?? "view")
+  const allowed = hasTeam ? roles.filter((r) => !r.peopleOnly) : roles
+  const shownRole = allowed.some((r) => r.value === role) ? role : (allowed[0]?.value ?? role)
+  const roleLabel = roles.find((r) => r.value === shownRole)?.label ?? shownRole
+  const ownsTeams = teams !== undefined
 
   const pick = (o: InvitePick) => {
     if (existing.has(o.id)) return
     setPicked((p) => [...p, o])
     setQuery("")
-    setPeople([])
+    setFound(null)
     setError("")
     inputRef.current?.focus()
   }
@@ -720,27 +589,34 @@ export function InviteRow({
     setBusy(true)
     setError("")
     try {
-      await onInvite(picked, shownLevel, until)
+      await onInvite(picked, shownRole, until)
       setPicked([])
       setUntil(null)
     } catch (e) {
-      setError(apiErrorMessage(e, "They weren't invited. Try again."))
+      // A refusal in the server's words (an editor's invite past their own level, say).
+      setError(saidHere(e, "Couldn't invite them. Try again."))
     } finally {
       setBusy(false)
     }
   }
+  const noneBox = (row?: React.ReactNode) => (
+    <div className="content-float absolute inset-x-0 top-full z-10 mt-1 rounded-xl bg-raised p-1 shadow-e3" data-share-invite-none="">
+      <p className="px-2 py-1.5 text-ui-sm text-ink-2">{from === "project" ? "No one in the project matches" : "No one in your workspace matches"}</p>
+      {row}
+    </div>
+  )
 
   return (
     <div className="relative" data-share-invite-row="">
       <div className="flex items-start gap-2">
-        <div className="@container flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg bg-raised py-1 pl-1.5 pr-1 shadow-e1 focus-within:ring-1 focus-within:ring-brand/50" data-share-field-row="" onClick={() => inputRef.current?.focus()}>
+        <div
+          className="@container flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg bg-raised py-1 pl-1.5 pr-1 shadow-e1 focus-within:focus-halo"
+          data-share-field-row=""
+          onClick={() => inputRef.current?.focus()}
+        >
           {picked.map((p) => (
             <span key={p.id} className="content-pop-in inline-flex h-[22px] max-w-full items-center gap-1 rounded-md bg-sunken pl-0.5 pr-1 text-ui-sm text-ink" data-share-chip={p.kind}>
-              {p.kind === "user" ? (
-                <IdentityMark variant="avatar" size={18} id={avatarSeed(p.user)} label={p.name} />
-              ) : (
-                <Users aria-hidden="true" className="ml-0.5 size-3.5 text-[var(--camp-dusk-ink)]" />
-              )}
+              {p.kind === "user" ? <IdentityMark variant="avatar" size={18} id={avatarSeed(p.user)} label={p.name} /> : <Users aria-hidden="true" className="ml-0.5 size-3.5 text-[var(--camp-dusk-ink)]" />}
               <span className="truncate">{p.name}</span>
               <button
                 type="button"
@@ -760,7 +636,7 @@ export function InviteRow({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              // An input method's Enter picks its word, never a person or a team.
+              // An input method's Enter picks its word (a name in Japanese, say), never a person or a team.
               if (isComposingKey(e.nativeEvent)) return
               if (e.key === "ArrowDown" && options.length) {
                 e.preventDefault()
@@ -771,53 +647,81 @@ export function InviteRow({
               } else if (e.key === "Enter") {
                 e.preventDefault()
                 if (options[active]) pick(options[active])
+                else if (sendInvite) sendInvite()
                 else void invite()
               } else if (e.key === "Backspace" && !query && picked.length) {
                 setPicked((p) => p.slice(0, -1))
               }
             }}
-            placeholder={picked.length ? "" : placeholder}
-            aria-label="Add people or teams"
+            placeholder={picked.length ? "" : (placeholder ?? (ownsTeams ? "Add people or teams" : "Add people by name or email"))}
+            aria-label={ownsTeams ? "Add people or teams" : "Add people"}
             role="combobox"
-            aria-expanded={options.length > 0}
+            aria-expanded={options.length > 0 || offer}
             aria-controls={listId}
-            aria-activedescendant={options[active] ? `${listId}-${options[active].id}` : undefined}
+            aria-activedescendant={options[active] ? `${listId}-${options[active].id}` : offer ? `${listId}-invite` : undefined}
             className="h-6 min-w-24 flex-1 bg-transparent px-1 text-ui text-ink outline-none placeholder:text-ink-3 @max-[420px]:basis-full max-sm:text-base pointer-coarse:h-11"
           />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="ml-auto h-6 shrink-0 gap-1 px-1.5 text-ui-sm font-medium text-ink-2 @max-[420px]:ml-0" aria-label={`Level: ${ACCESS_LEVEL_LABEL[shownLevel]}${until ? `, until ${shortDate(new Date(until))}` : ""}`} data-share-invite-level="">
-                {ACCESS_LEVEL_LABEL[shownLevel]}
-                {until ? <Clock className="size-3 text-ink-3" aria-hidden="true" /> : null}
-                <ChevronDown className="size-3.5" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64">
-              {allowed.map((l) => (
-                <DropdownMenuItem key={l} onSelect={() => setLevel(l)} aria-current={l === shownLevel ? "true" : undefined} className="items-start gap-2 py-2" data-level={l}>
-                  <MenuCheck checked={l === shownLevel} className="mt-0.5" />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="text-ui-sm font-medium text-ink">{ACCESS_LEVEL_LABEL[l]}</span>
-                    <span className="text-meta text-ink-3">{LEVEL_HINT[l]}</span>
-                  </span>
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger className="gap-2">
-                  <Clock className="size-3.5 text-ink-3" aria-hidden="true" />
-                  {until ? `Until ${shortDate(new Date(until))}` : "Access ends"}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  {UNTIL_CHOICES.map((c) => (
-                    <DropdownMenuItem key={c.label} onSelect={() => setUntil(untilIn(c.days))}>
-                      {c.days ? `In ${c.label}` : c.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {roles.length > 1 || ends ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto h-6 shrink-0 gap-1 px-1.5 text-ui-sm font-medium text-ink-2 @max-[420px]:ml-0"
+                  aria-label={`Role: ${roleLabel}${until ? `, until ${shortDate(new Date(until))}` : ""}`}
+                  data-share-invite-level=""
+                >
+                  {roleLabel}
+                  {until ? <Clock className="size-3 text-ink-3" aria-hidden="true" /> : null}
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className={roles.some((r) => r.hint) ? "w-64" : undefined}>
+                {allowed.map((r) => (
+                  <DropdownMenuItem
+                    key={r.value}
+                    onSelect={() => setRole(r.value)}
+                    aria-current={r.value === shownRole ? "true" : undefined}
+                    className={r.hint ? "items-start gap-2 py-2" : "justify-between gap-4"}
+                    data-level={r.value}
+                  >
+                    {r.hint ? (
+                      <>
+                        <MenuCheck checked={r.value === shownRole} className="mt-0.5" />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="text-ui-sm font-medium text-ink">{r.label}</span>
+                          <span className="text-meta text-ink-3">{r.hint}</span>
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        {r.label}
+                        <MenuCheck checked={r.value === shownRole} />
+                      </>
+                    )}
+                  </DropdownMenuItem>
+                ))}
+                {ends ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger className="gap-2">
+                        <Clock className="size-3.5 text-ink-3" aria-hidden="true" />
+                        {until ? `Until ${shortDate(new Date(until))}` : "Access ends"}
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>
+                        {UNTIL_CHOICES.map((c) => (
+                          <DropdownMenuItem key={c.label} onSelect={() => setUntil(untilIn(c.days))}>
+                            {c.days ? `In ${c.label}` : c.label}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
         {picked.length > 0 ? (
           <Button size="sm" onClick={() => void invite()} busy={busy} className="shrink-0" data-share-invite="">
@@ -830,7 +734,7 @@ export function InviteRow({
         )}
       </div>
       {options.length > 0 ? (
-        <ul id={listId} role="listbox" aria-label="People and teams" className="content-float absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-xl bg-raised p-1 shadow-e3">
+        <ul id={listId} role="listbox" aria-label={ownsTeams ? "People and teams" : "People"} className="content-float absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-xl bg-raised p-1 shadow-e3">
           {options.map((o, i) => {
             const has = existing.has(o.id)
             return (
@@ -843,7 +747,7 @@ export function InviteRow({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(o)}
                 onMouseEnter={() => setActive(i)}
-                className={cn("flex h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2", i === active && "bg-hover", has && "cursor-default")}
+                className={cn("flex h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 pointer-coarse:h-11", i === active && "bg-hover", has && "cursor-default")}
               >
                 {o.kind === "user" ? (
                   <IdentityMark variant="avatar" size={24} id={avatarSeed(o.user)} label={o.name} />
@@ -854,16 +758,21 @@ export function InviteRow({
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-ui-sm font-medium text-ink">{o.name}</span>
-                  <span className="block truncate text-meta text-ink-3">
-                    {o.kind === "team" ? `Team${o.members !== undefined ? ` · ${o.members === 1 ? "1 person" : `${o.members} people`}` : ""}` : o.user.user_email_id || ""}
-                  </span>
+                  {o.kind === "team" ? (
+                    <span className="block truncate text-meta text-ink-3">Team{o.members !== undefined ? ` · ${o.members === 1 ? "1 person" : `${o.members} people`}` : ""}</span>
+                  ) : o.user.user_email_id ? (
+                    <span className="block truncate text-meta text-ink-3">{o.user.user_email_id}</span>
+                  ) : null}
                 </span>
                 {has ? <span className="shrink-0 text-meta text-ink-3">Already has access</span> : null}
               </li>
             )
           })}
         </ul>
+      ) : none && !rowKept ? (
+        noneBox()
       ) : null}
+      {rowKept ? <InviteRow.Part shown={none} text={q} listId={listId} frame={noneBox} onOffer={onOffer} onLinkCard={clearQuery} CopyLink={CopyLinkButton} /> : null}
       {error ? (
         <p role="alert" className="mt-1.5 text-meta text-danger-ink">
           {error}

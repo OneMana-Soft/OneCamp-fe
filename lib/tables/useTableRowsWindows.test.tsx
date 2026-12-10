@@ -167,6 +167,16 @@ describe("a view the server answers in windows", () => {
     expect(listRows).not.toHaveBeenCalled()
   })
 
+  it("asks the server for a search's rows in windows, never reading every row into the page (Row Query, notion-db-13)", async () => {
+    const { result } = renderHook(() => useTableRows("t", { ...newestFirst, search: "  booth 7 " }))
+    await waitFor(() => expect(result.current.rows).toHaveLength(500))
+    expect(result.current.windowed).toBe(true)
+    const spec = { sorts: [{ field: "field:item", desc: true }], search: "booth 7" }
+    expect(queryRows).toHaveBeenCalledWith("t", { spec, cursor: undefined, n: 500 }, expect.any(AbortSignal))
+    expect(queryRows).toHaveBeenCalledWith("t", { spec, n: 1, count: true }, expect.any(AbortSignal))
+    expect(listRows).not.toHaveBeenCalled()
+  })
+
   it("reads on as the view reaches its rows, a window at a time, and never all at once", async () => {
     const { result } = renderHook(() => useTableRows("t", newestFirst))
     await waitFor(() => expect(result.current.rows).toHaveLength(500))
@@ -713,13 +723,15 @@ describe("the summary bar of a view read in windows", () => {
   // Tables L1 b (main, 6 Nov): a bulk delete or a paste is a burst of a
   // message a row; the bar's sums are asked once for the burst, never once a
   // row, and no window is read.
-  it("asks for the sums once for a burst of 100 rows deleted, and once for a paste of 500 made, never once a row", async () => {
+  it("asks for the sums at most every 2 s for a stream of 100 rows deleted, and once for a paste of 500 made, never once a row", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { result } = renderHook(() => useTableRows("t", { ...view({}), summary: {} }))
     await waitFor(() => expect(result.current.summaries).toBeTruthy())
     await later(2_100)
     queryRows.mockClear()
-    // A message a row, 10 ms apart: one burst over a second.
+    // A message a row, 10 ms apart: a stream over a second, which a burst no longer waits out (notion-db-16: a burst
+    // is read at most 250 ms after its first message, so four bursts). The sums are asked at most every 2 s while
+    // rows change, and once after (RESUM_MS): twice for the hundred rows, the first burst's and once after.
     for (let i = 0; i < 100; i++) {
       await tell({ action: "deleted", row_id: `r${i}` })
       await later(10)
@@ -727,20 +739,51 @@ describe("the summary bar of a view read in windows", () => {
     await later(60)
     await waitFor(() => expect(ids(result.current.rows)).not.toContain("r99"))
     await later(5_000)
-    expect(asked()).toHaveLength(1)
+    expect(asked()).toHaveLength(2)
     expect(rowsByIds).not.toHaveBeenCalled()
     count = 1700
+    // A paste's 500 rows, five messages each 2 ms: one burst (200 ms, under a burst's longest wait), one read.
     for (let i = 1200; i < 1700; i++) {
       await tell({ action: "created", row_id: `r${i}` })
-      await later(2)
+      if (i % 5 === 4) await later(2)
     }
     await later(60)
     await waitFor(() => expect(rowsByIds).toHaveBeenCalledTimes(1))
     await later(5_000)
     expect(rowsByIds.mock.calls[0][1]).toHaveLength(500)
-    expect(asked()).toHaveLength(2)
+    expect(asked()).toHaveLength(3)
     expect(windowsFrom()).toEqual([])
   })
+
+  // CODE-REVIEWER-858: rows made in a sorted view are placed by reading its windows again (planBurst unplaced), and
+  // that read asks the count with the bar's sums. Under a stream (an automation or an agent adding rows), with a burst
+  // read at most 250 ms after its first message, that read waits as the sums do: at most every 2 s, and once after.
+  it("reads the windows, with the sums, at most every 2 s for a stream of rows made in a sorted view, and once after", async () => {
+    const { result } = renderHook(() => useTableRows("t", summed({})))
+    await waitFor(() => expect(result.current.summaries).toBeTruthy())
+    // The burst's runner and the view's order (their chunks) fetched first, in real time.
+    await tell({ action: "updated", row_id: "r1199" })
+    await waitFor(() => expect(rowsByIds).toHaveBeenCalledTimes(1))
+    await act(() => new Promise((r) => setTimeout(r, 100)))
+    vi.useFakeTimers()
+    await later(2_100)
+    queryRows.mockClear()
+    count = 1300
+    // A row made every 20 ms for 2 s: the stream never pauses for the 50 ms a burst settles in.
+    const shown: number[] = [] // the windows read by each 100 ms
+    for (let i = 1200; i < 1300; i++) {
+      await tell({ action: "created", row_id: `r${i}` })
+      await later(20)
+      if (i % 5 === 4) shown.push(windowsFrom().length)
+    }
+    for (let k = 0; k < 30; k++) await later(100)
+    // The first burst is read at its longest wait; then at most every 2 s while rows keep coming, and once after.
+    expect(shown[2]).toBe(1)
+    expect(asked().length, `windows read by each 100 ms: ${shown.join(" ")}; in all ${windowsFrom().length}`).toBeLessThanOrEqual(2)
+    expect(windowsFrom().length).toBeLessThanOrEqual(2)
+    expect(result.current.count).toBe(1300)
+    expect(result.current.rows[0].id).toBe("r1299")
+  }, 15_000)
 
   it("drops each of two rows deleted in two bursts, the second heard while the first's sums are asked", async () => {
     const { result } = renderHook(() => useTableRows("t", { ...view({}), summary: {} }))
@@ -1474,5 +1517,59 @@ describe("a formula's fill that ends, heard on the table's topic, in a view read
     } finally {
       queryRows.mockImplementation(answered)
     }
+  })
+})
+
+// notion-db-16 (CODE-REVIEWER-856): the page's own write, whose answer it put, in a view read in windows. put()
+// neither places a row nor asks the bar again: the write's own message is read as anyone's, so its run does both.
+describe("the page's own write in a view read in windows", () => {
+  const settle = () => act(async () => void vi.advanceTimersByTime(60))
+  it("asks the bar's sums again for its own edit of a cell they sum", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result } = renderHook(() => useTableRows("t", { ...newestFirst, summary: {} }))
+    await waitFor(() => expect(result.current.rows).toHaveLength(500))
+    await waitFor(() => expect(result.current.summaries?.["field:who"]).toEqual({ filled: 42 }))
+    const counts = () => queryRows.mock.calls.filter((c) => c[1].count).length
+    await act(async () => void vi.advanceTimersByTime(2_100))
+    queryRows.mockClear()
+    act(() => result.current.put([{ ...rowAt(1101), updated_at: "now", change_set: "cs-own" } as TableRow]))
+    tell({ action: "updated", row_id: "r1101", fields: ["who"], change_set: "cs-own" })
+    await settle()
+    await act(async () => void vi.advanceTimersByTime(2_100))
+    await waitFor(() => expect(counts()).toBe(1))
+  })
+  it("reads the window its own edit of the field it sorts by moves the row within", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result } = renderHook(() => useTableRows("t", newestFirst))
+    await waitFor(() => expect(result.current.rows).toHaveLength(500))
+    act(() => result.current.more(400))
+    await waitFor(() => expect(result.current.rows).toHaveLength(1000))
+    queryRows.mockClear()
+    edited.r1100 = "Line 1050.5"
+    act(() => result.current.put([{ ...rowAt(1100), change_set: "cs-own" } as TableRow]))
+    tell({ action: "updated", row_id: "r1100", fields: ["item"], change_set: "cs-own" })
+    await settle()
+    await waitFor(() => expect(windowsRead()).toEqual([""]))
+  })
+})
+
+// CODE-REVIEWER-858: an older read of the cells a message named, in a view read in windows. Sam's change is heard and
+// its cells read; that read ran before Priya's write committed, but its answer comes after her write's answer
+// (version 2) was put. The view's run keeps the row held, as the rows held do (putFresh), not the older cells.
+describe("an older read in a view read in windows", () => {
+  it("keeps the row held, written since, when an older read of the cells a message named comes after it", async () => {
+    const { result } = renderHook(() => useTableRows("t", newestFirst))
+    await waitFor(() => expect(result.current.rows).toHaveLength(500))
+    const stage = () => JSON.parse(result.current.rows.find((r) => r.id === "r1101")?.values ?? "{}").stage
+    let answer: (a: { rows: TableRow[]; cells: boolean }) => void = () => undefined
+    cellsByIds.mockImplementationOnce(() => new Promise((r) => (answer = r)))
+    tell({ action: "updated", row_id: "r1101", fields: ["stage"], change_set: "cs-sam" })
+    await waitFor(() => expect(cellsByIds).toHaveBeenCalledTimes(1))
+    staged.r1101 = "Mine"
+    act(() => result.current.put([{ ...rowAt(1101), version: 2, change_set: "cs-mine" }]))
+    expect(stage()).toBe("Mine")
+    await act(async () => answer({ rows: [{ ...rowAt(1101), values: JSON.stringify({ stage: "Sam" }), updated_at: "older", version: 1 }], cells: true }))
+    await act(() => new Promise((r) => setTimeout(r, 100)))
+    expect(stage()).toBe("Mine")
   })
 })

@@ -25,17 +25,16 @@ export async function markUnread(kind: Kind, id: string, message: string): Promi
 /**
  * Mark unread from a message: the conversation is held unread while it's open
  * (lib/conversation/unreadHold), and its badge and line move at once, as in
- * every other tab (read.moved). False when it couldn't be done; the hold is
- * let go then.
+ * every other tab (read.moved). When it can't be done the hold is let go and
+ * the error goes on to the caller, which says why (components/conversation/markUnread).
  */
-export async function markUnreadFrom(dispatch: Dispatch, kind: Kind, id: string, message: string): Promise<boolean> {
+export async function markUnreadFrom(dispatch: Dispatch, kind: Kind, id: string, message: string): Promise<void> {
   holdUnread(id)
   try {
     const at = await markUnread(kind, id, message)
     applyReadMoved(dispatch, { kind, id, unread: at.unread, first_unread: at.first_unread })
-    return true
-  } catch {
+  } catch (e) {
     releaseUnread(id)
-    return false
+    throw e
   }
 }

@@ -149,11 +149,17 @@ describe("a conversation opened onto unread messages", () => {
 
   // Opened by its address, the count comes after the messages (hooks/useUnreadOnOpen):
   // the list opens at the first unread once it is known, not before, and not never.
+  // Until then it sits at the newest message, and then the first unread wins over
+  // that (6 Dec 2026). The list goes to its end in its first draw now; before, it
+  // went there through its content's ResizeObserver, which jsdom's never reports,
+  // so this said "no scroll at all" and held on that alone: with an observer that
+  // reports as a browser's does, the list before (3394c33d9) went to its end before
+  // the count came too.
   it("opens at the first unread once the count is known, when it came after the messages", () => {
     handle.scrollOffset = 3400
     const { rerender } = render(list(rows(40, 3), false))
     frame()
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
+    expect(handle.scrollToIndex.mock.calls).toEqual([[40, { align: "end" }]])
     expect(document.querySelector("[data-unread-banner]")).toBeNull()
     rerender(list(rows(40, 3), true))
     frame()

@@ -4,7 +4,8 @@ import type { NoticeItem, UnifiedActivityItem } from "@/types/activity"
 import { isMention, noticeBadge, noticeHref, noticeWords, UNOPENED_PLACE } from "./notice"
 import { kindOf, sentenceOf } from "./notification"
 import { activityHref } from "./activityHref"
-import { activityKey, hasSubject, inboxFeedKey } from "./feedPages"
+import { activityKey, hasSubject } from "./feedPages"
+import { inboxFeedKey } from "./inboxFeedKey"
 
 const AKASH = { user_uuid: "a1", user_name: "Akash", user_profile_object_key: "" }
 const AGENT = { user_uuid: "b7", user_name: "Release Captain", user_profile_object_key: "" }
@@ -134,6 +135,31 @@ describe("a booking notice", () => {
   })
 })
 
+// gcal-7 H4w: a page's owner asks a member to host it; the notice names the
+// owner and the page, and opens the member's booking pages, where they accept.
+describe("a host invitation", () => {
+  const invite = notice("booking.host_invited", {
+    resource_kind: "booking_page",
+    resource_uuid: "p-1",
+    title: undefined,
+    can_open: false,
+    reason: "host",
+    actor: undefined,
+    data: { page_id: "p-1", page_title: "Intro call", owner_name: "Sam Rivera" },
+  })
+
+  it("says who asked the reader to host which page", () => {
+    const w = noticeWords(invite)
+    expect(w.actor?.user_name).toBe("Sam Rivera")
+    expect(`${w.verb} ${w.place}`).toBe("asked you to host Intro call")
+    expect(noticeBadge(invite)).toBe("invite")
+  })
+
+  it("opens the reader's booking pages, where the invitation is", () => {
+    expect(noticeHref(invite)).toBe("/app/calendar/booking")
+  })
+})
+
 // CAL-BUG-1: a guest taken off an event stayed on it; now they're told, in
 // the Inbox, without the event being named.
 describe("a notice that you were taken off an event", () => {
@@ -230,6 +256,63 @@ describe("a notice about a table's row", () => {
     expect(noticeWords(shut).place).toBe(UNOPENED_PLACE)
     expect(noticeHref(shut)).toBeNull()
     expect(noticeHref(row("table_row.mentioned", { data: {} }))).toBeNull()
+  })
+
+  // A follower's notices (business/TableComments follows.go): a new comment on
+  // a row they follow, and one change set to rows they follow (changedNotice),
+  // said by what it did (data.change) and to how many (data.rows).
+  it("says a new comment on a row you follow as a comment, and opens the row at its thread", () => {
+    const n = row("table_row.commented")
+    expect(noticeWords(n)).toMatchObject({ verb: "commented on", place: "Acme in Deals" })
+    expect(noticeHref(n)).toBe("/app/tables/t1?row=r1&thread=th1")
+  })
+
+  const change = (what: string, data: Record<string, string> = { rows: "1" }, extra: Partial<NoticeItem> = {}) =>
+    row("table_row.changed", { data: { table_id: "t1", change_set_id: "cs1", change: what, ...data }, ...extra })
+
+  it("says what a change did to a row you follow, however many of its cells, in one line that opens the row", () => {
+    const said: Array<[string, string]> = [
+      ["edit", "changed"],
+      ["paste", "changed"],
+      ["create", "added"],
+      ["restore", "brought back"],
+      ["put_back", "brought back"],
+      ["move", "moved"],
+    ]
+    for (const [what, verb] of said) {
+      expect(noticeWords(change(what)), what).toMatchObject({ verb, place: "Acme in Deals", preview: "" })
+      expect(noticeHref(change(what)), what).toBe("/app/tables/t1?row=r1")
+    }
+  })
+
+  it("says a change to several rows you follow by their count in their table, and opens the table", () => {
+    const three = change("paste", { rows: "3" })
+    expect(noticeWords(three)).toMatchObject({ verb: "changed 3 rows you follow in", place: "Deals" })
+    expect(noticeHref(three)).toBe("/app/tables/t1")
+    // Followers of different rows of one change set: no count (C4).
+    const theirs = change("fill", {})
+    expect(noticeWords(theirs)).toMatchObject({ verb: "changed rows you follow in", place: "Deals" })
+    expect(noticeHref(theirs)).toBe("/app/tables/t1")
+    // A row whose name says "in" itself: the table follows the title's last "in".
+    const said = noticeWords(change("create", { rows: "2" }, { title: "Check in with Acme in Deals" }))
+    expect(said).toMatchObject({ verb: "added 2 rows you follow in", place: "Deals" })
+  })
+
+  it("says a deleted row as deleted, naming no page it can't open, and never links to it", () => {
+    const gone = { can_open: false, title: undefined }
+    for (const [data, place] of [
+      [{ rows: "1" }, "a row you follow"],
+      [{ rows: "3" }, "3 rows you follow"],
+      [{}, "rows you follow"],
+    ] as const) {
+      const n = change("delete", data, gone)
+      expect(noticeWords(n), place).toMatchObject({ verb: "deleted", place })
+      expect(noticeHref(n), place).toBeNull()
+    }
+    // A live row its reader can't open now is still a page they can't open (I12).
+    const shut = change("edit", { rows: "1" }, gone)
+    expect(noticeWords(shut)).toMatchObject({ verb: "changed", place: UNOPENED_PLACE })
+    expect(noticeHref(shut)).toBeNull()
   })
 })
 
@@ -331,6 +414,41 @@ describe("approval notices", () => {
   })
 })
 
+// business/Triage tellRequester: what the Inbox says to whoever asked, by how triage decided and whether they can open the task now.
+describe("a triage decision, told to whoever asked", () => {
+  const decided = (can_open: boolean, decision: string) =>
+    notice("work.triage.decided", { resource_kind: "task", resource_uuid: "t1", title: can_open ? "Toner for 3" : "", can_open, data: { decision } })
+  const said = (n: NoticeItem) => {
+    const w = sentenceOf(item(n))
+    return [w.actor?.user_name, w.verb, w.place].filter(Boolean).join(" ")
+  }
+
+  it("names the task to one who can open it, in the push's words", () => {
+    expect(said(decided(true, "accept"))).toBe("Akash accepted your request Toner for 3")
+    expect(said(decided(true, "decline"))).toBe("Akash declined your request Toner for 3")
+    expect(said(decided(true, "duplicate"))).toBe("Akash marked your request a duplicate: Toner for 3")
+    expect(noticeHref(decided(true, "accept"))).toBe("/app/task/t1")
+  })
+
+  it("tells one who can't open it only that it was taken up or closed, and by whom: no name, no place, nothing to open", () => {
+    expect(said(decided(false, "accept"))).toBe("Akash took up your request")
+    expect(said(decided(false, "decline"))).toBe("Akash closed your request")
+    expect(said(decided(false, "duplicate"))).toBe("Akash closed your request")
+    for (const d of ["accept", "decline", "duplicate"]) {
+      const w = noticeWords(decided(false, d))
+      expect(w.place).toBe("")
+      expect(w.preview).toBe("")
+      expect(noticeHref(decided(false, d))).toBeNull()
+    }
+  })
+
+  it("never falls to the default 'changed' verb", () => {
+    for (const open of [true, false]) {
+      for (const d of ["accept", "decline", "duplicate"]) expect(noticeWords(decided(open, d)).verb).not.toBe("changed")
+    }
+  })
+})
+
 describe("someone an upgrade took off a project's tasks", () => {
   const REPAIR = { user_uuid: "r1", user_name: "OneCamp, upgrade repair", user_profile_object_key: "" }
   const BACK = "To give them the tasks back, add them to the project or let them into the tasks, then assign them again."
@@ -368,6 +486,39 @@ describe("someone an upgrade took off a project's tasks", () => {
       expect(`${w.verb} ${w.place}`).toBe("was taken off 3 tasks in a project you can't open")
       expect(w.preview).toBe("")
     }
+  })
+})
+
+// V-961: a task someone set Urgent, to its assignee (business/Task urgent.go,
+// kind "task.urgent"). It read "<actor> changed <task>" with the comment badge.
+describe("a task someone set Urgent", () => {
+  const urgent = (extra: Partial<NoticeItem> = {}) =>
+    notice("task.urgent", { resource_kind: "task", resource_uuid: "t1", title: "Launch plan", reason: "assignee", ...extra })
+
+  it("says who set Urgent on which task, and opens it", () => {
+    const w = noticeWords(urgent())
+    expect(w.actor).toBe(AKASH)
+    expect(`${w.verb} ${w.place}`).toBe("set Urgent on Launch plan")
+    expect(w.preview).toBe("")
+    expect(noticeHref(urgent())).toBe("/app/task/t1")
+    expect(noticeWords(urgent({ title: "" })).place).toBe("Untitled")
+  })
+
+  it("names the agent that set it, as the agent's sentence", () => {
+    expect(noticeWords(urgent({ agent: AGENT })).actor).toBe(AGENT)
+  })
+
+  it("names and opens nothing for a reader who can't open the task now", () => {
+    for (const title of ["", "Launch plan"]) {
+      const w = noticeWords(urgent({ can_open: false, title }))
+      expect(`${w.verb} ${w.place}`).toBe("set Urgent on a task you can't open")
+    }
+    expect(noticeHref(urgent({ can_open: false }))).toBeNull()
+  })
+
+  it("wears the due badge, not a comment's", () => {
+    expect(noticeBadge(urgent())).toBe("due")
+    expect(kindOf(item(urgent()))).toBe("due")
   })
 })
 
@@ -477,5 +628,49 @@ describe("a mention in a task or a message, and a comment on a task", () => {
     const doc = notice("doc.mentioned", { can_open: false, title: undefined, data: { comment_uuid: "k4" } })
     expect(noticeWords(doc).place).toBe(UNOPENED_PLACE)
     expect(noticeHref(doc)).toBeNull()
+  })
+})
+
+// NOTIF M9: a call that rang someone who never came tells them they missed
+// it (business/Huddle/missed.go: kind call.missed, the call's channel or
+// conversation as its resource, its starter as the actor). It says who rang,
+// where, and why it reached you, and opens that conversation through its own
+// read check: one its reader can't open now opens nothing.
+describe("a missed call", () => {
+  const rang = (extra: Partial<NoticeItem> = {}) =>
+    notice("call.missed", { resource_kind: "channel", resource_uuid: "c1", title: "design", data: { session: "s1", by: "a1", seconds: "95" }, ...extra })
+  const rangInChat = (extra: Partial<NoticeItem> = {}) =>
+    notice("call.missed", { resource_kind: "conversation", resource_uuid: "a1 b2", title: undefined, data: { session: "s2" }, ...extra })
+
+  it("says who rang you in which channel or conversation, and why you're seeing it", () => {
+    expect(noticeWords(rang())).toMatchObject({ actor: AKASH, verb: "rang you in", place: "#design", preview: "You didn't join the call." })
+    expect(noticeWords(rangInChat())).toMatchObject({ verb: "rang you in", place: "your conversation", preview: "You didn't join the call." })
+    expect(noticeBadge(rang())).toBe("call")
+    const m = item(rang())
+    expect(isMention(m)).toBe(false)
+    expect(sentenceOf(m)).toMatchObject({ verb: "rang you in", place: "#design", at: m.time })
+  })
+
+  it("opens the conversation it rang in, for its reader", () => {
+    expect(noticeHref(rang())).toBe("/app/channel/c1")
+    expect(activityHref(item(rang()), "b2")).toBe("/app/channel/c1")
+    expect(noticeHref(rangInChat(), "b2")).toBe("/app/chat/a1")
+    expect(activityHref(item(rangInChat({ resource_uuid: "g1" })), "b2")).toBe("/app/chat/group/g1")
+  })
+
+  it("opens nothing in a place its reader can't open any more, and says so", () => {
+    const gone = rang({ can_open: false, title: undefined })
+    expect(noticeHref(gone)).toBeNull()
+    expect(activityHref(item(gone), "b2")).toBeNull()
+    expect(noticeWords(gone)).toMatchObject({ place: "a conversation you can't open", preview: "You didn't join the call." })
+  })
+
+  it("draws without a missing field, never as undefined", () => {
+    const bare = rang({ actor: undefined, title: undefined, data: undefined })
+    const w = noticeWords(bare)
+    expect(w.actor).toBeUndefined()
+    expect(w.place).toBe("a channel")
+    expect(`${w.verb} ${w.place} ${w.preview}`).not.toMatch(/undefined|null/)
+    expect(noticeHref(rang({ resource_uuid: "" }))).toBeNull()
   })
 })

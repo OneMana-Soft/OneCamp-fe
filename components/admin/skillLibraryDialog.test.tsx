@@ -82,3 +82,16 @@ describe("the skill library", () => {
     expect(onToggle).toHaveBeenCalledWith("k1", true)
   })
 })
+
+describe("the skill library, before its first answer", () => {
+  // UX review A27: until the read came back it said "No skills yet." on every open.
+  it("draws rows loading, never 'No skills yet.'", async () => {
+    let answer: (v: unknown) => void = () => {}
+    vi.mocked(listAgentSkills).mockReturnValueOnce(new Promise((r) => (answer = r)) as never)
+    render(<SkillLibraryDialog open onClose={() => {}} />)
+    expect(screen.getByRole("status", { name: "Loading the skills" })).toBeTruthy()
+    expect(screen.queryByText("No skills yet.")).toBeNull()
+    answer([])
+    expect(await screen.findByText("No skills yet.")).toBeTruthy()
+  })
+})

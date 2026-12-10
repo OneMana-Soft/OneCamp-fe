@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page, type Request, type TestInfo } from "@playwright/test"
-import { SAM, reviewShot, stubBackend, tidy } from "./stubbedApp"
+import { SAM, reviewShot, stubBackend, tidy, withStatus } from "./stubbedApp"
 import { expectReachable } from "./menuReach"
 import { GIF, giphyCard, serveGif } from "./giphyCard"
 
@@ -84,9 +84,12 @@ const answers = (ran: Ran[]) => ({
     if (req.command === "giphy") return { msg: "ok", data: giphyCard(req.trigger_id) }
     return { msg: "ok", data: { response_type: "ephemeral", text: `Ran /${req.command} here` } }
   },
-  // The card's Send: the GIF, to post as the person's message in the card's place.
-  "/command/interact": (_url: URL, request: Request) => {
-    const { trigger_id } = request.postDataJSON() as { trigger_id: string }
+  // The card's Send, pressed with the card's sealed token (POST /cards/act): the GIF, to post as the person's message
+  // in the card's place. A press with no token, or one this card wasn't sealed with, is refused as the server does.
+  "/cards/act": (_url: URL, request: Request) => {
+    const { token, action_id } = request.postDataJSON() as { token?: string; action_id: string }
+    if (!token?.startsWith("sealed:") || action_id !== "giphy_send") return withStatus(400, { msg: "That isn't one of this card's actions." })
+    const trigger_id = token.slice("sealed:".length)
     const post = { type: "post_message", payload: { html: `<p><img src="${GIF}" alt="launch"/></p>` } }
     return { msg: "ok", data: { response_type: "ephemeral", replace_original: true, trigger_id, client_action: post } }
   },

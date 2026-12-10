@@ -20,6 +20,8 @@ vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosIns
 vi.mock("@/hooks/usePost", () => ({ usePost: () => ({ makeRequest, isSubmitting: false }) }))
 vi.mock("@/hooks/use-toast", () => ({ toast: (t: { title?: unknown }) => toasts.push(t) }))
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))
+vi.mock("@/hooks/useCapabilities", async () => (await import("@/lib/testing/shareInvite")).capabilitiesModule())
+vi.mock("@/services/invitationService", async () => (await import("@/lib/testing/shareInvite")).invitationModule())
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) =>
     url === "/calendar/calendars"
@@ -31,6 +33,7 @@ vi.mock("@/hooks/useFetch", () => ({
 }))
 
 import ShareCalendarDialog from "./shareCalendarDialog"
+import { inviteInputContract } from "@/lib/testing/shareInvite"
 
 afterEach(() => {
   cleanup()
@@ -116,5 +119,16 @@ describe("sharing your calendar", () => {
     expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Done" }))
     expect(closed).toHaveBeenCalled()
+  })
+})
+
+describe("sharing your calendar with someone it can't find", () => {
+  inviteInputContract({
+    open: () => {
+      setShares([])
+      render(<ShareCalendarDialog onClose={() => {}} />)
+    },
+    linkCard: false,
+    toasts: () => toasts.length,
   })
 })

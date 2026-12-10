@@ -48,8 +48,16 @@ class FakeAwareness {
   }
 }
 
-let collab: { provider: { document: Y.Doc; awareness?: FakeAwareness } | null; synced: boolean; readOnly: boolean } = { provider: null, synced: false, readOnly: true }
+let collab: {
+  provider: { document: Y.Doc; awareness?: FakeAwareness; on?: (e: string, f: () => void) => void; off?: (e: string, f: () => void) => void } | null
+  synced: boolean
+  readOnly: boolean
+  openError?: "unavailable" | null
+} = { provider: null, synced: false, readOnly: true }
 const asked: unknown[] = []
+// The mind map watcher (V-1207, lib/board/mindMapFollow), as its chunk hands it over: a guest's tab never loads it.
+const { followFolds } = vi.hoisted(() => ({ followFolds: vi.fn((_: unknown) => () => {}) }))
+vi.mock("@/lib/board/mindMapFollow", () => ({ followFolds }))
 vi.mock("@/hooks/useCollaborationProvider", () => ({ useCollaborationProvider: (c: unknown) => (asked.push(c), collab) }))
 vi.mock("@excalidraw/excalidraw/index.css", () => ({}))
 // The toasts the board says (the page's one Toaster draws them; here they are kept).
@@ -227,6 +235,19 @@ describe("a call's guest drawing on the board on its stage", () => {
       expect(canvas.onChange).toBeUndefined()
       cleanup()
     }
+  })
+
+  it("never hears the board for a folded node's branch, on an edit link or drawing on a call's stage: the scene's rule hides it (V-1207)", async () => {
+    const folded = { id: "a", type: "rectangle", version: 1, versionNonce: 1, isDeleted: true, customData: { mindMap: { map: "m", parent: "r", folded: true } } }
+    for (const more of [{ link: { role: "edit" as const } }, { canDraw: true, user: { id: "g1", name: "Gita" } }]) {
+      collab = { provider: { document: new Y.Doc() }, synced: true, readOnly: false }
+      scene = [folded]
+      render(viewer(more))
+      await waitFor(() => expect(canvas.viewModeEnabled).toBe(false))
+      await act(async () => {})
+      cleanup()
+    }
+    expect(followFolds).not.toHaveBeenCalled()
   })
 
   it("leaves a share link's guest looking, as before", async () => {
@@ -411,5 +432,92 @@ describe("a share link's guest, brought and held", () => {
     expect(moved(VIEW)).toBe(false)
     expect(screen.queryByText("Following Ann Lee")).toBeNull()
     expect(toasts).toHaveLength(0)
+  })
+})
+
+// A call's recording (UXA6-2 item 26a, DESIGN-REVIEWER-8): its board must look as the call's does, and never stay an
+// empty frame. Asked to, the viewer frames the drawing as a member's canvas first frames it (lib/board/camera
+// frameDrawing), and says when the board doesn't open: the server refused it, or it hasn't synced ten seconds after
+// the viewer mounted.
+describe("a call's recording of the board", () => {
+  const drawn = [{ id: "n1", version: 1, versionNonce: 1, isDeleted: false }]
+  /** The board's connection, whose refusals the viewer hears (Hocuspocus's authenticationFailed). */
+  class FakeProvider {
+    document = new Y.Doc()
+    heard = new Map<string, Set<() => void>>()
+    on(e: string, f: () => void) {
+      if (!this.heard.has(e)) this.heard.set(e, new Set())
+      this.heard.get(e)!.add(f)
+    }
+    off(e: string, f: () => void) {
+      this.heard.get(e)?.delete(f)
+    }
+    emit(e: string) {
+      this.heard.get(e)?.forEach((f) => f())
+    }
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("frames the drawing as a member's canvas does, with no room round it", async () => {
+    scene = drawn
+    collab = { provider: { document: new Y.Doc() }, synced: true, readOnly: true }
+    api.scrollToContent.mockClear()
+    render(viewer({ fit: "drawing" }))
+    await waitFor(() => expect(api.scrollToContent).toHaveBeenCalledWith(drawn, expect.objectContaining({ fitToContent: true, animate: false })))
+    expect(api.scrollToContent).not.toHaveBeenCalledWith(drawn, expect.objectContaining({ viewportZoomFactor: 0.9 }))
+  })
+
+  it("says the board is unavailable once when the server refuses it, and hears nothing once it has gone", async () => {
+    const provider = new FakeProvider()
+    collab = { provider, synced: false, readOnly: true }
+    const unavailable = vi.fn()
+    render(viewer({ onUnavailable: unavailable }))
+    expect(unavailable).not.toHaveBeenCalled()
+    act(() => provider.emit("authenticationFailed"))
+    expect(unavailable).toHaveBeenCalledTimes(1)
+    cleanup()
+    provider.emit("authenticationFailed")
+    expect(unavailable).toHaveBeenCalledTimes(1)
+  })
+
+  it("says so for a board the server couldn't read", () => {
+    collab = { provider: new FakeProvider(), synced: false, readOnly: true, openError: "unavailable" }
+    const unavailable = vi.fn()
+    render(viewer({ onUnavailable: unavailable }))
+    expect(unavailable).toHaveBeenCalledTimes(1)
+  })
+
+  it("says so when the board hasn't synced ten seconds after the viewer mounted, and never once it has", () => {
+    vi.useFakeTimers()
+    collab = { provider: new FakeProvider(), synced: false, readOnly: true }
+    const unavailable = vi.fn()
+    render(viewer({ onUnavailable: unavailable }))
+    act(() => void vi.advanceTimersByTime(9_999))
+    expect(unavailable).not.toHaveBeenCalled()
+    act(() => void vi.advanceTimersByTime(1))
+    expect(unavailable).toHaveBeenCalledTimes(1)
+    cleanup()
+
+    const late = vi.fn()
+    const { rerender } = render(viewer({ onUnavailable: late }))
+    act(() => void vi.advanceTimersByTime(4_000))
+    collab = { ...collab, synced: true }
+    rerender(viewer({ onUnavailable: late }))
+    // A drop after it opened leaves the drawing it has: no word.
+    collab = { ...collab, synced: false }
+    rerender(viewer({ onUnavailable: late }))
+    act(() => void vi.advanceTimersByTime(20_000))
+    expect(late).not.toHaveBeenCalled()
+  })
+
+  it("asks nothing of a viewer that isn't told to say so (a guest, a share link)", () => {
+    vi.useFakeTimers()
+    const provider = new FakeProvider()
+    collab = { provider, synced: false, readOnly: true, openError: "unavailable" }
+    render(viewer())
+    act(() => void vi.advanceTimersByTime(20_000))
+    expect(provider.heard.get("authenticationFailed")?.size ?? 0).toBe(0)
   })
 })

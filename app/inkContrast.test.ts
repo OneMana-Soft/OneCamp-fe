@@ -414,7 +414,7 @@ const DECORATIVE: Use[] = [
   { file: "components/message/sendStatus.tsx", match: "\"shrink-0 text-ink-4\"", why: "the clock while a message sends, aria-hidden; the word Sending… joins it at 2 s" },
   { file: "components/minimal-tiptap/styles/index.css", match: ".block-handle-btn", why: "the block handle's + and ⋮⋮ glyphs; hover lifts them to ink-2" },
   { file: "components/myTask/myTaskDesktop.tsx", match: "<span aria-hidden=\"true\" className=\"text-ink-4\">·</span>", why: "a separator dot" },
-  { file: "components/project/ProjectGlanceLine.tsx", match: "<span aria-hidden=\"true\" className=\"text-ink-4\">·</span>", why: "a separator dot" },
+  { file: "components/project/ProjectGlanceLine.tsx", match: "<span aria-hidden=\"true\" className=\"text-ink-4 max-sm:hidden\">·</span>", why: "a separator dot" },
   { file: "components/project/ProjectsOverview.tsx", match: "<span className=\"text-ink-4\"> · </span>", why: "a separator dot" },
   { file: "components/project/ProjectsOverview.tsx", match: "text-ink-4\">–</span>", why: "an empty date's dash" },
   { file: "components/project/ProjectsOverview.tsx", match: "<span className=\"px-1.5 text-ink-4\">·</span>", why: "a separator dot" },

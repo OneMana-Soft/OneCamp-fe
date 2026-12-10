@@ -6,6 +6,7 @@
 
 import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { apiErrorMessage } from "@/lib/utils/apiError"
+import { browserTZ } from "@/lib/utils/timeZone"
 import type { DocAIActionId, DocAIModel } from "@/lib/ai/docAIActions"
 
 export const DOC_AI_PATHS = {
@@ -95,8 +96,10 @@ interface DocTasksFound {
   project?: DocProject | null
 }
 
+// In the reader's zone (?tz=), so a doc's "by Friday" is their Friday (V-1688);
+// browserTZ straight from timeZone.ts, already loaded, as extractTasks does.
 export async function findDocTasks(docId: string): Promise<DocTasksFound> {
-  const res = await axiosInstance.post(DOC_AI_PATHS.tasks, { doc_uuid: docId }, OWN_ERRORS)
+  const res = await axiosInstance.post(DOC_AI_PATHS.tasks, { doc_uuid: docId }, { ...OWN_ERRORS, params: { tz: browserTZ() } })
   return res.data?.data as DocTasksFound
 }
 

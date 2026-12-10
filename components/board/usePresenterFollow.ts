@@ -20,6 +20,7 @@ import { presentersIn, type PresenceStates, type Presenter } from "@/lib/board/p
 import { followScene, viewOf } from "@/lib/board/viewport"
 import { lazyChunk } from "@/lib/loadChunk"
 import type { FrameHold } from "./presentFrame"
+import { moveCamera, rememberCamera } from "@/lib/board/cameraJump"
 
 const frameCode = lazyChunk(() => import("./boardSlides"))
 
@@ -47,6 +48,10 @@ export function usePresenterFollow(api: ExcalidrawImperativeAPI | null, awarenes
   // Someone starts presenting: follow them, unless we already said no to them. A presenter who holds everyone
   // takes back those who said no.
   const presenter = presenters.find((p) => p.clientId === following) ?? null
+  // Following is one jump (lib/board/cameraJump): the camera is remembered as it starts, not per frame.
+  React.useEffect(() => {
+    if (api && following !== null) rememberCamera(api)
+  }, [api, following])
   const held = !!presenter?.hold
   React.useEffect(() => {
     if (presenting) return
@@ -87,7 +92,7 @@ export function usePresenterFollow(api: ExcalidrawImperativeAPI | null, awarenes
   React.useEffect(() => {
     if (!presenter || !api || slideShown) return
     const next = followScene(presenter.view, viewOf(api.getAppState()))
-    if (next) api.updateScene({ appState: next })
+    if (next) moveCamera(api, next)
   }, [presenter, api, slideShown])
 
   // Held, a move of our own comes back to the presenter's view, or their slide, once the board settles.
@@ -99,7 +104,7 @@ export function usePresenterFollow(api: ExcalidrawImperativeAPI | null, awarenes
     }
     const next = followScene(presenter.view, view)
     if (!next) return
-    const t = setTimeout(() => api.updateScene({ appState: next }), 250)
+    const t = setTimeout(() => moveCamera(api, next), 250)
     return () => clearTimeout(t)
   }, [held, presenter, view, api, slide, slideShown])
 

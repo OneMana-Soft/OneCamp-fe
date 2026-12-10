@@ -11,6 +11,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { useSvgChartSettled, warmSvgChart } from "@/components/charts/svgChartPart"
 import { DashboardWidget } from "@/components/dashboards/DashboardWidget"
 import { VIEWS } from "@/components/project/overviewViews"
 import { WorkState, workToolbar } from "@/components/task/workFrame"
@@ -147,7 +148,12 @@ function DashboardView({ id, compact, onGone }: { id: string; compact: boolean; 
     const at = new Map(flowPlaces(list).map((p) => [p.id, p]))
     return list.map((w) => ({ ...w, ...at.get(w.id)! }))
   }, [list])
-  const results = useMemo(() => new Map((one.results ?? []).map((r) => [r.id, r])), [one.results])
+  // The widgets' figures are drawn once their charts' code has settled too (V-1320): figures that land first keep the
+  // grid's loading look a moment longer, so no chart shows its room first; code that can't come draws each chart's room
+  // saying so, with Try again, never a grid that waits for ever.
+  const chartCode = useSvgChartSettled()
+  const loading = one.resultsLoading || !chartCode
+  const results = useMemo(() => new Map(chartCode ? (one.results ?? []).map((r) => [r.id, r]) : []), [one.results, chartCode])
 
   const keep = useCallback(
     async (next: ReturnType<typeof flowPlaces>) => {
@@ -241,14 +247,14 @@ function DashboardView({ id, compact, onGone }: { id: string; compact: boolean; 
           data-dashboard-grid=""
           className={cn("grid gap-4", compact ? "grid-cols-1" : "grid-cols-12")}
           style={compact ? undefined : { gridAutoRows: "4.5rem" }}
-          aria-busy={one.resultsLoading || undefined}
+          aria-busy={loading || undefined}
         >
           {placed.map((w, i) => (
             <DashboardWidget
               key={w.id}
               widget={w}
               result={results.get(w.id)}
-              loading={one.resultsLoading}
+              loading={loading}
               compact={compact}
               now={now}
               actions={
@@ -284,6 +290,9 @@ function DashboardView({ id, compact, onGone }: { id: string; compact: boolean; 
 }
 
 export function DashboardsPage() {
+  // The widgets' charts come as a chunk of their own (V-1320): asked for as the page is first drawn, beside its lists and
+  // figures, so a chart is drawn the moment its figures land (the dashboard's grid waits on it: useSvgChartSettled).
+  void warmSvgChart()
   const params = useSearchParams()
   const router = useRouter()
   const { isDesktop } = useMedia()

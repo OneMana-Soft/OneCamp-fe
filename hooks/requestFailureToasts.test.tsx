@@ -95,6 +95,40 @@ describe("a request that fails", () => {
     ])
   })
 
+  // DESIGN-REVIEWER-10 (HOUSE-2, 9 Dec): a caller that leaves a refusal to the client's toast (a field that says it in
+  // place while it is on screen) still names what didn't happen. Its failureTitle goes with the request, and the
+  // client's toast leads with it: a rename refused after its panel closed read "Something went wrong", naming nothing.
+  it("names what didn't happen in the caller's words on the client's toast too, the reason under it", async () => {
+    restore = serverAnswers(500, { msg: "internal error" })
+    const { result } = renderHook(() => usePost())
+    await act(async () => {
+      await result.current
+        .makeRequest({ apiEndpoint: PostEndpointUrl.UpdateTaskName, payload: { task_uuid: "t1" }, failureTitle: "Couldn't rename “Write the launch announcement”" })
+        .catch(() => undefined)
+    })
+    // A write's toast waits one task, for a field that says it in place (lib/http/writeFailure, V-397).
+    await act(() => new Promise<void>((r) => setTimeout(r, 0)))
+    expect(toasts).toEqual([
+      expect.objectContaining({
+        title: "Couldn't rename “Write the launch announcement”",
+        description: "The server hit a problem. Try again in a moment.",
+        variant: "destructive",
+      }),
+    ])
+  })
+
+  it("leaves the demo its own title on the client's toast", async () => {
+    restore = serverAnswers(403, { code: "demo", msg: "The demo keeps its tasks' names for the next visitor." })
+    const { result } = renderHook(() => usePost())
+    await act(async () => {
+      await result.current
+        .makeRequest({ apiEndpoint: PostEndpointUrl.UpdateTaskName, payload: { task_uuid: "t1" }, failureTitle: "Couldn't rename “Plan”" })
+        .catch(() => undefined)
+    })
+    await act(() => new Promise<void>((r) => setTimeout(r, 0)))
+    expect(toasts).toEqual([expect.objectContaining({ title: "The demo is shared", description: "The demo keeps its tasks' names for the next visitor." })])
+  })
+
   // "Couldn't delete post" and "Couldn't remove comment" were the server's
   // words for a channel's message and a thread's reply (QA F-34).
   it.each([

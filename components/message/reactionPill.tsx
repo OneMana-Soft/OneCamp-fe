@@ -7,6 +7,7 @@ import { nameList } from "@/lib/utils/format/nameList"
 import { celebrate } from "@/lib/celebrateSoon"
 import { springPop } from "@/lib/spring"
 import { RollingCount } from "@/components/message/rollingCount"
+import { lazyPart } from "@/lib/lazy/lazyPart"
 
 interface reactionPillProps {
     emojiId: string
@@ -27,6 +28,9 @@ interface reactionPillProps {
 // a playful moment that came on every click would stop being one.
 let lastBurst = -Infinity
 const BURST_EVERY_MS = 10_000
+
+// A reaction emoji-mart doesn't know: the workspace's own emoji (chat B25b), drawn lazily.
+const Custom = lazyPart<{ name: string }>(() => import("@/lib/emoji/customEmoji").then((m) => m.default))
 
 /** "Maya, Jonas and you": who reacted, the reader last and as "you". */
 export function reactedBy(names: string[], selfName?: string): string {
@@ -65,10 +69,10 @@ export const ReactionPill = ({ emojiId, reactionUserNames, onClickEmoji, isSelec
 
     const emojiData = useEmojiMartData()
     const emoji = findEmojiMartEmojiByEmojiID(emojiData.data, emojiId)
-    const emojiString = emoji?.skins[0].native
+    const emojiString = emoji?.skins[0].native ?? (emojiData.data && <Custom.Part name={emojiId} />)
     const count = reactionUserNames.length || 0
     const who = reactedBy(reactionUserNames, selfName)
-    const said = `${emoji?.name ?? "Reaction"}: ${count} ${count === 1 ? "person" : "people"}${who ? ` (${who})` : ""}`
+    const said = `${emoji?.name ?? (emojiData.data ? `:${emojiId}:` : "Reaction")}: ${count} ${count === 1 ? "person" : "people"}${who ? ` (${who})` : ""}`
     const label = readOnly ? said : `${said}. ${isSelected ? "Remove your reaction" : "Add your reaction"}`
 
     return (
@@ -111,7 +115,7 @@ export const ReactionPill = ({ emojiId, reactionUserNames, onClickEmoji, isSelec
             <TooltipContent side="top" align="start" data-reaction-tip="" className="pop-surface flex max-w-72 items-center gap-2.5 rounded-xl bg-pop px-3 py-2 text-ink">
                 <span className="text-[2rem] leading-none" aria-hidden="true">{emojiString}</span>
                 <span className="text-xs leading-4 text-ink-2">
-                    <span className="text-ink">{who}</span> reacted with {emoji?.id ? `:${emoji.id}:` : "this"}
+                    <span className="text-ink">{who}</span> reacted with {`:${emoji?.id ?? emojiId}:`}
                 </span>
             </TooltipContent>
         </Tooltip>

@@ -8,32 +8,47 @@
 
 import * as React from "react"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
-import { usePost } from "@/hooks/usePost"
 import { BoardsPost } from "@/services/endpoints/boards"
-import { authedStreamFetch } from "@/lib/utils/streamFetch"
 import type { BoardDiagramType, BoardGenerateResult, BoardLaidComponent } from "@/types/board"
-import { BOARD_MAX_ELEMENTS } from "@/components/board/boardCanvas"
+import { BOARD_MAX_ELEMENTS } from "@/lib/board/boardLimits"
 import { CAPTURE, bumped } from "@/lib/board/binding"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer"
 import { useSheetMode } from "@/components/ui/overlayMode"
-import { Sparkles, X, Loader2, Workflow, Milestone, Route, Network, Users, Smartphone, Monitor, ChevronDown } from "@/lib/icons"
+import { Sparkles, X, Loader2, Workflow, Milestone, Route, Network, Users, Smartphone, Monitor, ChevronDown, CheckSquare, FileText } from "@/lib/icons"
 import { cn } from "@/lib/utils/helpers/cn"
-import { useToast } from "@/hooks/use-toast"
 import AiModelPicker from "@/components/ai/AiModelPicker"
-import BoardUIStudio from "@/components/board/boardUIStudio"
+import BoardUIStudio, { type BoardAIHands } from "@/components/board/boardUIStudio"
 import { newElementId } from "@/lib/board/ids"
 import { AI_NO_RESULT } from "@/lib/board/boardAI"
+import { plural } from "@/lib/board/plural"
+import { DIAGRAM_FONT, edgeSkeleton, nodeSkeleton, stepSkeletons, type DraftStep } from "@/lib/board/aiDraw"
+import { joinExisting } from "@/lib/board/joinArrow"
+import { AskBody, DraftsActions, ScopeChips, ScopeRead, themeDraft, useAskBoard, useBoardScope, type AskSource, type ScopeKind } from "@/components/board/boardAIAsk"
+import { jumpToContent } from "@/lib/board/cameraJump"
+import { useBoardWriteUp } from "@/components/board/useBoardWriteUp"
+import { lazyPiece } from "@/lib/lazy/lazyPiece"
+import { showAICursor, type OwnPresence } from "@/lib/board/presenceFields"
 
-interface BoardAIPanelProps {
+// Write this up's preview and actions (claude-boards-09 1): a piece of their own, fetched at the first Write this up.
+const WriteUp = lazyPiece(() => import("@/components/board/boardWriteUp"))
+
+export interface BoardAIPanelProps {
   boardId: string
   api: ExcalidrawImperativeAPI | null
   disabled?: boolean
   /** Controlled open state (the board's "Ask AI" button). */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Its posts, toasts, stream and model choice, from its opener (the board page): the panel's chunk reaches no shared core. */
+  hands: BoardAIHands
+  /** This tab's presence on the board, where the AI's cursor goes to what it made (miro-20 4). */
+  presence?: OwnPresence | null
 }
+
+// A scene element as Keep writes it: what joinExisting binds and insertElements counts.
+type SceneEl = { id: string; type: string; x: number; y: number; width: number; height: number; version: number; isDeleted?: boolean; containerId?: string | null }
 
 // SidekickPlan is the /board/aiPlan response: either clarifying questions
 // (ready=false) or an ordered build plan (ready=true) with a suggested type.
@@ -103,20 +118,6 @@ const UI_INDIGO = "#4263eb"
 const UI_INDIGO_SOFT = "#edf2ff"
 const UI_INDIGO_LINE = "#bac8ff"
 
-// Rendering defaults for AI-generated diagrams.
-// - DIAGRAM_FONT 2 is Excalidraw's sans; the editor's default hand-drawn
-//   font makes generated output look like a rough sketch.
-// - Graph nodes take a soft fill and a darker stroke, shaped by flowchart
-//   convention (green start/end, amber decision, blue step), solid, with
-//   roughness 0 and rounded corners for a clean look.
-const DIAGRAM_FONT = 2
-const GRAPH_STYLE: Record<string, { fill: string; stroke: string }> = {
-  ellipse: { fill: "#d3f9d8", stroke: "#2f9e44" },
-  diamond: { fill: "#ffec99", stroke: "#f08c00" },
-  rectangle: { fill: "#d0ebff", stroke: "#1c7ed6" },
-}
-const EDGE_STROKE = "#868e96"
-
 function uiComponentSkeleton(c: BoardLaidComponent): Record<string, unknown> | null {
   const base = { x: c.x, y: c.y, width: c.w, height: c.h, roughness: 0 as const }
   switch (c.role) {
@@ -170,7 +171,7 @@ function uiComponentSkeleton(c: BoardLaidComponent): Record<string, unknown> | n
   }
 }
 
-function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: BoardAIPanelProps) {
+function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange, hands, presence }: BoardAIPanelProps) {
   // Open from the board's top-right cluster (controlled), or from its own
   // pill where nothing controls it.
   const [ownOpen, setOwnOpen] = React.useState(false)
@@ -201,12 +202,15 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
   const [planLoading, setPlanLoading] = React.useState(false)
   // Cluster/synthesize existing canvas notes (acts on the board, not a prompt).
   const [clustering, setClustering] = React.useState(false)
-  const [synthesis, setSynthesis] = React.useState<BoardClusterResult | null>(null)
+  // Cluster's last result, with the scope it read and how many texts, and whether its mind map landed (V-1498).
+  const [synthesis, setSynthesis] = React.useState<(BoardClusterResult & { from: ScopeKind; read: number; mapped: boolean }) | null>(null)
+  // The ids of the texts the last Cluster read: Draft tasks reads them again, as they may leave the tab then.
+  const clusteredRef = React.useRef<Set<string> | undefined>(undefined)
   const [isStreaming, setIsStreaming] = React.useState(false)
   const [stage, setStage] = React.useState<string | null>(null)
   const streamAbortRef = React.useRef<AbortController | null>(null)
-  const { makeRequest, isSubmitting } = usePost()
-  const { toast } = useToast()
+  const { makeRequest, isSubmitting } = hands.post
+  const { toast, stream } = hands
   const textareaRef = React.useRef<HTMLTextAreaElement>(null)
   // The last AI graph rendered this session: its generation id (namespaces the
   // element ids it produced), the source graph (sent back on refine), the exact
@@ -223,15 +227,44 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
     if (open && mode === "compose") textareaRef.current?.focus()
   }, [open, mode])
 
+  // The one way AI output enters the scene: never past the board's element limit (said in `say` and a toast), one undo
+  // step (lib/board/binding), then into view, and everyone on the board sees the AI's cursor go to where it landed
+  // (miro-20 4). A generation's diagram and a step kept from "What's missing?".
+  const insertElements = React.useCallback(
+    (existing: readonly { isDeleted?: boolean }[], made: readonly unknown[], say: (message: string) => void, what = "the diagram"): boolean => {
+      if (!api) return false
+      const live = existing.reduce((n, e) => n + (e.isDeleted ? 0 : 1), 0)
+      if (live + made.length > BOARD_MAX_ELEMENTS) {
+        const message = `This board is near its ${BOARD_MAX_ELEMENTS}-element limit, so ${what} was not added. Remove some elements or start a new board, then try again.`
+        say(message)
+        toast({ title: "Board is full", description: message, variant: "destructive" })
+        return false
+      }
+      api.updateScene({ elements: [...existing, ...made] as never, captureUpdate: CAPTURE.IMMEDIATELY })
+      try {
+        jumpToContent(api, made, { fitToContent: true, animate: true })
+      } catch {
+        // Non-fatal: scene already updated.
+      }
+      showAICursor(presence, made)
+      return true
+    },
+    [api, toast, presence],
+  )
+
   // Turn the laid-out graph into Excalidraw elements in the scene. A fresh
   // generation sits right of existing content; a refine (opts.replaceGenId)
   // marks the previous AI elements deleted and places the refined diagram at
   // the same offset, so it reads as an in-place edit. Graph nodes/arrows use
   // stable, generation-namespaced ids so refine can find and replace exactly
-  // what it produced.
+  // what it produced. Resolves true once the diagram is on the board. Cluster's map (opts.keepView) leaves the panel
+  // as it is: its themes stay on screen, and Refine diagram is the step after them (V-1498).
   const renderGraph = React.useCallback(
-    async (graph: BoardGenerateResult, opts?: { replaceGenId?: string; offsetX?: number }) => {
-      if (!api) return
+    async (sent: BoardGenerateResult, opts?: { replaceGenId?: string; offsetX?: number; keepView?: boolean }): Promise<boolean> => {
+      if (!api) return false
+      // One node, or a mind map's centre alone, has no edges: null from a server before 24 Nov 2026 (V-1511). Kept
+      // as [] so the edges below and a refine of what this drew (lastGenRef) read a list.
+      const graph: BoardGenerateResult = { ...sent, edges: sent.edges ?? [] }
       const { convertToExcalidrawElements } = await import("@excalidraw/excalidraw")
 
       const isUI = !!(graph.components && graph.components.length > 0)
@@ -249,12 +282,10 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
       // Offset: reuse the prior position on refine; else place to the right of
       // all live content so a repeat generation never lands on top.
       let offsetX = opts?.offsetX ?? 0
-      let liveCount = 0
       {
         let maxX = -Infinity
         for (const e of existing) {
           if (e.isDeleted) continue
-          liveCount++
           const right = e.x + (e.width || 0)
           if (right > maxX) maxX = right
         }
@@ -295,53 +326,18 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
         // the one mind map layout, not where the server put it.
         mindMap = isMindmap ? await import("@/lib/board/mindMap") : null
         if (mindMap) skeletons.push(...mindMap.mindMapOf(graph, { id: eid, map: genId, dx: offsetX, font: DIAGRAM_FONT }))
-        for (const n of mindMap ? [] : graph.nodes) {
-          const style = GRAPH_STYLE[n.shape] || GRAPH_STYLE.rectangle
-          skeletons.push({
-            type: n.shape,
-            id: eid(n.id),
-            x: n.x + offsetX,
-            y: n.y,
-            width: n.w,
-            height: n.h,
-            backgroundColor: style.fill,
-            strokeColor: style.stroke,
-            fillStyle: "solid",
-            roughness: 0,
-            strokeWidth: 1.5,
-            roundness: n.shape === "rectangle" ? { type: 3 } : null,
-            label: { text: n.label, fontSize: 16, fontFamily: DIAGRAM_FONT, strokeColor: "#1f2933" },
-          })
-        }
+        for (const n of mindMap ? [] : graph.nodes) skeletons.push(nodeSkeleton({ ...n, x: n.x + offsetX }, eid(n.id)))
         ;(mindMap ? [] : graph.edges).forEach((e, i) => {
           const from = nodeById.get(e.from)
           const to = nodeById.get(e.to)
-          const arrow: Record<string, unknown> = {
-            type: "arrow",
-            id: `${genId}__edge${i}`,
-            x: 0,
-            y: 0,
+          const centre = (n: typeof from) => n && { x: n.x + offsetX + n.w / 2, y: n.y + n.h / 2 }
+          skeletons.push({
+            ...edgeSkeleton(`${genId}__edge${i}`, centre(from), centre(to)),
             start: { id: eid(e.from) },
             end: { id: eid(e.to) },
-            strokeColor: EDGE_STROKE,
-            strokeWidth: 1.5,
-            roughness: 0,
             ...(isMindmap ? { endArrowhead: null } : {}),
             ...(e.label ? { label: { text: e.label, fontSize: 12, fontFamily: DIAGRAM_FONT } } : {}),
-          }
-          if (from && to) {
-            const ax = from.x + offsetX + from.w / 2
-            const ay = from.y + from.h / 2
-            const bx = to.x + offsetX + to.w / 2
-            const by = to.y + to.h / 2
-            arrow.x = ax
-            arrow.y = ay
-            arrow.points = [
-              [0, 0],
-              [bx - ax, by - ay],
-            ]
-          }
-          skeletons.push(arrow)
+          })
         })
       }
 
@@ -354,25 +350,10 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
         const msg = "The diagram came back empty. Try rephrasing your prompt."
         if (opts?.replaceGenId) setRefineError(msg)
         else setError(msg)
-        return
+        return false
       }
 
-      // Hard cap: never push the board past its element limit.
-      if (liveCount + generated.length > BOARD_MAX_ELEMENTS) {
-        const message = `This board is near its ${BOARD_MAX_ELEMENTS}-element limit, so the diagram was not added. Remove some elements or start a new board, then try again.`
-        if (opts?.replaceGenId) setRefineError(message)
-        else setError(message)
-        toast({ title: "Board is full", description: message, variant: "destructive" })
-        return
-      }
-
-      // One undo step (lib/board/binding).
-      api.updateScene({ elements: [...existing, ...generated] as never, captureUpdate: CAPTURE.IMMEDIATELY })
-      try {
-        api.scrollToContent(generated as never, { fitToContent: true, animate: true })
-      } catch {
-        // Non-fatal: scene already updated.
-      }
+      if (!insertElements(existing, generated, opts?.replaceGenId ? setRefineError : setError)) return false
 
       // Track this generation so it can be refined (graph mode only; UI mockups
       // are edited in the design studio).
@@ -383,19 +364,22 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
           elementIds: new Set(generated.map((e) => e.id)),
           offsetX,
         }
-        setMode("refine")
-        setOpen(true)
         setRefinePrompt("")
         setRefineError(null)
+        if (!opts?.keepView) {
+          setMode("refine")
+          setOpen(true)
+        }
       } else {
         setOpen(false)
       }
-      setPrompt("")
+      if (!opts?.keepView) setPrompt("")
 
       const verb = opts?.replaceGenId ? "Updated" : "Added to"
-      toast({ title: `${verb} board`, description: `${generated.length} elements.` })
+      toast({ title: `${verb} board`, description: `${plural(generated.length, "element")}.` })
+      return true
     },
-    [api, toast, setOpen],
+    [api, toast, setOpen, insertElements],
   )
 
   const handleGenerate = React.useCallback((promptOverride?: string) => {
@@ -430,7 +414,7 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
       let finalResult: BoardGenerateResult | null = null
       let streamErr: string | null = null
       try {
-        const res = await authedStreamFetch(BoardsPost.GenerateBoardDiagramStream, {
+        const res = await stream(BoardsPost.GenerateBoardDiagramStream, {
           jsonBody: { board_uuid: boardId, prompt: trimmed, type, detailed },
           signal: streamAbortRef.current!.signal,
         })
@@ -476,7 +460,7 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
         setError(AI_NO_RESULT)
       }
     })()
-  }, [prompt, type, detailed, isStreaming, isSubmitting, api, boardId, renderGraph, setOpen])
+  }, [prompt, type, detailed, isStreaming, isSubmitting, api, boardId, renderGraph, setOpen, stream])
 
   // Abort an in-flight stream on unmount.
   React.useEffect(() => {
@@ -519,6 +503,51 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
     handleGenerate(augmented)
   }, [plan, prompt, handleGenerate])
 
+  // What Cluster, Ask about this and What's missing read (components/board/boardAIAsk).
+  const scope = useBoardScope(api, open)
+  // Keep: drafted steps go on the board by the one way in (insertElements), in one undo step: each a note in the
+  // diagrams' look beside the steps it joins, bound to them by arrows (lib/board/aiDraw, lib/board/joinArrow).
+  const keepSteps = React.useCallback(
+    async (steps: DraftStep[]): Promise<boolean> => {
+      if (!api || !steps.length) return false
+      const [{ convertToExcalidrawElements }, { edgeBetween }] = await Promise.all([import("@excalidraw/excalidraw"), import("@/lib/board/mindMap")])
+      let all = api.getSceneElementsIncludingDeleted() as readonly SceneEl[]
+      let made: SceneEl[] = []
+      for (const step of steps) {
+        const ids = { node: newElementId("step"), into: newElementId("step-in"), out: newElementId("step-out") }
+        const { skeletons, joins, frame } = stepSkeletons(step, [...all, ...made], ids, edgeBetween)
+        let out = convertToExcalidrawElements(skeletons as never, { regenerateIds: false }) as unknown as SceneEl[]
+        // A frame's step (V-1527): its note and words in the frame, and that frame alone grown to hold them.
+        if (frame) {
+          out = out.map((el) => (el.id === ids.node || el.containerId === ids.node ? { ...el, frameId: frame.id } : el))
+          const grown = frame.grown
+          if (grown) all = all.map((el) => (el.id === frame.id ? bumped(el, grown) : el))
+        }
+        for (const j of joins) ({ all, made: out } = joinExisting(all, out, j.arrow, j.end, j.target))
+        made = [...made, ...out]
+      }
+      if (!insertElements(all, made, setError, steps.length > 1 ? "the steps" : "the step")) return false
+      toast({ title: steps.length > 1 ? `Kept ${steps.length} steps` : "Kept the step", description: "Added to the board." })
+      return true
+    },
+    [api, insertElements, toast],
+  )
+  const ask = useAskBoard({ api: api as unknown as AskSource | null, boardId, makeRequest, scope, keep: keepSteps, open })
+  // Write this up (claude-boards-09 1, miro-30 2): the scope as a doc. The panel is an editor's (disabled draws nothing).
+  const writeUp = useBoardWriteUp({
+    api: api as unknown as AskSource | null,
+    boardId,
+    makeRequest,
+    scope,
+    refusal: hands.refusal,
+    open,
+    draftTasks: hands.draftTasks,
+    done: (said) => {
+      if (said) toast({ title: said })
+      setOpen(false)
+    },
+  })
+
   // Cluster & synthesize the notes already on the board: their words go to the server as they may leave this tab
   // (lib/board/sceneOut, on demand), and the summary mind map it returns goes in by a generation's path.
   const handleCluster = React.useCallback(() => {
@@ -527,22 +556,39 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
     setSynthesis(null)
     setClustering(true)
     import("@/lib/board/sceneOut")
-      .then((m) => m.outwardTexts(api, 120))
+      .then((m) => m.outwardTexts(api, 120, scope.ids))
       .then((items) => {
-        if (items.length < 3) return setError("Add a few notes or text to the board first, then cluster them.")
+        if (items.length < 3) return setError(scope.kind === "board" ? "Add a few notes or text to the board first, then cluster them." : "Clustering needs three or more notes in scope. Select more, or choose Whole board.")
+        clusteredRef.current = new Set(items.map((i) => i.id))
         return makeRequest<{ board_uuid: string; items: { id: string; text: string }[] }, BoardClusterResult>({
           apiEndpoint: BoardsPost.ClusterBoardContent,
           payload: { board_uuid: boardId, items },
-        }).then((res) => {
+        }).then(async (res) => {
           if (!res) return setError("Couldn't cluster the board. Try again in a moment.")
-          setSynthesis(res)
-          if (res.graph && Array.isArray(res.graph.nodes) && res.graph.nodes.length > 0) void renderGraph(res.graph)
-          toast({ title: "Clustered the board", description: `${res.clusters?.length || 0} themes.` })
+          // The themes, the scope they read and their map are the result, in the panel (no toast of its own).
+          const graph = res.graph
+          const mapped = !!graph && Array.isArray(graph.nodes) && graph.nodes.length > 0 && (await renderGraph(graph, { keepView: true }))
+          setSynthesis({ ...res, from: scope.kind, read: items.length, mapped })
         })
       })
       .catch(() => setError("Clustering failed. Please try again in a moment."))
       .finally(() => setClustering(false))
-  }, [api, clustering, isStreaming, isSubmitting, boardId, makeRequest, renderGraph, toast])
+  }, [api, clustering, isStreaming, isSubmitting, boardId, makeRequest, renderGraph, scope])
+
+  // Draft tasks (claude-boards-02 1-2): the themes' notes, read again as they may leave this tab (a note held since
+  // stays out), go to the shared approve list the page opens; nothing is written until its Make tasks.
+  const draftTasks = hands.draftTasks
+  const handleDraftTasks = React.useCallback(() => {
+    if (!api || !synthesis || !draftTasks) return
+    setError(null)
+    themeDraft(api as unknown as AskSource, synthesis.clusters, clusteredRef.current)
+      .then((text) => {
+        if (!text) return setError("The notes these themes came from aren't on the board any more.")
+        draftTasks(text)
+        setOpen(false)
+      })
+      .catch(() => setError("Couldn't read the board's notes. Try again in a moment."))
+  }, [api, synthesis, draftTasks, setOpen])
 
   // Apply a natural-language change to the last generated diagram, replacing it
   // in place. The current graph is sent so the model edits rather than starts
@@ -630,7 +676,12 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
   // On a phone (useSheetMode alone decides) the composer is the app's sheet: its fields in one scroller, its
   // actions (Plan first and Generate, or Apply change) pinned at its foot, over the keyboard (miro-40 H1).
   // A computer keeps the card over the board's foot.
-  const title = mode === "refine" ? "Refine diagram" : "Generate with AI"
+  const title = writeUp.on ? "Write this up" : mode === "refine" ? "Refine diagram" : "Generate with AI"
+  const writeUpPart = (part: "body" | "actions") => (
+    <React.Suspense fallback={null}>
+      <WriteUp w={writeUp} show={ask.show} part={part} />
+    </React.Suspense>
+  )
   // A ready plan's row (Dismiss, Approve & build): in the plan's box on the card, pinned at the sheet's foot.
   const planRow = plan?.ready ? (
                   <div className="flex items-center justify-between gap-2">
@@ -721,6 +772,18 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
             </span>
           </div>
 
+          {/* What the board's own words go to the AI from: the selection, its
+              frame or the whole board (Cluster, Ask about this, What's missing). */}
+          <ScopeChips
+            scope={scope}
+            action={
+              <Button size="sm" variant="outline" onClick={writeUp.start} disabled={!api || isStreaming} data-touch-target="" data-board-writeup-open="" className="h-7 gap-1.5 text-xs">
+                <FileText className="h-3.5 w-3.5" />
+                Write this up
+              </Button>
+            }
+          />
+
           {/* Cluster existing notes: acts on the canvas, not the prompt. Turns a
               divergent brainstorm into themes + a synthesis mind map. */}
           <div className="mb-3 flex items-center gap-2 rounded-lg bg-sunken px-2.5 py-1.5">
@@ -742,11 +805,12 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
           </div>
 
           {synthesis && (
-            <div className="mb-2 relative rounded-lg bg-agent-muted/50 p-2.5 pl-3.5 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:rounded-l-lg before:bg-agent before:content-['']">
+            <div data-board-ai-themes="" className="mb-2 relative rounded-lg bg-agent-muted/50 p-2.5 pl-3.5 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:rounded-l-lg before:bg-agent before:content-['']">
               <div className="mb-1.5 flex items-center gap-1.5 text-meta font-medium text-agent-ink">
                 <Network className="h-3.5 w-3.5" />
-                {synthesis.clusters.length} themes
+                {plural(synthesis.clusters.length, "theme")}
               </div>
+              <ScopeRead kind={synthesis.from} read={synthesis.read} />
               {synthesis.synthesis && (
                 <p className="mb-1.5 text-xs leading-relaxed text-foreground/80">{synthesis.synthesis}</p>
               )}
@@ -758,11 +822,37 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
                   </li>
                 ))}
               </ul>
-              <p className="mt-1.5 text-2xs text-muted-foreground">
-                A summary mind map was added to the board.
-              </p>
+              {/* Refine diagram over Draft tasks: one touch group, so under a finger the two stand a reach apart. */}
+              <div data-touch-group="" className="mt-1.5 flex flex-col gap-2 empty:hidden">
+                {synthesis.mapped && (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="min-w-0 text-2xs text-muted-foreground">A summary mind map was added to the board.</p>
+                    <Button size="sm" variant="outline" onClick={() => setMode("refine")} className="h-7 shrink-0 gap-1.5 text-xs">
+                      <Sparkles className="h-3.5 w-3.5" /> Refine diagram
+                    </Button>
+                  </div>
+                )}
+                {draftTasks && synthesis.clusters.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 text-2xs text-muted-foreground">Turn the themes into tasks, each with an owner and a date.</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleDraftTasks}
+                      disabled={!api}
+                      data-touch-target=""
+                      className="h-7 shrink-0 gap-1.5 text-xs"
+                    >
+                      <CheckSquare className="h-3.5 w-3.5" />
+                      Draft tasks
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
+
+          <AskBody board={ask} sheet={sheet} disabled={!api || isStreaming} close={() => setOpen(false)} />
 
           <Textarea
             ref={textareaRef}
@@ -827,7 +917,7 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
   const composeActions = (
           <div className={cn("flex items-center justify-between gap-2", !sheet && "mt-2")}>
             <div className="flex min-w-0 items-center gap-1.5">
-              <AiModelPicker />
+              <AiModelPicker client={hands.models} />
               <span className="hidden truncate text-2xs text-muted-foreground sm:inline">
                 {isStreaming
                   ? `${STAGE_LABELS[stage || ""] || "Working"}…`
@@ -922,24 +1012,25 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
 
   return (
     <>
-      <div className="pointer-events-none absolute bottom-[124px] left-1/2 z-30 -translate-x-1/2 max-sm:bottom-[11.5rem]">
+      <div className="pointer-events-none absolute bottom-[124px] left-1/2 top-[4.5rem] z-30 flex -translate-x-1/2 flex-col items-center justify-end max-sm:bottom-[11.5rem]">
         {open ? (
         sheet ? (
           <Drawer open onOpenChange={(o) => !o && setOpen(false)} detent="medium">
             <DrawerContent
               data-board-ai=""
               header={<DrawerTitle asChild><p className="text-heading text-ink">{title}</p></DrawerTitle>}
-              footer={mode === "compose" ? (planRow ?? composeActions) : refineActions}
+              footer={writeUp.on ? writeUpPart("actions") : mode === "compose" ? (ask.drafts.length ? <DraftsActions board={ask} /> : (planRow ?? composeActions)) : refineActions}
             >
-              <div className={cn("px-4 pb-2", mode === "refine" && "space-y-2")}>{mode === "compose" ? composeBody(null) : refineBody}</div>
+              <div className={cn("px-4 pb-2", mode === "refine" && "space-y-2")}>{writeUp.on ? writeUpPart("body") : mode === "compose" ? composeBody(null) : refineBody}</div>
             </DrawerContent>
           </Drawer>
         ) : (
-        <div data-board-ai="" className="content-float float-below pointer-events-auto w-[min(92vw,32.5rem)] rounded-[16px] bg-pop p-4 text-ink shadow-e3">
-          <div className="mb-2 flex items-center justify-between">
+        <div data-board-ai="" className="content-float float-below pointer-events-auto flex max-h-full w-[min(92vw,32.5rem)] flex-col rounded-[16px] bg-pop p-4 text-ink shadow-e3">
+          {/* V-1526: the header and Close stay put under the board's top bar; the rest scrolls. */}
+          <div className="mb-2 flex shrink-0 items-center justify-between">
             <div className="flex items-center gap-1.5 text-heading text-ink">
               <Sparkles className="size-4 text-agent" />
-              <span>{mode === "refine" ? "Refine diagram" : "Generate with AI"}</span>
+              <span>{title}</span>
             </div>
             <Button
               variant="ghost"
@@ -952,21 +1043,29 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
             </Button>
           </div>
 
+          <div data-board-ai-body="" className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
           {/* AI decides the diagram type by default; the picker is optional and
               collapsed so the common path is just "describe it and generate". */}
-          {mode === "compose" && (
+          {writeUp.on && (
+            <>
+              {writeUpPart("body")}
+              {writeUpPart("actions")}
+            </>
+          )}
+          {!writeUp.on && mode === "compose" && (
             <>
               {composeBody(planRow)}
               {composeActions}
             </>
           )}
 
-          {mode === "refine" && (
+          {!writeUp.on && mode === "refine" && (
             <div className="space-y-2">
               {refineBody}
               {refineActions}
             </div>
           )}
+          </div>
         </div>
         )
       ) : controlled ? null : (
@@ -983,6 +1082,7 @@ function BoardAIPanel({ boardId, api, disabled, open: openProp, onOpenChange }: 
 
       <BoardUIStudio
         boardId={boardId}
+        hands={hands}
         open={studioOpen}
         onClose={() => setStudioOpen(false)}
         initialPrompt={studioPrompt}

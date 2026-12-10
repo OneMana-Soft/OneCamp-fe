@@ -13,6 +13,7 @@ import { usePresenterFollow } from "./usePresenterFollow"
 import { FIRST_SLIDE, PRESENTING_FIELD, presentersIn, presentingStamp } from "@/lib/board/presenting"
 import { moveFrame } from "@/lib/board/frames"
 import { listenForEscape } from "@/lib/keys/escape"
+import { Download } from "@/lib/icons"
 
 // The page's one Escape (lib/keys/escape), as the app shell installs it.
 listenForEscape()
@@ -567,5 +568,26 @@ describe("a poll on a presented slide", () => {
     const bar = await screen.findByRole("button", { name: /^Poll on this slide: Ship it\?/ })
     expect(bar.closest("[data-board-slides]")).not.toBeNull()
     expect(screen.queryByRole("region", { name: "Poll on this slide" })).toBeNull()
+  })
+})
+
+// The deck (claude-boards-09 2): the frames, in the Frames panel's order, export as a PDF deck from the outline that
+// lists them, through the board's one export (More › Export…, PDF chosen); a share link's guest, given no export, sees none.
+describe("Export deck (PDF) on the slides' outline", () => {
+  it("opens the board's export from the outline", () => {
+    const s = fakeScene()
+    const open = vi.fn()
+    render(<BoardSlides api={s.api} doc={new Y.Doc()} slide="f2" onSlide={vi.fn()} outline onOutline={vi.fn()} exportDeck={{ open, icon: Download }} />)
+    const button = screen.getByRole("button", { name: "Export deck (PDF)" })
+    // The icon is the one the board page hands with the export (the piece imports none of its own).
+    expect(button.querySelector("svg.lucide-download")).not.toBeNull()
+    fireEvent.click(button)
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it("is not offered where there is no export to open", () => {
+    const s = fakeScene()
+    render(<BoardSlides api={s.api} doc={new Y.Doc()} slide="f2" outline onOutline={vi.fn()} />)
+    expect(screen.queryByRole("button", { name: "Export deck (PDF)" })).toBeNull()
   })
 })

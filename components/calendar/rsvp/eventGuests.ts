@@ -28,6 +28,9 @@ export interface EventGuests {
 
 const photo = (key?: string) => (key ? `${GetEndpointUrl.PublicAttachmentURL}?objKey=${key}` : undefined)
 
+const earlierOf = ({ earlier_answer: e }: EventGuest): Pick<FaceGuest, "earlierAnswer"> =>
+  e ? { earlierAnswer: { response: e.response, answeredAt: e.answered_at } } : {}
+
 export function eventGuests(event: CalendarEventInterface, selfId: string | undefined): EventGuests {
   const people = new Map((event.event_participants ?? []).map((p) => [p.user_uuid, p]))
   const answers = event.event_guests
@@ -43,14 +46,15 @@ export function eventGuests(event: CalendarEventInterface, selfId: string | unde
     if (g.user_uuid && p) {
       faces.push({ key: g.user_uuid, name: displayNameOf(p) || "Someone", seed: avatarSeed(p), response: g.response, note: g.note,
         src: photo(p.user_profile_object_key), detail: addressOrHandleOf(p) || undefined, proposal: g.proposal,
-        ...(g.out_of_office ? { away: true } : {}) })
+        ...(g.out_of_office ? { away: true } : {}), ...earlierOf(g) })
     } else if (!g.user_uuid) {
       // A guest by email. The public demo blanks every address its shared
       // visitor could read (helpers/demoPrivacy.go): they show without one.
       const name = outsiderName(g)
       // Their hue from the name they were invited by, as anywhere else would draw them.
       faces.push({ key: g.email ? `mailto:${g.email}` : `guest:${faces.length}`, name, seed: name, response: g.response, note: g.note, outside: true,
-        email: g.email || undefined, invite: g.invite, detail: !g.email || name === g.email ? undefined : g.email, proposal: g.proposal })
+        email: g.email || undefined, invite: g.invite, detail: !g.email || name === g.email ? undefined : g.email, proposal: g.proposal,
+        ...earlierOf(g) })
     }
   }
   const me = answerOfMe(rows, selfId)

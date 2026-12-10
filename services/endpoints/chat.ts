@@ -55,7 +55,6 @@ export enum ChatPost {
     PublishChatTyping = "/dm/publishChatTyping",
     // Slash command framework (user-facing)
     ExecuteCommand = "/command/execute",
-    InteractCommand = "/command/interact",
 }
 
 // Docs programme: a package's base path, one line per package at its merge

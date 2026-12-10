@@ -2,7 +2,8 @@
 
 import * as React from "react"
 import { changeLinks, parseRowValues, patchRow, type TableRow } from "@/services/tableService"
-import { refusedAsViewer } from "@/lib/tables/tableEdit"
+import { refusedAsViewer, refusedByRule } from "@/lib/tables/tableEdit"
+import type { CellLock } from "@/lib/tables/editLocks"
 import { UndoOrder, type Aim } from "@/lib/tables/undoOrder"
 import type { AddingRow, Adds, CellsRecord, CellsWrite, KeptWrite } from "@/lib/tables/cellsWrite"
 import { reloadForNewBuild } from "@/lib/newBuild"
@@ -18,6 +19,9 @@ export const ledger = () =>
     if (await reloadForNewBuild(e)) return new Promise<never>(() => undefined)
     throw e
   })
+
+/** Why an edit rule locks a cell, in its words: a warning, as the table's refusals are. */
+export const sayLocked = (why: string) => toast({ tone: "warning", title: "Locked", description: why })
 
 /** How long the grid waits after an edit before asking for the row again. */
 const REFRESH_AFTER_EDIT_MS = 600
@@ -80,11 +84,14 @@ export function useCellCommit({
   onSaving,
   onSaved,
   canEdit = true,
+  lock,
 }: {
   tableId: string
   rows: TableRow[]
   /** Whether the reader edits the table's rows (V-170): a cell's write or link by one who may only view it is never sent. */
   canEdit?: boolean
+  /** The cells its edit rules lock for the reader. */
+  lock?: CellLock | null
   /** Asks for the table again; given a row, only as far as that row needs. */
   onChange: (rowId?: string) => void
   /** A saved row as its save answered it (useTableRows' put). */
@@ -96,8 +103,8 @@ export function useCellCommit({
   const order = React.useRef<{ tableId: string; undos: UndoOrder } | null>(null)
   if (order.current?.tableId !== tableId) order.current = { tableId, undos: new UndoOrder() }
   const { undos } = order.current
-  const latest = React.useRef({ tableId, onChange, onSaving, onSaved, canEdit, undos })
-  latest.current = { tableId, onChange, onSaving, onSaved, canEdit, undos }
+  const latest = React.useRef({ tableId, onChange, onSaving, onSaved, canEdit, lock, undos })
+  latest.current = { tableId, onChange, onSaving, onSaved, canEdit, lock, undos }
   const inFlight = React.useRef(0)
   const track = React.useCallback((by: number) => {
     inFlight.current += by
@@ -254,6 +261,13 @@ export function useCellCommit({
   const commitCell = React.useCallback(
     async (row: TableRow, fieldId: string, value: unknown): Promise<boolean> => {
       if (!latest.current.canEdit) return false
+      // A cell an edit rule locks for its reader is never sent: they're told why. Nor is one
+      // while it isn't yet known who the reader is (""), which says nothing.
+      const why = latest.current.lock?.(row, fieldId)
+      if (why != null) {
+        if (why) sayLocked(why)
+        return false
+      }
       // An edit kept from a save the server asked to have again: this one, or its Retry, takes its place.
       const wasKept = take(row.id, [fieldId])
       const edits = pending.current.get(row.id) ?? {}
@@ -302,9 +316,9 @@ export function useCellCommit({
         forget()
         const status = apiErrorStatus(err)
         if (!made?.taken()) keep(err, [{ row, values: { [fieldId]: value } }], () => retryCell(row, fieldId, value))
-        // The row alone, unless it's gone (404) or its writer may now only view
-        // the table (V-170), which only reading the table again shows.
-        latest.current.onChange(status === 404 || refusedAsViewer(err) ? undefined : row.id)
+        // The row alone, unless it's gone (404), its writer may now only view
+        // the table (V-170) or an edit rule refused it: only the table shows those.
+        latest.current.onChange(status === 404 || refusedAsViewer(err) || refusedByRule(err) ? undefined : row.id)
         return false
       } finally {
         if (writes.current.get(row.id) === nth) writes.current.delete(row.id)

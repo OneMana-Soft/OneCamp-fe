@@ -21,6 +21,7 @@ import { isZeroEpoch } from "@/lib/utils/validation/isZeroEpoch"
 import { DrawerItem } from "@/components/drawers/drawerItem"
 import { openUI } from "@/store/slice/uiSlice"
 import { canEditTask } from "@/lib/work/access"
+import { canDeleteTask } from "@/lib/work/canDelete"
 import type { UserProfileInterface } from "@/types/user"
 
 interface TaskDrawerProps {
@@ -45,6 +46,11 @@ export function TaskDrawer({ drawerOpenState, setOpenState, taskId }: TaskDrawer
         closeDrawer()
     }
     const canEdit = canEditTask(taskInfo.data?.data, self.data?.data?.user_uuid)
+    // Delete is offered to who may delete the task, by the desktop panel's
+    // rule (lib/work/canDelete): a viewer or guest saw it in red, and the
+    // task left their list before the server refused. Nothing while the task
+    // loads, when there is nothing to delete yet.
+    const canDelete = canDeleteTask(taskInfo.data?.data, self.data?.data?.user_uuid)
 
     const copyTaskLink = useCallback(() => {
         const host = window.location.host
@@ -79,7 +85,7 @@ export function TaskDrawer({ drawerOpenState, setOpenState, taskId }: TaskDrawer
                     {canEdit && isActive && <DrawerItem icon={BadgeCheck} label="Ask for approval…" onClick={askForApproval} />}
                 </SheetGroup>
                     {/* What destroys is alone, and last (design v3, mobile C7). */}
-                    {isActive && (
+                    {isActive && canDelete && (
                         <SheetGroup label="Delete">
                             <DrawerItem
                                 icon={Trash2}

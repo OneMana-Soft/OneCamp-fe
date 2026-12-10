@@ -27,10 +27,11 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useDispatch } from "react-redux";
 import { useExecuteAction, type ProposedAction } from "@/services/aiService";
-import { createPostLocally, updateChannelScrollToBottom } from "@/store/slice/channelSlice";
-import { createListForTaskInfo, updateTaskDueDateInTaskList, updateTaskStatusInTaskList, updateTaskAssigneeInTaskList } from "@/store/slice/taskInfoSlice";
-import { createChat } from "@/store/slice/chatSlice";
-import { createGroupChat } from "@/store/slice/groupChatSlice";
+// Types only: the card dispatches its store actions as literals (see reflect below).
+import type { createPostLocally, updateChannelScrollToBottom } from "@/store/slice/channelSlice";
+import type { createListForTaskInfo, updateTaskDueDateInTaskList, updateTaskStatusInTaskList, updateTaskAssigneeInTaskList } from "@/store/slice/taskInfoSlice";
+import type { createChat } from "@/store/slice/chatSlice";
+import type { createGroupChat } from "@/store/slice/groupChatSlice";
 import { useFetchOnlyOnce } from "@/hooks/useFetch";
 import { GetEndpointUrl } from "@/services/endPoints";
 import { UserProfileInterface } from "@/types/user";
@@ -135,18 +136,31 @@ const ActionConfirmation: React.FC<ActionConfirmationProps> = ({ actions, onClos
     const doneCheck = useRef<HTMLSpanElement>(null);
     const head = useMemo(() => actionHeadline(actions), [actions]);
 
-    /** The local stores catch up with what the server just did, so the screen shows it without a reload. */
+    /**
+     * The local stores catch up with what the server just did, so the screen shows it without a reload.
+     *
+     * Each store action is a literal typed against its slice's creator (`satisfies ReturnType<typeof creator>`, the
+     * creators imported as types only), never built by calling the creator: a run-time import of the slices put this
+     * card's groups (the AI page, the lazy AI panel) into the key of half the /app layout's slice chunk, and a few bytes
+     * in a slice then re-split the layout on every /app route (app/layoutSliceKeys.test.ts). None of these creators has
+     * a prepare step, so the creator's action is exactly { type, payload }; actionConfirmationReflect.test.tsx pins
+     * each literal to its creator and to the state the real store reaches.
+     */
     const reflect = useCallback(
         (action: ProposedAction, data: Record<string, string> | undefined) => {
             const profileData = selfProfile?.data?.data;
             if (data?.tool === "send_message" && profileData) {
                 const channelId = data.channel_uuid;
-                dispatch(createPostLocally({ channelId, postUUID: data.post_uuid, postText: data.post_text, postCreatedAt: data.post_created_at, postBy: profileData, attachments: [] }));
-                dispatch(updateChannelScrollToBottom({ channelId, scrollToBottom: true }));
+                dispatch({
+                    type: "channel/createPostLocally",
+                    payload: { channelId, postUUID: data.post_uuid, postText: data.post_text, postCreatedAt: data.post_created_at, postBy: profileData, attachments: [] },
+                } satisfies ReturnType<typeof createPostLocally>);
+                dispatch({ type: "channel/updateChannelScrollToBottom", payload: { channelId, scrollToBottom: true } } satisfies ReturnType<typeof updateChannelScrollToBottom>);
             }
             if (data?.tool === "send_dm" && profileData) {
-                dispatch(
-                    createChat({
+                dispatch({
+                    type: "chat/createChat",
+                    payload: {
                         dmId: data.recipient_uuid,
                         chatId: data.chat_uuid,
                         chatText: data.chat_text,
@@ -154,28 +168,39 @@ const ActionConfirmation: React.FC<ActionConfirmationProps> = ({ actions, onClos
                         chatBy: profileData,
                         chatTo: { user_uuid: data.recipient_uuid, user_name: data.recipient_name, user_profile_object_key: "" },
                         attachments: [],
-                    }),
-                );
+                    },
+                } satisfies ReturnType<typeof createChat>);
             }
             if (data?.tool === "send_group_chat" && profileData) {
-                dispatch(createGroupChat({ grpId: data.grp_id, chatId: data.chat_uuid, chatText: data.chat_text, chatCreatedAt: data.chat_created_at, chatBy: profileData, attachments: [] }));
+                dispatch({
+                    type: "groupChat/createGroupChat",
+                    payload: { grpId: data.grp_id, chatId: data.chat_uuid, chatText: data.chat_text, chatCreatedAt: data.chat_created_at, chatBy: profileData, attachments: [] },
+                } satisfies ReturnType<typeof createGroupChat>);
             }
-            if (action.tool_name === "create_task") dispatch(createListForTaskInfo({ tasksInfo: [] }));
+            if (action.tool_name === "create_task") dispatch({ type: "TaskInfo/createListForTaskInfo", payload: { tasksInfo: [] } } satisfies ReturnType<typeof createListForTaskInfo>);
             // task_uuid in action_data is the server-reconciled id, so it always matches a row.
-            if (data?.tool === "update_task_status" && data.task_uuid) dispatch(updateTaskStatusInTaskList({ taskId: data.task_uuid, value: data.status || "" }));
-            if (data?.tool === "set_task_due_date" && data.task_uuid) dispatch(updateTaskDueDateInTaskList({ taskId: data.task_uuid, value: data.due_date || "" }));
+            if (data?.tool === "update_task_status" && data.task_uuid) {
+                dispatch({ type: "TaskInfo/updateTaskStatusInTaskList", payload: { taskId: data.task_uuid, value: data.status || "" } } satisfies ReturnType<typeof updateTaskStatusInTaskList>);
+            }
+            if (data?.tool === "set_task_due_date" && data.task_uuid) {
+                dispatch({ type: "TaskInfo/updateTaskDueDateInTaskList", payload: { taskId: data.task_uuid, value: data.due_date || "" } } satisfies ReturnType<typeof updateTaskDueDateInTaskList>);
+            }
             if (data?.tool === "assign_task" && data.task_uuid) {
-                dispatch(
-                    updateTaskAssigneeInTaskList({
+                dispatch({
+                    type: "TaskInfo/updateTaskAssigneeInTaskList",
+                    payload: {
                         taskId: data.task_uuid,
                         assignee: data.assignee_uuid
                             ? { user_uuid: data.assignee_uuid, user_name: data.assignee_name || data.assignee_full_name || "", user_profile_object_key: "" }
                             : undefined,
-                    }),
-                );
+                    },
+                } satisfies ReturnType<typeof updateTaskAssigneeInTaskList>);
             }
             if (action.tool_name === "set_reminder" && action.params.task_uuid) {
-                dispatch(updateTaskDueDateInTaskList({ taskId: action.params.task_uuid, value: action.params.due_date || "" }));
+                dispatch({
+                    type: "TaskInfo/updateTaskDueDateInTaskList",
+                    payload: { taskId: action.params.task_uuid, value: action.params.due_date || "" },
+                } satisfies ReturnType<typeof updateTaskDueDateInTaskList>);
             }
         },
         [dispatch, selfProfile],

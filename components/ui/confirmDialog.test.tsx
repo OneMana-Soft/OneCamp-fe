@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { useState } from "react"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ConfirmAlertDialog, confirmIconFor } from "@/components/dialog/confirmAlertDialog"
 import { CircleHelp, LogOut, Power, Trash2, UserMinus } from "@/lib/icons"
@@ -94,5 +95,70 @@ describe("the tile's default glyph", () => {
     expect(confirmIconFor({ title: "Leave without saving?", confirmText: "Leave without saving", destructive: true })).toBe(LogOut)
     expect(confirmIconFor({ title: "Delete #design?", confirmText: "Delete channel", destructive: true })).toBe(Trash2)
     expect(confirmIconFor({ title: "Publish?", confirmText: "Go ahead" })).toBe(CircleHelp)
+  })
+})
+
+/**
+ * A confirm closing (CR-887). The shell's confirms are drawn through their exit now (components/ui/keptOverlay),
+ * and Radix keeps the content while it fades, with focus still on the pressed action. app/overlay.css takes a
+ * closing dialog's pointer presses away, not the keyboard's: a second Enter or Space, or a held Enter's repeat,
+ * clicked the action again, and the delete ran twice. jsdom runs no animations, so the exit here is one that never
+ * reports its end (closingLayerEscape.test.tsx): a confirm still fading out, as in a browser.
+ */
+describe("a confirm on its way out", () => {
+  beforeEach(() => {
+    const real = window.getComputedStyle.bind(window)
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string | null) => {
+      const style = real(el, pseudo)
+      if (!(el instanceof HTMLElement) || el.getAttribute("role") !== "alertdialog") return style
+      return new Proxy(style, {
+        get(target, prop) {
+          if (prop === "animationName") return el.getAttribute("data-state") === "closed" ? "exit" : "enter"
+          const value = Reflect.get(target, prop)
+          return typeof value === "function" ? value.bind(target) : value
+        },
+      })
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  function Confirm({ onConfirm, requireText }: { onConfirm: () => unknown; requireText?: string }) {
+    const [open, setOpen] = useState(true)
+    return <ConfirmAlertDialog open={open} onOpenChange={setOpen} title="Delete the webhook?" description="Its deliveries stop." confirmText="Delete webhook" destructive onConfirm={onConfirm} requireText={requireText} />
+  }
+
+  // Enter or Space on a focused button is its click.
+  it("confirms nothing on a second press of its action while it fades", async () => {
+    const onConfirm = vi.fn()
+    render(<Confirm onConfirm={onConfirm} />)
+    const action = screen.getByRole("button", { name: "Delete webhook" })
+    await act(async () => fireEvent.click(action))
+    expect(onConfirm).toHaveBeenCalledOnce()
+    const dialog = screen.getByRole("alertdialog", { hidden: true })
+    expect(dialog.getAttribute("data-state"), "still drawn, closing").toBe("closed")
+    await act(async () => fireEvent.click(action))
+    expect(onConfirm).toHaveBeenCalledOnce()
+  })
+
+  it("confirms nothing on a second press once a server's answer has closed it", async () => {
+    const onConfirm = vi.fn(async () => {})
+    render(<Confirm onConfirm={onConfirm} />)
+    const action = screen.getByRole("button", { name: "Delete webhook" })
+    await act(async () => fireEvent.click(action))
+    expect(screen.getByRole("alertdialog", { hidden: true }).getAttribute("data-state")).toBe("closed")
+    await act(async () => fireEvent.click(action))
+    expect(onConfirm).toHaveBeenCalledOnce()
+  })
+
+  it("confirms nothing on a second Enter in its typed phrase while it fades", async () => {
+    const onConfirm = vi.fn()
+    render(<Confirm onConfirm={onConfirm} requireText="acme" />)
+    const field = screen.getByRole("textbox")
+    fireEvent.change(field, { target: { value: "acme" } })
+    await act(async () => fireEvent.keyDown(field, { key: "Enter" }))
+    expect(onConfirm).toHaveBeenCalledOnce()
+    expect(screen.getByRole("alertdialog", { hidden: true }).getAttribute("data-state")).toBe("closed")
+    await act(async () => fireEvent.keyDown(field, { key: "Enter" }))
+    expect(onConfirm).toHaveBeenCalledOnce()
   })
 })

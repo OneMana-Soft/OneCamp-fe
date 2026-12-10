@@ -1,9 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { TableRowList } from "@/components/table/TableRowList"
+import { UnsavedPart } from "@/components/table/unsavedPart"
 import { TableEditProvider } from "@/lib/tables/tableEdit"
 import { scrollBox, sizeBoxes } from "@/lib/testing/virtualBox"
 import type { TableField, TableRow } from "@/services/tableService"
+
+// A failed write's mark is its own chunk (unsavedPart's UnsavedPart): loaded, it draws at once.
+beforeAll(() => UnsavedPart.warm())
 
 const fields: TableField[] = [
   { id: "item", table_id: "t", name: "Item", type: "text", config: "{}", position: 0 },

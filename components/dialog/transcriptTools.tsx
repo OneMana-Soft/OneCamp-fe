@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useSyncExternalStore, type KeyboardEvent } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react"
 import type { TranscriptLine } from "@/types/transcriptLine"
+import type { ExportIn, Poller } from "@/lib/addOns/core"
 import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { downloadFrom } from "@/lib/utils/download"
 import { withItsWords } from "@/lib/utils/downloadRefusal"
@@ -35,7 +36,10 @@ import {
  * A finger's size: 44 px on a phone and on any screen without hover (a touch
  * tablet), as the player's pencil is; a mouse keeps the compact size.
  */
-const FINGER = "max-md:min-h-11 [@media(hover:none)]:min-h-11"
+export const FINGER = "max-md:min-h-11 [@media(hover:none)]:min-h-11"
+
+/** A line's small toggle under its words ("Corrected", "Show original"): a finger's size without a hover. */
+const LINE_TOGGLE = cn("rounded-sm text-2xs font-medium text-ink-3 underline decoration-dotted underline-offset-2 hover:text-foreground", FINGER, "max-md:py-3")
 
 /** Whether the app can reach the server, as the offline notice says it. */
 function useOffline(): boolean {
@@ -43,25 +47,75 @@ function useOffline(): boolean {
 }
 
 /**
+ * A failure's own full-width row in the panel's header, with Try again where
+ * a retry can work: the header wraps (flex-wrap), so the sentence is never
+ * cut beside the heading, and goes under the header's buttons (order-last).
+ * Export's, and Translate's (components/ai).
+ */
+export function PanelFailure({ words, onRetry }: { words: string; onRetry?: () => void }) {
+    return (
+        <div role="alert" className="order-last flex basis-full flex-wrap items-center gap-x-1.5 text-ui-sm font-normal text-danger-ink">
+            <span>{words}</span>
+            {onRetry ? (
+                // A finger's size under a finger, as the Export beside it.
+                <Button type="button" variant="link" size="sm" className={cn("h-auto p-0 text-ui-sm", FINGER)} onClick={onRetry}>
+                    Try again
+                </Button>
+            ) : null}
+        </div>
+    )
+}
+
+/**
  * Export: the panel's own read asked for a file, saved under the name the
  * server gives it. The house's menu, which is an action sheet on a phone.
- * Its button and, after a failure, the failure's own full-width row: the
- * panel's header wraps (flex-wrap), so the sentence is never cut beside the
- * heading.
+ * Its button and, after a failure, the failure's own row (PanelFailure). In a
+ * language picked (lang, zoom-05 C2b) the file is asked in it, and while the
+ * server says lines are still being translated, asked again by the AI
+ * edition's exportIn (MAIN 05:49): 3 s after each answer, or after a 429's
+ * Retry-After, saying which, in its words; never past its cap. Cancel, or
+ * closing the menu, stops it.
  */
-export function TranscriptExport({ source, fileName }: { source: string; fileName: string }) {
+export function TranscriptExport({ source, fileName, lang, exportIn }: { source: string; fileName: string; lang?: string | null; exportIn?: ExportIn }) {
     const offline = useOffline()
     const [open, setOpen] = useState(false)
     const [busy, setBusy] = useState<TranscriptFormat | null>(null)
+    const [wait, setWait] = useState<string | null>(null)
     const [failure, setFailure] = useState<{ words: string; retry: boolean; format: TranscriptFormat } | null>(null)
+    const poller = useRef<Poller | null>(null)
     const base = fileName.replace(/\.[^.\s]+$/, "").trim() || "Transcript"
+
+    const stop = () => {
+        poller.current?.stop()
+        poller.current = null
+        setWait(null)
+        setBusy(null)
+    }
+    useEffect(() => () => poller.current?.stop(), [])
+    const fail = (format: TranscriptFormat, words: { words: string; retry: boolean }) => {
+        stop()
+        setOpen(false)
+        setFailure({ ...words, format })
+    }
 
     const run = async (format: TranscriptFormat) => {
         if (busy) return
         setBusy(format)
         setFailure(null)
+        const save = () => downloadFrom(exportUrl(source, format, lang), `${base}.${format}`).catch(withItsWords)
+        if (lang && exportIn) {
+            poller.current = exportIn(save, {
+                waiting: setWait,
+                done: () => {
+                    stop()
+                    setOpen(false)
+                },
+                failed: (f) => fail(format, f),
+            })
+            return
+        }
         try {
-            await downloadFrom(exportUrl(source, format), `${base}.${format}`).catch(withItsWords)
+            await save()
             setOpen(false)
         } catch (error) {
             setOpen(false)
@@ -73,7 +127,13 @@ export function TranscriptExport({ source, fileName }: { source: string; fileNam
 
     return (
         <>
-            <DropdownMenu open={open} onOpenChange={setOpen}>
+            <DropdownMenu
+                open={open}
+                onOpenChange={(next) => {
+                    setOpen(next)
+                    if (!next) stop()
+                }}
+            >
                 <DropdownMenuTrigger asChild>
                     <Button type="button" variant="ghost" size="sm" className={cn("h-7 gap-1.5 px-2 text-ui-sm font-normal", FINGER)}>
                         <FileText className="size-4" aria-hidden />
@@ -97,19 +157,24 @@ export function TranscriptExport({ source, fileName }: { source: string; fileNam
                         </DropdownMenuItem>
                     ))}
                     {offline ? <p className="px-2 py-1.5 text-ui-sm text-muted-foreground">You&apos;re offline</p> : null}
+                    {wait ? (
+                        <>
+                            <p role="status" className="px-2 py-1.5 text-ui-sm text-muted-foreground">
+                                {wait}
+                            </p>
+                            <DropdownMenuItem
+                                onSelect={() => {
+                                    stop()
+                                    setOpen(false)
+                                }}
+                            >
+                                Cancel
+                            </DropdownMenuItem>
+                        </>
+                    ) : null}
                 </DropdownMenuContent>
             </DropdownMenu>
-            {failure ? (
-                <div role="alert" className="flex basis-full flex-wrap items-center gap-x-1.5 text-ui-sm font-normal text-danger-ink">
-                    <span>{failure.words}</span>
-                    {failure.retry ? (
-                        // A finger's size under a finger, as the Export beside it.
-                        <Button type="button" variant="link" size="sm" className={cn("h-auto p-0 text-ui-sm", FINGER)} onClick={() => void run(failure.format)}>
-                            Try again
-                        </Button>
-                    ) : null}
-                </div>
-            ) : null}
+            {failure ? <PanelFailure words={failure.words} onRetry={failure.retry ? () => void run(failure.format) : undefined} /> : null}
         </>
     )
 }
@@ -252,11 +317,37 @@ export function CorrectedMark({ line }: { line: TranscriptLine }) {
                     event.stopPropagation()
                     setOpen(!open)
                 }}
-                className={cn("rounded-sm text-2xs font-medium text-ink-3 underline decoration-dotted underline-offset-2 hover:text-foreground", FINGER, "max-md:py-3")}
+                className={LINE_TOGGLE}
             >
                 Corrected
             </button>
             {open ? <p className="text-ui-sm text-muted-foreground">{mark.by}</p> : null}
+        </div>
+    )
+}
+
+/**
+ * A line's words: its translation once the read in a language has it
+ * (zoom-05 C2b), with what was said a tap away; a line still waiting, or a
+ * read in no language, is its words as said.
+ */
+export function LineWords({ line, className }: { line: TranscriptLine; className?: string }) {
+    const [original, setOriginal] = useState(false)
+    if (!line.translation) return <p className={className}>{line.transcript_text}</p>
+    return (
+        <div className="flex flex-col items-start gap-0.5">
+            <p className={cn(className, "[overflow-wrap:anywhere]")}>{original ? line.transcript_text : line.translation}</p>
+            <button
+                type="button"
+                onClick={(event) => {
+                    // The line's own click plays from it: this tap only turns its words.
+                    event.stopPropagation()
+                    setOriginal(!original)
+                }}
+                className={LINE_TOGGLE}
+            >
+                {original ? "Show translation" : "Show original"}
+            </button>
         </div>
     )
 }

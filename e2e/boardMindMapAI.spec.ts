@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test"
 import { USERS, bytes } from "../scripts/fluidity/fakeApp.mjs"
+import { AI_FIXTURES } from "./boardOpen"
 import { BOARD, GREEN, drawnAnywhere, mapBoard, nodes, openMember, posts, pressAt, wordsOf } from "./mindMapKit"
+import { toast } from "./toasts"
 
 // The AI edition's mind maps (AI-only: the AI-free line leaves this spec out, lib/editionBoundary.test.ts AI_ONLY):
 // an AI mind map lands laid out by the one layout, and Expand with AI grows a node in one change.
@@ -22,7 +24,7 @@ test.describe("mind maps with AI", () => {
       edges: [{ from: "n0", to: "n1" }, { from: "n0", to: "n2" }, { from: "n1", to: "n3" }],
     }
     const stream = bytes("text/event-stream", `data: ${JSON.stringify({ stage: "layout" })}\n\ndata: ${JSON.stringify({ result: graph })}\n\n`)
-    const { context, page } = await openMember(browser, "computer", on, USERS.sam, [[/\/board\/aiGenerateStream$/, () => stream]])
+    const { context, page } = await openMember(browser, "computer", on, USERS.sam, [...AI_FIXTURES, [/\/board\/aiGenerateStream$/, () => stream]])
     await page.getByRole("button", { name: "Ask AI" }).click()
     const panel = page.locator("[data-board-ai]")
     await panel.locator("textarea").fill("Plan the launch")
@@ -54,10 +56,10 @@ test.describe("mind maps with AI", () => {
     const expand = page.locator("[data-mind-map-more]").getByRole("button", { name: "Expand with AI" })
     await bar.getByRole("button", { name: "More", exact: true }).click()
     await expand.click()
-    await expect(page.getByText(NO_RESULT, { exact: true })).toBeVisible()
+    await expect(toast(page, NO_RESULT)).toBeVisible()
     expect(nodes(on)).toHaveLength(4)
     await expand.click()
-    await expect(page.getByText("Added 3 ideas", { exact: true })).toBeVisible()
+    await expect(toast(page, "Added 3 ideas")).toBeVisible()
     expect(ai.sent).toHaveLength(2)
     expect(ai.sent[1]).toEqual({ board_uuid: BOARD, prompt: 'Subtopics of "Copy" in a mind map of "Launch"', type: "mindmap" })
     const a1 = nodes(on).find((e) => e.id === "a1")!
@@ -78,7 +80,7 @@ test.describe("mind maps with AI", () => {
     await pressAt(page, "computer", 440, 180)
     await page.locator("[data-mind-map-bar]").getByRole("button", { name: "More", exact: true }).click()
     await page.locator("[data-mind-map-more]").getByRole("button", { name: "Expand with AI" }).click()
-    await expect(page.getByText("Added 3 ideas", { exact: true })).toBeVisible()
+    await expect(toast(page, "Added 3 ideas")).toBeVisible()
     await expect.poll(() => nodes(on).length).toBe(7)
     await page.locator("[data-board-canvas] .excalidraw").focus()
     await page.keyboard.press("ControlOrMeta+z")

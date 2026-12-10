@@ -6,30 +6,31 @@ import type { Virtualizer } from "@tanstack/react-virtual"
 import "./table.css"
 import { cn } from "@/lib/utils/helpers/cn"
 import { useConfirm } from "@/hooks/useConfirm"
-import { FileText, Maximize2, Pin, Plus } from "@/lib/icons"
+import { FileText, LayoutTemplate, Maximize2, Pin, Plus } from "@/lib/icons"
+import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { UnreadDot } from "@/components/docComments/UnreadDot"
 import {
   createRow,
   alignsRight,
-  isNumeric,
   parseFieldConfig,
   type AIFill,
   type TableField,
   type TableRow,
 } from "@/services/tableService"
-import { waitsForLiveCells, type KeyInput } from "@/lib/tables/gridKeyKinds"
+import { pressedAtRest, waitsForLiveCells, type KeyInput } from "@/lib/tables/gridKeyKinds"
 import type { ColumnDrag, GridKeyHost, Held } from "@/components/table/gridMoves"
 import { TABLE_VIEW_BODY } from "@/components/table/TableViewFrame"
 import { useKeptRows, useViewWindow } from "@/components/table/viewWindow"
 import { placeOfRow, rowMoved, type Places } from "@/lib/tables/viewPlaces"
-import { optionIndexOf, restCell, waitFace, type CellContext } from "@/components/table/cellFaces"
+import { controlDisabled, optionIndexOf, restCell, waitFace, type CellContext } from "@/components/table/cellFaces"
 import { fieldKind } from "@/lib/fieldTypes/registry"
 import { tintedFields } from "@/components/table/optionChip"
 import { AddColumn, ColumnHeader, settingsPageOf, type ColumnPage } from "@/components/table/ColumnMenu"
-import { shownValues, useCellCommit, type CellCommit, type RowEdits } from "@/lib/tables/useCellCommit"
-import { UnsavedMark } from "@/components/table/UnsavedMark"
+import { sayLocked, shownValues, useCellCommit, type CellCommit, type RowEdits } from "@/lib/tables/useCellCommit"
+import { Unsaved, useUnsavedAtIdle } from "@/components/table/unsavedPart"
+import { commentsLabel } from "@/components/table/comments/commentsLabel"
 import type { AddingRow } from "@/lib/tables/cellsWrite"
-import { useTableEdit } from "@/lib/tables/tableEdit"
+import { useCellLock, useTableEdit } from "@/lib/tables/tableEdit"
 import { columnWidth, frozenCount, frozenLefts, frozenMarks, rowPx, type RowHeight, type SummaryFn } from "@/lib/tables/display"
 import type { QuerySummaries } from "@/lib/querySpec/types"
 import type { RefusedSums } from "@/lib/tables/types"
@@ -40,6 +41,7 @@ import { HUE_CLASS } from "@/components/ui/graphics/hues"
 import type { GroupBody } from "@/components/table/groups/GroupHeaders"
 import { useStableCallback } from "@/hooks/useStableCallback"
 import { lazyView } from "@/lib/lazy/lazyView"
+import type { RowTemplatesPart } from "@/components/table/lazyParts"
 import { toast } from "@/hooks/use-toast"
 import { reloadForNewBuild } from "@/lib/newBuild"
 import { ix } from "@/lib/ui/interactive"
@@ -125,6 +127,8 @@ interface DataTableGridProps {
   /** The expand icon in the gutter, or Space on a selected cell (named in from): opens the row's record panel. */
   onOpenRow?: (rowId: string, from?: { field: string }) => void
   openCall?: CellContext["openCall"]
+  /** Record templates (airtable-17): New row from a template, and their managers' Manage, from the page's chunk of them (none in an embed); warmed as the pointer or the focus reaches Templates. */
+  rowTemplates?: typeof RowTemplatesPart
   /** Saving cells, when the page shares it with a record panel. */
   commit?: CellCommit
   /** A phone: the gutter and the frozen column share PHONE_LEAD px (the column caps at 140, or 128 beside a touch gutter of two controls). */
@@ -178,9 +182,14 @@ export const LiveCells = lazyView(() =>
     return m
   }),
 )
+/** A load of the live cells failed: till one lands, Tab is the browser's (CR-498). */
+let liveFailed = false
 const warmLiveCells = () => LiveCells.warm().then(
   () => true,
-  () => false,
+  () => {
+    liveFailed = true
+    return false
+  },
 )
 /** A move that waited for the live cells when they failed to load (the next asks again): dropped, and said. */
 const couldNot = (verb: string) => void toast({ tone: "error", title: `Couldn't ${verb}: try again` })
@@ -200,8 +209,6 @@ const SUMMARY_HEIGHT = 33
  */
 const PHONE_LEAD = 184
 
-/** "2 comments": what a row's comment mark says. */
-const commentsLabel = (n: number) => `${n} ${n === 1 ? "comment" : "comments"}`
 /** The open button's name: the row, its comments and its page. Pure. */
 const openRowLabel = (n: number, row: Pick<TableRow, "comments" | "page">) =>
   `Open row ${n}${row.comments ? `, ${commentsLabel(row.comments)}` : ""}${row.page ? ", which has a page" : ""}`
@@ -261,6 +268,7 @@ export function DataTableGrid({
   onHide,
   onOpenRow,
   openCall,
+  rowTemplates,
   commit: shared,
   compact,
   frozen = 1,
@@ -291,7 +299,9 @@ export function DataTableGrid({
 
   // A reader who may only view the table (V-170) writes no cell, adds no row and pastes, fills or clears nothing.
   const canEdit = useTableEdit()
-  const own = useCellCommit({ tableId, rows, onChange, canEdit })
+  useUnsavedAtIdle(canEdit)
+  const lock = useCellLock()
+  const own = useCellCommit({ tableId, rows, onChange, canEdit, lock })
   const { commitCell, retryCell, cells, linkCell, write, undo, edits, adding: onTheirWay } = shared ?? own
 
   // A grouped view's open rows under their headers: until those and the counts are in, rows on their way, never ungrouped first.
@@ -326,6 +336,8 @@ export function DataTableGrid({
     })
   }, [])
 
+  // Templates: shut, open, or refused (a viewer's list is refused read_only, and the button goes).
+  const [templates, setTemplates] = React.useState<"shut" | "open" | "refused">("shut")
   const handleAddRow = async () => {
     setAdding(true)
     try {
@@ -583,12 +595,16 @@ export function DataTableGrid({
   }, [])
   // The mouse never takes the focus from the cell holding it: drawn anew, that
   // cell's focus went with its old box, and a word typed where the keys had
-  // reached lost every key after the first. Its click still opens a cell the
+  // reached lost every key after the first. Nor from a cell whose picker is
+  // open, its focus in the picker, out of the rows (V-1368): the cell under a
+  // resting mouse, drawn anew at rest as the keys opened another, came back
+  // to life over it, and the picker went. Its click still opens a cell the
   // mouse left at rest (onRestClick).
   const bringToLifeUnderMouse = React.useCallback(
     (td: Element | null) => {
       const focused = document.activeElement?.closest("tbody td[data-field]")
       if (focused && tableRef.current?.contains(focused) && (focused === td || !focused.querySelector("[data-rest]"))) return
+      if (tableRef.current?.querySelector('tbody tr[data-row] td[data-field] [aria-expanded="true"]')) return
       bringToLife(td)
     },
     [bringToLife],
@@ -652,7 +668,7 @@ export function DataTableGrid({
       // A range's drag, Shift+click or long press ends with a click that opens nothing.
       if (rangeClick(e)) return
       if (live) return live.cellClick(e, bringToLife)
-      if (!(e.target as HTMLElement).closest("[data-rest]")) return
+      if (!pressedAtRest(e.target as HTMLElement)) return
       hold(e, { click: e })
     },
     [bringToLife, rangeClick, hold],
@@ -755,6 +771,7 @@ export function DataTableGrid({
         void commitCell(r, field.id, day)
         return true
       },
+      disabled: (_row, col) => controlDisabled(sortedFields[col]?.type, !canEdit),
     }),
   )
   const onGridKeyUp = React.useCallback((e: React.KeyboardEvent<HTMLTableElement>) => live?.gridKeyUp(e), [])
@@ -792,6 +809,8 @@ export function DataTableGrid({
         return
       }
       if (live) return live.gridKeyDown(key, keyHost())
+      // After a failed load, a Tab is the browser's own (no trap) and asks again.
+      if (liveFailed && k.key === "Tab" && !heldKeys.current.length) return void warmLiveCells()
       if (composing || !(waitsForLiveCells(k, target) || heldKeys.current.some((h) => "click" in h || h.cell))) return
       hold(e, k)
     },
@@ -899,6 +918,7 @@ export function DataTableGrid({
                     onFilled={onChange}
                     fill={fills.get(f.id)}
                     onStopFill={canManage || fills.get(f.id)?.mine ? fills.get(f.id)?.stop : undefined}
+                    locked={lock?.column(f.id) ?? undefined}
                     onHover={showRule}
                     onResizeStart={onWidth ? startResize : undefined}
                     onAutoFit={onWidth ? autoFit : undefined}
@@ -966,16 +986,51 @@ export function DataTableGrid({
       {length === 0 && empty && <div>{empty}</div>}
 
       {canEdit ? (
-        <button
-          type="button"
-          onClick={handleAddRow}
-          disabled={adding}
-          data-new-row=""
-          {...ix("row")}
-          className="flex h-[var(--grid-new-row)] w-full items-center gap-2 pl-3.5 text-ui text-ink-3 hover:text-ink"
-        >
-          <Plus className="size-4" aria-hidden="true" /> New row
-        </button>
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={handleAddRow}
+            disabled={adding}
+            data-new-row=""
+            {...ix("row")}
+            className="flex h-[var(--grid-new-row)] min-w-0 flex-1 items-center gap-2 pl-3.5 text-ui text-ink-3 hover:text-ink"
+          >
+            <Plus className="size-4" aria-hidden="true" /> New row
+          </button>
+          {!rowTemplates || templates === "refused" ? null : (
+            <button
+              type="button"
+              aria-label="Row templates"
+              data-row-templates-button=""
+              onPointerEnter={() => void rowTemplates.prefetch()}
+              onFocus={() => void rowTemplates.prefetch()}
+              onClick={() => setTemplates("open")}
+              // A finger's 44px (app/phone.css F3; DESIGN-REVIEWER-3 item 5).
+              data-touch-target=""
+              {...ix("row")}
+              className="flex h-[var(--grid-new-row)] shrink-0 items-center gap-1.5 px-3.5 text-ui-sm text-ink-3 hover:text-ink"
+            >
+              {/* The house's template icon: FileText is this grid's mark for a row with a page (DESIGN-REVIEWER-3 item 7). */}
+              <LayoutTemplate className="size-3.5" aria-hidden="true" /> Templates
+            </button>
+          )}
+        </div>
+      ) : null}
+      {rowTemplates && templates === "open" ? (
+        <rowTemplates.View
+          fallback={null}
+          render={(m) => (
+            <m.RowTemplatesSheet
+              tableId={tableId}
+              canManage={canManage}
+              calls={{ call: axiosInstance, own: OWN_ERRORS }}
+              write={write}
+              onMade={(r) => (onCreated ? onCreated([r], true) : onChange())}
+              onRefused={() => setTemplates("refused")}
+              onClose={() => setTemplates((s) => (s === "refused" ? s : "shut"))}
+            />
+          )}
+        />
       ) : null}
 
       {anySelected && canManage ? (
@@ -1277,8 +1332,11 @@ function GridRow({
   edits,
 }: GridRowProps) {
   const values = React.useMemo(() => shownValues(row, edits), [row, edits])
-  // A reader who may only view the table (V-170): every cell rests, never brought to life.
-  const readOnly = !useTableEdit()
+  // A reader who may only view the table (V-170): every cell rests, never brought to life. So does
+  // a cell the table's edit rules lock for them (gsheets-collab-05), saying why, and every cell
+  // of such a table while it isn't yet known who they are (""), saying nothing.
+  const viewOnly = !useTableEdit()
+  const lock = useCellLock()
   return (
     <tr
       data-index={rowIndex}
@@ -1348,14 +1406,19 @@ function GridRow({
       </td>
       {fields.map((f, col) => {
         const cellId = `${rowIndex}:${col}`
+        const locked = lock?.(row, f.id) ?? undefined
+        const readOnly = viewOnly || locked !== undefined
         // At rest, plain markup: one render a row, not one a cell.
         const rest = f.id === liveField ? null : restCell({ field: f, value: values[f.id], cellId, primary: col === 0, readOnly, ctx })
         const saving = !!edits && f.id in edits.saving
         // Kept from a save the server asked to have again (V-583): shown, and marked by a Retry of its
         // own (V-640), as the same value entered again is.
         const unsaved = !!edits && f.id in edits.unsaved
+        // People are talking about this cell (gsheets-collab-02): a sun
+        // corner, from the page's one read of open comments.
+        const talk = row.cell_comments?.[f.id] ?? 0
         return (
-          <td key={f.id} data-field={f.id} data-kind={fieldKind(f.type).cell} {...frozenMarks(col, frozen)} data-tint={tints?.[f.id]} aria-busy={saving || undefined} data-saving={saving || undefined} data-unsaved={unsaved || undefined} title={unsaved ? "Not saved" : undefined} className={cn("overflow-hidden p-0 align-middle", alignsRight(f) && "text-right")}>
+          <td key={f.id} data-field={f.id} data-kind={fieldKind(f.type).cell} {...frozenMarks(col, frozen)} data-tint={tints?.[f.id]} data-comments={talk || undefined} aria-busy={saving || undefined} data-saving={saving || undefined} data-unsaved={unsaved || undefined} data-locked={locked ? "" : undefined} title={unsaved ? "Not saved" : locked || (talk ? commentsLabel(talk) : undefined)} onDoubleClick={locked ? () => sayLocked(locked) : undefined} className={cn("overflow-hidden p-0 align-middle", alignsRight(f) && "text-right")}>
             {rest ?? (
               <LiveCells.View
                 // Until the live cells' chunk is in: the cell as it rests, or its text.
@@ -1375,7 +1438,9 @@ function GridRow({
                 )}
               />
             )}
-            {unsaved ? <UnsavedMark names={[edits?.named?.[f.id] ?? f.name]} onRetry={() => void onRetry(row, f.id)} /> : null}
+            {unsaved ? <Unsaved names={[edits?.named?.[f.id] ?? f.name]} onRetry={() => void onRetry(row, f.id)} /> : null}
+            {/* Drawn only: the td's title says the count, where a hover and a screen reader get it. */}
+            {talk ? <span data-cell-comments="" aria-hidden="true" /> : null}
           </td>
         )
       })}
@@ -1384,12 +1449,21 @@ function GridRow({
   )
 }
 
+/** Whether two rows' comment counts by cell are the same (a page read again brings new objects). Pure. */
+function sameCounts(a: Record<string, number> | undefined, b: Record<string, number> | undefined): boolean {
+  if (a === b) return true
+  const ka = a ? Object.keys(a) : []
+  if (ka.length !== (b ? Object.keys(b).length : 0)) return false
+  return ka.every((k) => a?.[k] === b?.[k])
+}
+
 /** Whether a row drawn with a renders as it would with b (GridBody keeps its element). */
 function sameRow(a: GridRowProps, b: GridRowProps): boolean {
   return (
     a.row.id === b.row.id &&
     a.row.values === b.row.values &&
     a.row.comments === b.row.comments &&
+    sameCounts(a.row.cell_comments, b.row.cell_comments) &&
     a.row.page === b.row.page &&
     a.rowIndex === b.rowIndex &&
     a.place === b.place &&

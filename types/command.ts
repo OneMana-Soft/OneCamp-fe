@@ -75,6 +75,8 @@ export interface CommandResponse {
     preload_urls?: string[]
     /** What an answer that came later, over MQTT, is: a reminder that came due, or an app's answer. */
     kind?: "reminder" | "app"
+    /** The card sealed for the one person it is shown to (business/Cards): a press sends it back. None, nothing on it can be pressed. */
+    card_token?: string
 }
 
 export interface ExecuteCommandRequest {
@@ -89,12 +91,3 @@ export interface ExecuteCommandRequest {
     mentions?: Record<string, string>
 }
 
-export interface InteractRequest {
-    trigger_id: string
-    action_id: string
-    value?: string
-    command?: string
-    state?: Record<string, string>
-    channel_id?: string
-    dm_group_id?: string
-}

@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from "react"
 import { useSWRConfig } from "swr"
+import type { AxiosRequestConfig } from "axios"
 import axiosInstance from "@/lib/axiosInstance"
 import { useFetch } from "@/hooks/useFetch"
 import { projectStatusesKey as url } from "@/lib/projectStatusesKey"
@@ -18,10 +19,13 @@ export interface StatusInput {
  * A project's statuses, as options for pickers and board columns, and the
  * actions its admins use to change them. Without a project (or until it
  * loads) the options are the six built-in statuses, so nothing waits on it.
+ * `requestConfig` is the read's own, as useFetch's: a caller that draws
+ * `isError` itself passes OWN_ERRORS, so no toast says the failure again
+ * (New task's Status menu, DESIGN-REVIEWER-1, 9 Dec).
  */
-export function useProjectStatuses(projectId: string | undefined) {
+export function useProjectStatuses(projectId: string | undefined, requestConfig?: AxiosRequestConfig) {
   const key = projectId ? url(projectId) : ""
-  const { data, isLoading, mutate } = useFetch<{ data: OrderedStatuses }>(key, undefined, { revalidateOnFocus: false })
+  const { data, isLoading, isError, mutate } = useFetch<{ data: OrderedStatuses }>(key, undefined, { revalidateOnFocus: false }, requestConfig)
   const project = data?.data
   const options = useMemo(() => projectOptions(project), [project])
   // A rename, a new category or a delete rewrites the tasks in that status on
@@ -62,7 +66,11 @@ export function useProjectStatuses(projectId: string | undefined) {
     [projectId, mutate],
   )
 
-  return { project, options, isLoading, create, update, remove, reorder, refresh: mutate, refreshTasks,
+  return { project, options, isLoading,
+    // The project's statuses failed to read with nothing read before: the options are only the built-in six,
+    // so a picker says the failure (Try again is refresh), never offers those six as the project's.
+    isError: !!isError && !data,
+    create, update, remove, reorder, refresh: mutate, refreshTasks,
     // The client, for restoreService's restore: the lazy dialog may not import it itself (V-49).
     http: axiosInstance }
 }

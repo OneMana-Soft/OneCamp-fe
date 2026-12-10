@@ -21,7 +21,7 @@ vi.mock("next/navigation", () => ({
 }))
 // The Inbox reads the right panel (the reading pane): closed here.
 vi.mock("react-redux", () => ({ useDispatch: () => () => {}, useSelector: () => undefined }))
-vi.mock("@/services/unreadCache", () => ({ recountInbox: () => {} }))
+vi.mock("@/lib/activity/inboxRecount", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/activity/inboxRecount")>()), recountInbox: () => {} }))
 vi.mock("@/services/activityService", () => ({ markActivitySeen: async () => 0 }))
 // The From OneCamp AI group sits atop All too (V-577); its own test is components/ai/inboxNudges.
 vi.mock("@/components/ai/InboxNudges", () => ({ default: () => null }))

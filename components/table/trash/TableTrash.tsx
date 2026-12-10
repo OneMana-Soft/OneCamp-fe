@@ -6,7 +6,16 @@
 // views the reader may change (their own, and shared ones they manage), as
 // the API's trash lists them. A row comes back with its cells, its place and
 // its links whose other row is still there; a column with its cells and
-// links, which never left; a view as it was.
+// links, which never left; a view as it was. Its managers can also put the
+// whole table back to a time (RestoreToTime, a chunk of its own, drawn in the
+// trash's place while it's open). Its Versions part lists the table's named
+// versions (TableVersions, in the trash's own chunk: a chunk of its own copied
+// two dozen modules the trash already loads): a manager's put back to one is
+// that same RestoreToTime, at the version's time. One footer button switches
+// between the two parts ("Versions" in the trash, "Trash" in the versions), and
+// the title names the part that shows. It was a segmented control: its radix
+// radio group, in the trash's chunk, moved the app layout's chunk groups on
+// every route (MAIN 02:5x 3 Dec, W2's import-edge cut).
 
 import * as React from "react"
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog"
@@ -21,9 +30,24 @@ import { fieldKind } from "@/lib/fieldTypes/registry"
 import { fieldOrder } from "@/lib/tables/fieldOrder"
 import { cardTitle } from "@/lib/tables/formula"
 import { readTableTrash, restoreFromTrash, rowsText, type TableTrash as Trash, type TrashRow } from "@/lib/tables/ledger"
-import type { UndoOrder } from "@/lib/tables/undoOrder"
+import type { CellEdits } from "@/lib/tables/useCellCommit"
 import { VIEW_LAYOUTS } from "@/components/table/viewLayouts"
+import { TableVersions, type VersionParts } from "@/components/table/trash/TableVersions"
+import { lazyView } from "@/lib/lazy/lazyView"
 import type { TableField } from "@/services/tableService"
+
+// What changed since you looked (claude-sheets-02) rides in this chunk, drawn
+// once a table is open (lazyParts' ChangesPart). The trash's chunk already
+// reaches everything it needs but its own files, the history words and the
+// cell tags; a chunk of its own, or the presence part's, reached modules the
+// table's first load holds and re-cut the shared chunks of 72 routes (MAIN
+// 18:1x 6 Dec 2026). Opening the trash later finds its chunk loaded.
+export { default as ChangesSince } from "@/components/table/changes/ChangesSince"
+
+const TimePart = lazyView(() => import("@/components/table/trash/RestoreToTime"))
+
+/** The dialog's two parts: what was deleted, and the table's named versions. */
+export type TrashTab = "trash" | "versions"
 
 /** A deleted row's name: its primary field's value, else its number. Pure. */
 export function trashRowName(row: TrashRow, fields: TableField[]): string {
@@ -75,15 +99,27 @@ export function TableTrash({
   tableId,
   fields,
   canEdit = true,
-  write,
+  canManage = false,
+  tab = "trash",
+  versionParts,
+  commit,
   onClose,
   onRestored,
 }: {
   tableId: string
   fields: TableField[]
+  /** The part it opens on: "versions" from the table's More menu, "Version history". */
+  tab?: TrashTab
+  /** What the table page hands the Versions part from what it already loads (TableVersions' VersionParts). */
+  versionParts: VersionParts
   canEdit?: boolean
-  /** The table's undo order (the page's write): a Ctrl+Z pressed while a restore is on its way takes that restore (V-369). */
-  write: UndoOrder["write"]
+  /** The table's creator or a workspace admin: may put the whole table back to a time. */
+  canManage?: boolean
+  /**
+   * The page's edit path: its write, the table's undo order (a Ctrl+Z pressed while a restore is on its way takes that
+   * restore, V-369), and its toasts' Undo (the table put back to a time offers one).
+   */
+  commit: Pick<CellEdits, "write" | "undo">
   onClose: () => void
   onRestored: () => void
 }) {
@@ -92,8 +128,15 @@ export function TableTrash({
   const [failed, setFailed] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState<string | null>(null)
   const [more, setMore] = React.useState(false)
+  // true: a time picked in RestoreToTime; a version: that version's own time.
+  const [backToTime, setBackToTime] = React.useState<boolean | { at: string; name: string }>(false)
+  const [shown, setShown] = React.useState<TrashTab>(tab)
+  const [naming, setNaming] = React.useState(false)
+  const versions = shown === "versions"
 
+  // The trash is read when it shows: opened on its versions, it waits for its part.
   React.useEffect(() => {
+    if (versions) return
     let live = true
     readTableTrash(tableId)
       .then((t) => live && setTrash(t))
@@ -101,7 +144,7 @@ export function TableTrash({
     return () => {
       live = false
     }
-  }, [tableId])
+  }, [tableId, versions])
 
   const showMore = async () => {
     if (!trash || !trash.rows.length) return
@@ -119,7 +162,7 @@ export function TableTrash({
   const restore = async (what: Restoring, said: string) => {
     setBusy(busyKeyOf(what))
     try {
-      await write("restore", () => restoreFromTrash(tableId, what))
+      await commit.write("restore", () => restoreFromTrash(tableId, what))
       setTrash((t) =>
         t
           ? {
@@ -144,18 +187,81 @@ export function TableTrash({
   const views = trash?.views ?? []
   const everyRow: Restoring = { rows: rows.map((r) => r.id) }
   const empty = !!trash && rows.length === 0 && columns.length === 0 && views.length === 0
+  const timeOffered = canEdit && canManage
+  // Its code comes as the trash opens for a manager: a tap has no pointerenter or focus to warm it on (V-475).
+  React.useEffect(() => {
+    if (timeOffered) void TimePart.warm()
+  }, [timeOffered])
+  if (backToTime && timeOffered) {
+    return (
+      <TimePart.View
+        fallback={null}
+        render={(m) => (
+          <m.RestoreToTime
+            tableId={tableId}
+            from={typeof backToTime === "object" ? backToTime : undefined}
+            write={commit.write}
+            undo={commit.undo}
+            onClose={() => setBackToTime(false)}
+            onDone={() => {
+              onRestored()
+              onClose()
+            }}
+          />
+        )}
+      />
+    )
+  }
   return (
     <ResponsiveDialog
-      title="Trash"
-      description={canEdit ? "Rows, columns and views deleted from this table, newest first." : "Your views deleted from this table, newest first."}
+      title={versions ? "Version history" : "Trash"}
+      description={
+        versions
+          ? "Named moments of this table, newest first. Putting the table back to one keeps the history after it."
+          : canEdit
+            ? "Rows, columns and views deleted from this table, newest first."
+            : "Your views deleted from this table, newest first."
+      }
       onClose={onClose}
       wide
       footer={
-        <Button variant="secondary" onClick={onClose}>
-          Done
-        </Button>
+        <>
+          {/*
+            The switch to the other part. One button whose word flips, the footer's first, so a keyboard user's
+            focus stays on it after a switch (and a second press goes back); at a phone's width the sheet's
+            footer stacks it as a full-width 44px action, as it does the others.
+          */}
+          <Button variant="ghost" onClick={() => setShown(versions ? "trash" : "versions")}>
+            {versions ? "Trash" : "Versions"}
+          </Button>
+          {versions ? (
+            canEdit ? (
+              <Button variant="ghost" onClick={() => setNaming(true)}>
+                Name this moment
+              </Button>
+            ) : null
+          ) : timeOffered ? (
+            <Button variant="ghost" onClick={() => setBackToTime(true)}>
+              Put the table back to a time
+            </Button>
+          ) : null}
+          <Button variant="secondary" onClick={onClose}>
+            Done
+          </Button>
+        </>
       }
     >
+      {versions ? (
+        <TableVersions
+          tableId={tableId}
+          canEdit={canEdit}
+          canManage={canManage}
+          naming={naming}
+          onNamingDone={() => setNaming(false)}
+          onPutBack={timeOffered ? setBackToTime : undefined}
+          parts={versionParts}
+        />
+      ) : (
       <div data-table-trash="" className="max-h-[60vh] min-h-24 overflow-y-auto">
         {failed ? (
           <p role="alert" className="px-2 py-6 text-center text-ui text-danger-ink">
@@ -240,6 +346,7 @@ export function TableTrash({
           </>
         )}
       </div>
+      )}
     </ResponsiveDialog>
   )
 }

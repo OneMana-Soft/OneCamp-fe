@@ -1,29 +1,60 @@
 name: CI
 
 on:
+  # The weekly run and the Run workflow button are for a private copy (see
+  # "Where the jobs run"); in the public repository the weekly run skips
+  # every job.
+  schedule:
+    - cron: "30 21 * * 0"
+  workflow_dispatch:
   push:
     branches: [main, master, ai]
   pull_request:
     branches: [main, master, ai]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The event is part of the group, so a push run (all jobs skipped in a
+  # private copy) never cancels the weekly run on the same branch.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
+# Where the jobs run: the public repository runs every job on pushes and
+# pull requests, as before. A private copy runs Lint / Build / Unit only,
+# once a week (Sunday 21:30 UTC, on its default branch) and from the Run
+# workflow button; its pushes and pull requests skip every job, which uses
+# no minutes. Its runner minutes are a monthly allowance (2,000 on the
+# Free plan), and the e2e suite alone takes hours. Each job's `if` reads
+# github.event.repository.private and github.event_name.
+#
+# Timeouts: each job's longest recent green run plus about half again, so a
+# hung run stops instead of using up the allowance.
 jobs:
   lint-build-unit:
     name: Lint / Build / Unit
     # Pinned: the latest runner image is now Ubuntu 26.04; the build the e2e job runs is made on that job's Ubuntu.
     runs-on: ubuntu-24.04
+    # Public: pushes, pull requests and the button. Private: the weekly run
+    # and the button.
+    if: ${{ (!github.event.repository.private && github.event_name != 'schedule') || (github.event.repository.private && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}
+    # Green runs: 31-53 min (public, 6-20 Nov; the unit tests are most of
+    # it). A private run is estimated at ~85-95 min: the public unit step's
+    # 45.8 min on 3 workers (20 Nov) is ~137 worker-minutes, ~69 min on the
+    # private runner's 2, more as the 2 workers share 2 cores with vitest's
+    # own process and the suite grows, plus ~10 for install, lint and build.
+    # 150 is about that plus half, and one value for both (public minutes
+    # cost nothing).
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
       # No version here: the action reads package.json's packageManager, and refuses
       # a second version that differs from it ("Multiple versions of pnpm specified").
       - name: Setup pnpm
+        # The version is package.json's packageManager: a version here
+        # too stops the step ("Multiple versions of pnpm specified").
         uses: pnpm/action-setup@v4
 
       - name: Setup Node
@@ -43,14 +74,31 @@ jobs:
         # runtime/typecheck errors that get past the editor. Build is
         # also a prerequisite for `pnpm start` in the e2e job.
         run: pnpm build
+        env:
+          # The type check ("Running TypeScript") needs more heap than Node
+          # gives it by default. Node sizes its heap from the machine: about
+          # 2 GB on the 7 GB runner private repos get, about 4 GB on the
+          # 16 GB public runner. Measured 3 Dec 2026 with tsc on this
+          # tsconfig: out of heap at 2048, 3072 and 3584 MB, done at 4096 MB
+          # with 3.7 GB in use. 5632 MB is about 1.5 times that and leaves
+          # the runner room for the rest of the build. Next passes this on
+          # to its type-check worker and drops it for the page workers.
+          NODE_OPTIONS: --max-old-space-size=5632
 
       - name: Unit tests (vitest)
-        run: pnpm exec vitest --run
+        # vitest runs one worker per core less one: 3 on the public 4-core
+        # runner, but 1 on the private 2-core one, which would triple the
+        # step. A private run asks for 2 (and a floor of 1, which a larger
+        # runner's default floor would otherwise exceed). Each worker's heap
+        # stays under Node's ~2 GB default there, so two fit in 7 GB.
+        run: pnpm exec vitest --run ${{ github.event.repository.private && '--maxWorkers=2 --minWorkers=1' || '' }}
 
       # Stash the .next build so the e2e job can `pnpm start` against
       # the same compiled bundle without re-building. Cuts CI time in
-      # half for the e2e path.
+      # half for the e2e path. Only the browser jobs read it, and they run
+      # in the public repository only.
       - name: Cache .next for e2e job
+        if: ${{ !github.event.repository.private }}
         uses: actions/upload-artifact@v4
         with:
           name: next-build
@@ -70,6 +118,11 @@ jobs:
     # Pinned: the latest runner image is now Ubuntu 26.04, and Playwright 1.60 has no chromium for ubuntu26.04-x64.
     runs-on: ubuntu-24.04
     needs: lint-build-unit
+    if: ${{ !github.event.repository.private && github.event_name != 'schedule' }}
+    # Green runs: 97-111 min (public, 6 Nov); the full suite ran 164-174 min
+    # on 20 Nov and has grown since. 270 is 174 plus half: a run stopped by
+    # the cap skips the failure report upload below.
+    timeout-minutes: 270
     steps:
       - uses: actions/checkout@v4
       # pnpm's version comes from package.json's packageManager, as above.
@@ -124,3 +177,144 @@ jobs:
           name: playwright-report
           path: playwright-report
           retention-days: 7
+
+  calls-join:
+    name: Calls join (one peer connection)
+    # zoom-10: the join measured on the pinned LiveKit server, in Chromium,
+    # with the app's own room options (one peer connection) and with two;
+    # the run fails when a run joins on two or the one-connection join stops
+    # being a fraction of two's (scripts/fluidity/calls-budgets.json).
+    runs-on: ubuntu-24.04
+    if: ${{ !github.event.repository.private && github.event_name != 'schedule' }}
+    # Green runs: 1.6-1.8 min (1-2 Dec, the first one on a cold cache).
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.4"
+          cache: "pnpm"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Cache LiveKit server
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/livekit-server
+          key: livekit-server-${{ hashFiles('scripts/calls/harness/livekit.mjs') }}
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Measure the join
+        run: node scripts/calls/harness/join.mjs
+        env:
+          RUNS: "5"
+          OUT: test-results/calls-join.json
+      - name: Hold the join to its budgets
+        run: node scripts/calls/harness/joinBudget.mjs test-results/calls-join.json
+      - name: Upload the join's run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calls-join
+          path: |
+            test-results/calls-join.json
+            test-results/calls-join.livekit.log
+          retention-days: 14
+
+  calls-fluidity:
+    name: Calls green room (fluidity budgets)
+    # The green room's fluidity budgets (scripts/fluidity/calls-budgets.json,
+    # scenario calls-fixtures: renders and bytes enforced, times printed) on
+    # the bundle lint-build-unit already built, against the fixtures
+    # (scripts/fluidity/fakeApp.mjs answers the API inside the browser).
+    # run.mjs measures the scenario at each of its slowdowns and exits 1 on
+    # an enforced miss.
+    runs-on: ubuntu-24.04
+    needs: lint-build-unit
+    if: ${{ !github.event.repository.private && github.event_name != 'schedule' }}
+    # No green run yet (it waits on the build); 20 min as first set.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.4"
+          cache: "pnpm"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Restore .next from build job
+        uses: actions/download-artifact@v4
+        with:
+          name: next-build
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Hold the green room to its budgets
+        run: |
+          mkdir -p test-results
+          pnpm start -p 3171 > test-results/next-start.log 2>&1 &
+          for _ in $(seq 1 90); do curl -s -o /dev/null http://localhost:3171/ && break; sleep 1; done
+          curl -s -o /dev/null http://localhost:3171/ || { echo "next start never answered on 3171"; tail -20 test-results/next-start.log; exit 1; }
+          node scripts/fluidity/run.mjs --base http://localhost:3171 --only calls-fixtures --out test-results/fluidity
+      - name: Upload the green room's run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calls-fluidity
+          path: |
+            test-results/fluidity
+            test-results/next-start.log
+          retention-days: 14
+
+  tables-fluidity:
+    name: Tables at 10,000 and 100,000 rows (fluidity budgets)
+    # The tables' fluidity budgets (scripts/fluidity/tables-budgets.json,
+    # scenario tables: the grid's renders while it scrolls 10,000 rows
+    # enforced, times printed against their max) on the bundle
+    # lint-build-unit already built, against the fixtures' 13-field table at
+    # 10,000 and 100,000 rows (scripts/fluidity/fakeApp.mjs answers the API
+    # inside the browser), on a computer at 1x and a phone at 4x. run.mjs
+    # exits 1 on an enforced miss; a time is never enforced on a shared
+    # runner. airtable-16: the grid's published budgets, held where the
+    # calls' are.
+    runs-on: ubuntu-24.04
+    needs: lint-build-unit
+    if: ${{ !github.event.repository.private && github.event_name != 'schedule' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.4"
+          cache: "pnpm"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Restore .next from build job
+        uses: actions/download-artifact@v4
+        with:
+          name: next-build
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Hold the tables to their budgets
+        run: |
+          mkdir -p test-results
+          pnpm start -p 3171 > test-results/next-start.log 2>&1 &
+          for _ in $(seq 1 90); do curl -s -o /dev/null http://localhost:3171/ && break; sleep 1; done
+          curl -s -o /dev/null http://localhost:3171/ || { echo "next start never answered on 3171"; tail -20 test-results/next-start.log; exit 1; }
+          node scripts/fluidity/run.mjs --base http://localhost:3171 --only tables --out test-results/fluidity
+      - name: Upload the tables' run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tables-fluidity
+          path: |
+            test-results/fluidity
+            test-results/next-start.log
+          retention-days: 14

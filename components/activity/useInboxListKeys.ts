@@ -29,6 +29,8 @@ export interface InboxListKeys<E> {
   isUnread: (e: E) => boolean
   /** Marks a row read (true) or unread (false); without it, U does nothing. */
   setRead?: (e: E, read: boolean) => void
+  /** Snoozes a row (linear-45): asks until when; without it, H does nothing. */
+  onSnooze?: (e: E) => void
 }
 
 /** Focuses `key`'s row (its stretched control, else the row) and keeps it in view; false when it isn't drawn. */
@@ -45,8 +47,9 @@ export function focusRow(box: HTMLElement, key: string): boolean {
  * arrows) move through the rows, starting at the first from the page; while
  * the panel shows one of the list's rows it follows, opening the next row's
  * thread, task or event and marking it read, and a row it can't hold closes
- * it. U marks the focused row read, or unread again. Never while typing, in a
- * menu or a dialog, or while the list is out of sight (another tab).
+ * it. U marks the focused row read, or unread again; H snoozes it (linear-45).
+ * Never while typing, in a menu or a dialog, or while the list is out of sight
+ * (another tab).
  *
  * Rows carry data-feed-key; J and K focus the row's [data-row-link], and a
  * row with nothing to open takes focus itself (tabIndex -1).
@@ -58,7 +61,7 @@ export function useInboxListKeys<E>(opts: InboxListKeys<E>): void {
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { box: boxRef, entries, keyOf, pane, targetOf, isUnread, setRead } = now.current
+      const { box: boxRef, entries, keyOf, pane, targetOf, isUnread, setRead, onSnooze } = now.current
       const el = boxRef.current
       if (!el || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || goArmed()) return
       const t = e.target instanceof Element ? e.target : null
@@ -89,11 +92,14 @@ export function useInboxListKeys<E>(opts: InboxListKeys<E>): void {
         } else pane.close()
         return
       }
-      if ((k === "u" || k === "U") && inList && focused && setRead) {
-        const entry = entries.find((x) => keyOf(x) === focused)
-        if (!entry) return
+      const onRow = inList && focused ? entries.find((x) => keyOf(x) === focused) : undefined
+      if (!onRow) return
+      if ((k === "u" || k === "U") && setRead) {
         e.preventDefault()
-        setRead(entry, isUnread(entry))
+        setRead(onRow, isUnread(onRow))
+      } else if ((k === "h" || k === "H") && onSnooze) {
+        e.preventDefault()
+        onSnooze(onRow)
       }
     }
     document.addEventListener("keydown", onKey)

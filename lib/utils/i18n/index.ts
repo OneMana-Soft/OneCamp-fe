@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 import i18n from "i18next";
-import { initReactI18next } from "react-i18next";
 import enLang from "./locales/en/en.json"
 
 // The app's words, read through this module only (languages.test.ts): it sets
@@ -9,7 +8,7 @@ import enLang from "./locales/en/en.json"
 // (fluid-15). English comes with them; the rest: ./languages.
 
 /** The app's words, for a component: set up before they can be read. */
-export { useTranslation } from "react-i18next";
+export const useTranslation = () => (useSyncExternalStore(onLanguage, language, language), { t: i18n.t });
 
 const language = () => i18n.language;
 const onLanguage = (f: () => void) => (i18n.on("languageChanged", f), () => i18n.off("languageChanged", f));
@@ -18,7 +17,7 @@ const onLanguage = (f: () => void) => (i18n.on("languageChanged", f), () => i18n
 export const useWord = (key: string, fallback: string): string =>
     useSyncExternalStore(onLanguage, language, language) && key ? i18n.t(key, { defaultValue: fallback }) : fallback;
 
-i18n.use(initReactI18next).init({
+i18n.init({
     resources: { en: { translation: enLang } },
     fallbackLng: "en",
     lng: "en",

@@ -15,6 +15,11 @@ import type { StatusOption } from "@/lib/taskStatus"
 import { cellKey } from "@/lib/board/lanes"
 import { createSelectionStore } from "@/lib/listSelection"
 import type { TaskInfoInterface } from "@/types/task"
+import { loadMenuOnDemand } from "@/components/ui/menuOnDemandLazy"
+
+// The menus' code is in before the first press: a press made earlier is kept
+// and opens the menu when the code lands (components/ui/menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 const todo: StatusOption = { value: "todo", label: "To do", category: "todo", custom: false, color: "" }
 const done: StatusOption = { value: "done", label: "Done", category: "done", custom: false, color: "" }
@@ -292,6 +297,51 @@ describe("moving a card from the keyboard", () => {
     key("Enter")
     document.removeEventListener("keydown", listKeys)
     expect(listKeys).not.toHaveBeenCalled()
+  })
+
+  // One who may change only a part of a task (QA: its status) moves it between columns but not within one: a drop
+  // canDrop refuses goes back and saves nothing (jira-14, lib/board/moveInto mayDrop).
+  it("puts back a drop the person may not make, and makes the rest", () => {
+    const onMove = vi.fn()
+    const canDrop = vi.fn((_t: unknown, from: { column: string }, to: { column: string }) => from.column !== to.column)
+    const { container } = board({ columns: { todo: many(3), inProgress: many(2, "inProgress"), done: [] }, visible: [todo, inProgress, done], onMove, canDrop })
+    const card = (id: string) => container.querySelector<HTMLElement>(`[data-task-id="${id}"]`)!
+    const key = (key: string) => act(() => void fireEvent.keyDown(document.activeElement ?? document.body, { key }))
+    act(() => card("t-todo-0").focus())
+    key(" ")
+    key("ArrowDown")
+    key(" ")
+    expect(canDrop).toHaveBeenCalledWith(expect.objectContaining({ task_uuid: "t-todo-0" }), { lane: "", column: "todo" }, { lane: "", column: "todo" })
+    expect(onMove).not.toHaveBeenCalled()
+    expect(screen.getByText("Put back where it was.")).toBeTruthy()
+    expect(container.querySelector('[data-column="todo"] [data-task-id]')!.getAttribute("data-task-id")).toBe("t-todo-0")
+    act(() => card("t-todo-0").focus())
+    key(" ")
+    key("ArrowRight")
+    key(" ")
+    expect(onMove).toHaveBeenCalledTimes(1)
+    expect(card("t-todo-0").closest("[data-column]")!.getAttribute("data-column")).toBe("inProgress")
+  })
+
+  // A place is a change of the task: QA's drop into another column keeps the card's rank (controllers/Task MoveTask),
+  // so the board shows it where the server puts it, not where it was let go; one who may change it lands it there.
+  it("puts a card that keeps its place where its rank puts it, and the rest where they are let go", () => {
+    for (const keeps of [true, false]) {
+      const onMove = vi.fn()
+      const ranked = (i: number, status: string, task_rank: number) => ({ ...task(i, status), task_rank })
+      const columns = { todo: [ranked(0, "todo", 3000)], inProgress: [ranked(0, "inProgress", 1024), ranked(1, "inProgress", 2048)] }
+      const { container } = board({ columns, visible: [todo, inProgress], onMove, keepsPlace: () => keeps })
+      const key = (key: string) => act(() => void fireEvent.keyDown(document.activeElement ?? document.body, { key }))
+      act(() => container.querySelector<HTMLElement>('[data-task-id="t-todo-0"]')!.focus())
+      key(" ")
+      key("ArrowRight")
+      key(" ")
+      const order = [...container.querySelectorAll('[data-column="inProgress"] [data-task-id]')].map((c) => c.getAttribute("data-task-id"))
+      const at = keeps ? 2 : 0
+      expect(order.indexOf("t-todo-0")).toBe(at)
+      expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ task_uuid: "t-todo-0" }), expect.objectContaining({ column: "inProgress", index: at }))
+      cleanup()
+    }
   })
 
   it("leaves a card that can't be moved where it is", () => {

@@ -8,6 +8,7 @@ import { GetEndpointUrl } from "@/services/endPoints"
 import { setGroupChatReplyTarget } from "@/store/slice/groupChatSlice"
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText"
 import type { ChatInfo } from "@/types/chat"
+import { rowIds } from "@/lib/conversation/rowIds"
 
 interface ChatMessageProps {
   chatInfo: ChatInfo
@@ -45,7 +46,8 @@ export const GroupChatMessage = ({ updatePost, grpId, chatInfo, addReaction, rem
       mediaGetUrl={GetEndpointUrl.GetGroupChatMedia + "/" + grpId}
       source={{ srcKey: "grpChat", srcRef: grpId }}
       rightPanelConfig={{ chatMessageUUID: chatInfo.chat_uuid, groupUUID: grpId, chatUUID: "", channelUUID: "", postUUID: "", taskUUID: "", docUUID: "" }}
-      hoverOptionsConfig={{ groupUUID: grpId, chatMessageID: chatInfo.chat_uuid }}
+      // Its ids by the one rule a thread panel's root names its message by too (lib/conversation/rowIds).
+      hoverOptionsConfig={rowIds({ kind: "group", id: grpId }, chatInfo.chat_uuid)}
       isAdmin={isAdmin}
       addReaction={addReaction}
       removeReaction={removeReaction}

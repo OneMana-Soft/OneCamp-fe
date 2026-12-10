@@ -1,7 +1,7 @@
 "use client"
 
 import { useParams } from "next/navigation"
-import { ChatView } from "@/components/views/ChatView"
+import { DmConversation } from "@/components/conversation/DmConversation"
 import { ConversationView, useDmConversation } from "@/components/conversation/ConversationView"
 
 export default function Page() {
@@ -10,7 +10,7 @@ export default function Page() {
     const conversation = useDmConversation(chatId)
     return (
         <ConversationView conversation={conversation}>
-            <ChatView chatId={chatId} />
+            <DmConversation chatId={chatId} />
         </ConversationView>
     )
 }

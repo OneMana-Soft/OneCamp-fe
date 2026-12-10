@@ -9,6 +9,7 @@ export enum BoardsGet {
     GetBoardList = "/board/getBoardList",
     GetBoardPermissions = "/board/getBoardPermissions",
     GetBoardAttachment = "/board/getBoardAttachment",
+    GetBoardSnapshot = "/board/getBoardSnapshot",
     GetBoardSnapshots = "/board/getBoardSnapshots",
     GetBoardViewers = "/board/getViewers",
     GetFrameNotes = "/board/getFrameNotes",
@@ -28,6 +29,7 @@ export enum BoardsPost {
     BoardCommentMention = "/board/commentMention",
     BoardCommentDelete = "/board/commentDelete",
     RestoreBoardSnapshot = "/board/restoreBoardSnapshot",
+    CopyBoardSnapshot = "/board/copyBoardSnapshot",
     RecordBoardView = "/board/recordView",
     SaveFrameNote = "/board/saveFrameNote",
 }

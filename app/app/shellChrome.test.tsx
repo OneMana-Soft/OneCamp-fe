@@ -95,6 +95,20 @@ describe("sheets beside the page", () => {
     expect(read("components/split/Seam.tsx")).toMatch(/className=\{cn\("shell-seam"/)
   })
 
+  // V-1272: sized in a passive effect, after the frame was drawn, the panel
+  // showed its title in a 0px panel off the right edge for a frame or more,
+  // and the sheet beside it narrowed under the reader a frame later.
+  it("gives the right panel its width before the frame is drawn, in the commit that puts its content in", () => {
+    expect(LAYOUT).toMatch(/useLayoutEffect\(\(\) => \{\s*const panel = rightPanelRef\.current;\s*if \(panel\) \{\s*if \(rightPanelState\.isOpen\) \{\s*panel\.resize\(rightOpenSize\(groupWidthRef\.current\)\);/)
+    expect(LAYOUT).not.toMatch(/useEffect\(\(\) => \{\s*const panel = rightPanelRef\.current;/)
+  })
+
+  // V-1272 on wZ39w: reduced motion gives every property a 0.01ms transition,
+  // flex-grow too, so the panel drew its first frame at 0px beside its title.
+  it("keeps a panel's size out of reduced motion's transitions", () => {
+    expect(read("app/globals.css")).toMatch(/transition-duration: 0\.01ms !important;[\s\S]{0,300}?\[data-panel\] \{ transition-property: none !important; \}/)
+  })
+
   it("marks the split view the keys act on with the brand top edge, not a 2px inset bar", () => {
     expect(SPLIT).toMatch(/active && "shell-sheet-focused"/)
     expect(SPLIT + LAYOUT).not.toMatch(/shadow-\[inset_0_2px/)
@@ -104,6 +118,8 @@ describe("sheets beside the page", () => {
   it("enters on transform and never animates a width", () => {
     const css = read("app/globals.css")
     expect(css).toMatch(/@keyframes shell-panel-in \{ from \{ opacity: 0; transform: translateX\(16px\); \} \}/)
+    // Held only before it starts: a transform kept after it makes the sheet the box of what's fixed in it.
+    expect(css).toMatch(/\.shell-panel-sheet \{\s*animation: shell-panel-in 240ms [^;]* backwards;/)
   })
 })
 

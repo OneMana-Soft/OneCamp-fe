@@ -1,7 +1,7 @@
 {
   "about": [
     "The calls' fluidity budgets (calls A5, CALLS-11): an instant call's green room opened from Home. surfaces.mjs --only calls on a production build against the fake server side, its fixtures turning calls on, on a computer at 1x and a phone at 4x (CALLS-LEAD, 21 Oct 2026; the step is FLUIDITY-LEAD's, fluid-12).",
-    "measured is the median of 5 runs on beta 6c2bb4cad, every run BUSY (load 23 to 30 while the workstation ran other gates): times are provisional until a quiet rerun. Joining, to the first remote frame, needs a call server and is the perf harness's (design/calls-vs-zoom/perf-harness/join.mjs), not this run's.",
+    "measured is the median of 5 runs on beta 6c2bb4cad, every run BUSY (load 23 to 30 while the workstation ran other gates): times are provisional until a quiet rerun. Joining, to the first remote frame, needs a call server and is the join harness's (scripts/calls/harness/join.mjs, held by joinBudget.mjs in CI's calls-join job), not this run's: its rows name the harness in measuredBy and carry no scenario, so surfaces.mjs never reads them.",
     "Renders and bytes are enforced; times are printed against their max until they hold on a quiet P-core slot. Never raise a max to make a run pass."
   ],
   "budgets": {
@@ -27,6 +27,34 @@
       "source": "Script on the wire from Home until the green room can start a call, KB as served. Beta 6c2bb4cad on fixtures, 21 Oct 2026, median of 5: 364 at 1x on a computer, 359 at 4x on a phone. Target: the call's own code, about 170 KB (A5's lean call route, PM-5)",
       "cpu1": { "max": 385, "target": 170, "measured": 364 },
       "cpu4": { "max": 380, "target": 170, "measured": 359 },
+      "enforce": true
+    },
+    "joinFirstFrameP50Ms": {
+      "measuredBy": "scripts/calls/harness/join.mjs",
+      "owner": "A5",
+      "source": "The app's own room options on Chromium (callRoomOptions with onePeerConnection's answer) joining the pinned LiveKit v1.11.0 --dev on 127.0.0.1: the joiner's token in hand to the first frame of the other person's camera, the median of the runs. CALLS-LEAD-194, quiet run 22:40 1 Dec 2026 under MAIN's PAUSE (load 7.39 -> 6.50, 7 runs per variant, app on one peer connection in 7/7), at 948966312: p50 290.4 ms, p95 298.1 ms; two connections p50 1122.1, p95 1167. Reported, not enforced (MAIN, 1 Dec)",
+      "cpu1": { "max": 400, "target": 400, "measured": 290.4 },
+      "enforce": false
+    },
+    "joinFirstFrameP95Ms": {
+      "measuredBy": "scripts/calls/harness/join.mjs",
+      "owner": "A5",
+      "source": "As joinFirstFrameP50Ms, the 95th percentile of the runs (nearest rank: the slowest of five or seven). CALLS-LEAD-194, quiet run 22:40 1 Dec 2026 under MAIN's PAUSE (load 7.39 -> 6.50, 7 runs per variant, app on one peer connection in 7/7), at 948966312: p50 290.4 ms, p95 298.1 ms; two connections p50 1122.1, p95 1167. Reported, not enforced (MAIN, 1 Dec)",
+      "cpu1": { "max": 500, "target": 500, "measured": 298.1 },
+      "enforce": false
+    },
+    "joinRunsOffOnePc": {
+      "measuredBy": "scripts/calls/harness/join.mjs",
+      "owner": "A5",
+      "source": "The app's runs that joined on more than one peer connection (the RTCPeerConnections the joiner's page created, counted by an init script before any page script). None, in every run: enforced from day one, so a livekit-client upgrade, the server probe (lib/calls/onePeerConnection) or the room options (components/livekit/roomOptions) losing the one-connection join fails CI. CALLS189-Z10, 26 Nov 2026: 0 of 7, provisional, BUSY (load 31 to 35; every two-connection run made 2)",
+      "cpu1": { "max": 0, "target": 0, "measured": 0 },
+      "enforce": true
+    },
+    "joinOnePcRatio": {
+      "measuredBy": "scripts/calls/harness/join.mjs",
+      "owner": "A5",
+      "source": "The app's median first frame over the two-connection median in the same run on the same machine: 0.33 on 18 Oct (405 / 1235, design/calls-vs-zoom/perf-data/onepc-2026-10-18.json). Enforced from day one at 0.6, because a ratio holds on a busy machine where the times don't. CALLS189-Z10, 26 Nov 2026: 0.27 (305.8 / 1132.2), provisional, BUSY (7 runs a variant, load 31 to 35)",
+      "cpu1": { "max": 0.6, "target": 0.33, "measured": 0.27 },
       "enforce": true
     }
   }

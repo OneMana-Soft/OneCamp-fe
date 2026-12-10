@@ -36,6 +36,7 @@ import { Paperclip, Type } from "@/lib/icons";
 import { ClipButton } from "@/components/clips/ClipButton";
 import { LucideIcon } from "lucide-react";
 import {EmojiReactionPicker} from "@/components/minimal-tiptap/components/emoji-reaction/reaction-picker";
+import { lookIn } from "@/lib/emoji/customEmojiLoader";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useEditorState } from "@tiptap/react";
 import { CHAT_COMMANDS, maybeDispatchSlashCommand, extractSlashCommandFromEditor, commandSurfaceOf, COMMAND_POST, type CommandPost } from "@/components/minimal-tiptap/extensions/slash-command/slashCommand";
@@ -783,10 +784,13 @@ const StaticRichText = React.forwardRef<HTMLDivElement, { html: string; classNam
             if (userUUID) dispatch(openUI({ key: "otherUserProfile", data: { userUUID } }));
         }, [dispatch]);
         const mentionHover = useProfileHoverWithin('span[data-type="mention"]', mentionHoverUUID);
+        // A `:name:` may be the workspace's own emoji (chat B25b): drawn over the words.
+        const body = React.useRef<HTMLDivElement>(null);
+        React.useEffect(() => { if (body.current) lookIn(body.current) }, [safe]);
         return (
             <div ref={ref} className={cn("flex w-full flex-col overflow-hidden", className)}>
                 <div className={cn("minimal-tiptap-editor overflow-y-auto outline-none", contentClassName)}>
-                    <div className="ProseMirror static-rich focus:outline-none" onClick={onClick} {...mentionHover} dangerouslySetInnerHTML={{ __html: safe }} />
+                    <div ref={body} className="ProseMirror static-rich focus:outline-none" onClick={onClick} {...mentionHover} dangerouslySetInnerHTML={{ __html: safe }} />
                 </div>
             </div>
         );

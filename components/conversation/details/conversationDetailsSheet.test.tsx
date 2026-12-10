@@ -13,6 +13,9 @@ import { Provider } from "react-redux"
 const person = (user_uuid: string, user_name: string) => ({ user_uuid, user_name, user_profile_object_key: "" })
 let present = [person("me", "Sam Rivera"), person("maya", "Maya Chen"), person("jonas", "Jonas Weber")]
 let groupName = ""
+// UX review A27: the people's read failing, set by the test that needs it.
+let peopleFail = false
+const retryPeople = vi.fn()
 const CHOICES = [
   { share: "none", messages: 0, replies: 0, shared: 0, capped: false, cap: 5000 },
   { share: "day", messages: 0, replies: 0, shared: 0, capped: false, cap: 5000 },
@@ -25,6 +28,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: toasted }), toas
 vi.mock("@/lib/swrMutate", () => ({ appMutate: (k: unknown) => { mutated(k); return Promise.resolve() }, patchCached: () => {}, dataToSeed: () => undefined }))
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) => {
+    if (url.includes("getDmParticipants") && peopleFail) return { data: undefined, isLoading: false, isError: new Error("500"), mutate: retryPeople }
     if (url.includes("getDmParticipants")) return { data: { data: { dm_grouping_id: "grp1", dm_name: groupName || undefined, dm_participants: present } }, isLoading: false, mutate: () => {} }
     if (url.includes("share-choices")) return { data: { data: CHOICES }, isLoading: false, mutate: () => {} }
     if (url.includes("usersListWhoDontBelongToTheDM")) return { data: { users: [person("priya", "Priya Shah"), person("ali", "Ali Khan")] }, isLoading: false, mutate: () => {} }
@@ -71,6 +75,8 @@ afterEach(() => {
   cleanup()
   present = [person("me", "Sam Rivera"), person("maya", "Maya Chen"), person("jonas", "Jonas Weber")]
   groupName = ""
+  peopleFail = false
+  retryPeople.mockReset()
   push.mockReset()
   toasted.mockClear()
   mutated.mockClear()
@@ -308,5 +314,16 @@ describe("a group's details's close focus (V-829)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(store.getState().ui.editDmMember.isOpen).toBe(false)
     await waitFor(() => expect(document.activeElement).toBe(opener))
+  })
+})
+
+describe("a conversation's people, when they can't be read", () => {
+  // UX review A27: a failed read drew an empty list under "People".
+  it("says it couldn't load them, with Try again", () => {
+    peopleFail = true
+    sheet()
+    expect(within(section(/People/)).getByText("Couldn't load its people")).toBeTruthy()
+    fireEvent.click(within(section(/People/)).getByRole("button", { name: /Try again/ }))
+    expect(retryPeople).toHaveBeenCalledTimes(1)
   })
 })

@@ -13,16 +13,11 @@ import { Button } from "@/components/ui/button"
 import { Bell, BellOff, Headphones, X } from "@/lib/icons"
 import { cn } from "@/lib/utils/helpers/cn"
 import { NotificationType } from "@/types/channel"
+import { NOTIFICATION_CHOICES } from "@/lib/conversation/notificationChoices"
 import { ChatFace } from "@/components/message/chatFace"
 
 /** A header's icon button (design v3 chat, C01): 28px, ink-3 going to ink. */
 export const HEADER_ICON = "size-7 rounded-md p-0 text-ink-3 hover:bg-hover hover:text-ink data-[state=open]:bg-press data-[state=open]:text-ink [&_svg]:size-4"
-
-export const NOTIFICATION_CHOICES: { value: string; label: string }[] = [
-    { value: NotificationType.NotificationAll, label: "Everything" },
-    { value: NotificationType.NotificationMention, label: "Mentions and threads you're in" },
-    { value: NotificationType.NotificationBlock, label: "Nothing (muted)" },
-]
 
 /**
  * Notifications as a menu (C04), never a bell that changes the level each time

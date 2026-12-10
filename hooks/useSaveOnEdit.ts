@@ -1,6 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
+
+/** The edit to call from the field's change handler, and cancel() to drop the one waiting. */
+export type SaveOnEdit<T> = ((value: T) => void) & {
+  /** Drops the edit waiting, unsaved, if `which` says it is the one (Escape on a subtask's name); any, without. */
+  cancel: (which?: (value: T) => boolean) => void
+}
 
 /**
  * Saves what the person changed, once they pause: call the returned edit(value)
@@ -18,9 +24,10 @@ import { useCallback, useEffect, useRef } from "react"
  *
  * An edit still waiting when the component goes (the panel closed) or moves
  * to another `key` (the next task) is saved then, with the save it was made
- * with, so it lands on the task it was made for.
+ * with, so it lands on the task it was made for. One undone (Escape puts a
+ * subtask's name back, UXA2-2) is cancelled: never saved.
  */
-export function useSaveOnEdit<T>(save: (value: T) => void, { delay = 500, key }: { delay?: number; key?: string } = {}): (value: T) => void {
+export function useSaveOnEdit<T>(save: (value: T) => void, { delay = 500, key }: { delay?: number; key?: string } = {}): SaveOnEdit<T> {
   const latest = useRef(save)
   useEffect(() => {
     latest.current = save
@@ -38,12 +45,23 @@ export function useSaveOnEdit<T>(save: (value: T) => void, { delay = 500, key }:
 
   useEffect(() => () => flush(), [key, flush])
 
-  return useCallback(
-    (value: T) => {
-      pending.current = { value, save: latest.current }
-      if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(flush, delay)
-    },
+  return useMemo(
+    () =>
+      Object.assign(
+        (value: T) => {
+          pending.current = { value, save: latest.current }
+          if (timer.current) clearTimeout(timer.current)
+          timer.current = setTimeout(flush, delay)
+        },
+        {
+          cancel: (which?: (value: T) => boolean) => {
+            if (!pending.current || (which && !which(pending.current.value))) return
+            pending.current = null
+            if (timer.current) clearTimeout(timer.current)
+            timer.current = null
+          },
+        },
+      ),
     [delay, flush],
   )
 }

@@ -82,6 +82,8 @@ describe("a project's triage settings", () => {
     setup()
     const dialog = await screen.findByRole("dialog", { name: /Triage/ })
     expect(dialog.textContent).toMatch(/form/)
+    // Every door is named, the mail door too (CR-522 N2).
+    expect(dialog.textContent).toMatch(/GitHub issues, chats, mail\)/)
   })
 
   it("say the server's words when its policies can't be read (a member's 403), with no switch to press", async () => {

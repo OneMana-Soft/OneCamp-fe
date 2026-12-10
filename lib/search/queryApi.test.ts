@@ -97,3 +97,10 @@ describe("a call's lines", () => {
     expect(a.page.map((r) => r.transcript?.transcript_id)).toEqual(["live", "zero"])
   })
 })
+
+// asana-13: a saved search is asked for by its id, run as the reader.
+describe("a saved search's request", () => {
+  it("carries the view beside the text it reads as", () => {
+    expect(querySearchRequest("status:done", "all", "best", null, undefined, "v1")).toEqual({ q: "status:done", view: "v1", zone: "Asia/Kolkata" })
+  })
+})

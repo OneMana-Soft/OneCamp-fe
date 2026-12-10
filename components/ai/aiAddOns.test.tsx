@@ -10,6 +10,8 @@ pinTestClock()
 // offered only while AI is on. The surfaces get them through the AI edition's
 // own lines in lib/addOns/messages.ts and attachments.ts, as the app does
 // (the tests' setup otherwise draws surfaces with none).
+// Who may add a customer request (hooks/useIsMember) reads the signed-in profile: nobody here, so no request row.
+vi.mock("@/hooks/useIsMember", () => ({ useIsMember: () => false, useMemberId: () => null }))
 vi.mock("@/lib/addOns/messages", () => vi.importActual("@/lib/addOns/messages"))
 vi.mock("@/lib/addOns/attachments", () => vi.importActual("@/lib/addOns/attachments"))
 

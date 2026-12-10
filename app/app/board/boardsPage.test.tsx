@@ -1,15 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 const LAUNCH_RETRO = [{ board_uuid: "b0a10000-0000-4000-8000-000000000001", board_title: "Launch retro", board_private: false, board_updated_at: "" }]
 let boards: typeof LAUNCH_RETRO = LAUNCH_RETRO
 // Each list read the page asks for, and what it answers: the boards, or a failure the test sets.
 const asked: string[] = []
 let failure: { response: { status: number } } | undefined
+// A page's answer by its address, the same object each time it's read, as SWR's cache gives it.
+let answer: (url: URL) => { boards: typeof LAUNCH_RETRO; count?: number } = () => ({ boards })
+const answered = new Map<string, unknown>()
+const retry = vi.fn()
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) => {
     if (url.startsWith("/board/getBoardList")) asked.push(url)
-    return { data: failure ? undefined : { data: { boards } }, isLoading: false, isError: failure, mutate: vi.fn() }
+    if (failure) return { data: undefined, isLoading: false, isError: failure, mutate: retry }
+    if (!answered.has(url)) answered.set(url, { data: answer(new URL(url, "http://x")) })
+    return { data: answered.get(url), isLoading: false, isError: undefined, mutate: retry }
   },
 }))
 // The search answers at once, so a test need not wait out the debounce.
@@ -32,6 +38,8 @@ afterEach(() => {
   boards = LAUNCH_RETRO
   asked.length = 0
   failure = undefined
+  answer = () => ({ boards })
+  answered.clear()
   address = ""
   push.mockReset()
   replace.mockReset()
@@ -164,5 +172,49 @@ describe("the boards list, filtered (miro-46 1 and 3)", () => {
     render(<BoardsPage />)
     expect(replace).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy()
+  })
+})
+
+describe("the boards list, more than a page of it (UX review A28b)", () => {
+  // 130 boards in pages of 60: the second page starts with one the first ended on (a board moved while paging).
+  const named = (n: number) => ({ board_uuid: `b0a10000-0000-4000-8000-${String(n).padStart(12, "0")}`, board_title: `Board ${n}`, board_private: false, board_updated_at: "" })
+  const pageOf = (url: URL) => {
+    const i = Number(url.searchParams.get("pageIndex"))
+    const from = i === 0 ? 1 : i * 60
+    const to = Math.min(130, (i + 1) * 60)
+    return { boards: Array.from({ length: to - from + 1 }, (_, k) => named(from + k)), count: 130 }
+  }
+  const shown = () => screen.getAllByRole("link").filter((a) => /Board \d+/.test(a.textContent ?? "")).length
+
+  it("shows the first page, and Show more adds the next until the count is shown, each board once", async () => {
+    answer = pageOf
+    render(<BoardsPage />)
+    expect(screen.getByText("130 boards")).toBeTruthy()
+    expect(shown()).toBe(60)
+    // The later pages' piece loads on the first press (components/board/boardsMore): the first screen reads one page.
+    expect(new Set(asked.map((u) => new URL(u, "http://x").searchParams.get("pageIndex")))).toEqual(new Set(["0"]))
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }))
+    await waitFor(() => expect(shown()).toBe(120))
+    expect(lastAsked()).toEqual({ pageSize: "60", pageIndex: "1" })
+    fireEvent.click(await screen.findByRole("button", { name: "Show more" }))
+    await waitFor(() => expect(shown()).toBe(130))
+    expect(lastAsked()).toEqual({ pageSize: "60", pageIndex: "2" })
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
+  })
+
+  it("starts again from the first page when the search changes", async () => {
+    answer = pageOf
+    render(<BoardsPage />)
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }))
+    await waitFor(() => expect(shown()).toBe(120))
+    asked.length = 0
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search boards" }), { target: { value: "Board" } })
+    expect(asked.map((u) => new URL(u, "http://x").searchParams.get("pageIndex"))).not.toContain("1")
+    expect(shown()).toBe(60)
+  })
+
+  it("offers no Show more when the first page holds them all", () => {
+    render(<BoardsPage />)
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
   })
 })

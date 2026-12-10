@@ -164,6 +164,17 @@ const NOT_A_READ = new Map<string, string>([
   // A part whose code couldn't come (lib/lazy/lazyPart): a chunk the browser fetched, which raises no toast. Marked
   // as saying a read, it would take back a toast for a read that failed beside it, so that read went unsaid.
   ["components/ui/part-retry.tsx", "a part's code that couldn't come, not a read"],
+  // The same for a chart's code (components/charts/chartRoom's ChartFailed, the one failed room of svgChartPart and
+  // scatterPart): its room says so itself, since PartRetry and PieceUnavailable each cost every chart's chunk a re-cut
+  // (PieceUnavailable's row also brings the shared core).
+  ["components/charts/chartRoom.tsx", "a chart's code that couldn't come, not a read"],
+  // The same for the share dialogs' Invite row (V-1515, components/dialog/shareParts' InviteRow): the box says its
+  // code couldn't come, in a file of its own so shareParts.tsx stays under this guard.
+  ["components/dialog/shareInviteUnavailable.tsx", "the Invite row's code that couldn't come, not a read"],
+  // A guest's move of a booking (UX review A27, MAIN CR 4907): the picker's times are a public read (services/publicApi
+  // publicCall), which raises no toast, so the picker's own words are the one saying; the app's error state would cost
+  // the guest's page its toast and load-failure code for a toast that never comes.
+  ["components/booking/MoveBooking.tsx", "a guest's public read (services/publicApi publicCall) raises no toast, so the picker's own words are the one saying"],
 ])
 
 // A read made quiet: OWN_ERRORS, its suppressErrorToast, or a makeRequest request's own `quiet: true` (hooks/usePost.ts

@@ -21,7 +21,7 @@ vi.mock("@/services/agentService", async (orig) => ({
 }))
 
 import { AgentEditDialog } from "@/components/admin/AgentEditDialog"
-import { createAgent, draftAgent, updateAgent } from "@/services/agentService"
+import { createAgent, draftAgent, listAgentSkills, updateAgent } from "@/services/agentService"
 
 afterEach(() => {
   cleanup()
@@ -260,5 +260,19 @@ describe("the agent editor", () => {
         expect(r.className).not.toContain("border-primary")
       }
     }
+  })
+})
+
+describe("the agent editor's skills, when the library can't be read", () => {
+  // UX review A27: a failed read set no skills, so the agent's attached ones went without a word.
+  it("says it couldn't load them, with Try again that reads them again", async () => {
+    vi.mocked(listAgentSkills).mockRejectedValueOnce(new Error("Network Error"))
+    render(<AgentEditDialog agent={null} open onClose={() => {}} onSaved={() => {}} />)
+    toStep(2)
+    expect(await screen.findByText("Couldn't load the skills")).toBeTruthy()
+    vi.mocked(listAgentSkills).mockResolvedValueOnce([{ id: "s1", name: "Release notes", body: "" }] as never)
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }))
+    await waitFor(() => expect(screen.queryByText("Couldn't load the skills")).toBeNull())
+    expect(screen.getByText("Release notes")).toBeTruthy()
   })
 })

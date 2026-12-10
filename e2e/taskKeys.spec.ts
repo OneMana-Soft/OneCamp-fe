@@ -172,7 +172,12 @@ for (const theme of ["light", "dark"] as const) {
       await expect(panel.getByRole("button", { name: "Copy task link" })).toBeHidden()
       await expect(panel.getByRole("link", { name: "Open the full page" })).toBeHidden()
       await panel.getByRole("button", { name: "More task actions" }).click()
-      await expect(page.getByRole("menuitem")).toHaveText(["Copy link", "Open the full page"])
+      // Each item by its name: Copy link's key hint is drawn beside it, aria-hidden, and named by aria-keyshortcuts.
+      const items = page.getByRole("menuitem")
+      await expect(items).toHaveCount(2)
+      await expect(items.nth(0)).toHaveAccessibleName("Copy link")
+      await expect(items.nth(0)).toHaveAttribute("aria-keyshortcuts", /\S/)
+      await expect(items.nth(1)).toHaveAccessibleName("Open the full page")
       await shot(page, "panel-viewer-more", theme)
       await page.keyboard.press("Escape")
       await expect(page.getByRole("menu")).toBeHidden()

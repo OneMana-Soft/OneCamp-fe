@@ -7,7 +7,7 @@ import { Tile } from "@/components/ui/graphics/Tile"
 import { ADMIN_GROUP_HUE } from "@/components/admin/adminHues"
 import { InviteForm } from "@/components/invite/InviteForm"
 import { useClientConfig } from "@/hooks/useClientConfig"
-import { describeInvitation } from "@/components/invite/InvitationOutcome"
+import { describeInvitation } from "@/components/invite/invitationWords"
 import { invitePromise } from "@/lib/invite/inviteCopy"
 
 interface Props {

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test"
+import { expect, test, type Locator, type Page, type Request, type TestInfo } from "@playwright/test"
 import { takesAFinger } from "./menuReach"
 import { SHOT_THEMES, reviewShot, stubBackend } from "./stubbedApp"
 
@@ -56,13 +56,32 @@ const LAUNCH = {
   },
 }
 
-async function open(page: Page, testInfo: TestInfo, theme: string, projects: object[] = PROJECTS) {
+// V-1704: the workload read Lineup marks time off from. Jonas has a task on Audit prep and is away 2 to 4 Nov,
+// as the server sends time off: midnight of the first day to midnight after the last, in the reader's days.
+const WORKLOAD_AWAY = {
+  people: [{ user_uuid: "u-jonas", user_name: "Jonas Berg", capacity: 5, capacity_set: false, hours: 40, hours_set: false, can_edit_capacity: false, project_uuids: [id(2)] }],
+  tasks: [{ task_uuid: "t-jonas", task_name: "Draft the audit list", task_status: "todo", project_uuid: id(2), project_name: "Audit prep", assignee_uuid: "u-jonas" }],
+  undated: [],
+  default_capacity: 5,
+  default_hours: 40,
+  away: [{ user_uuid: "u-jonas", start: "2026-11-02T00:00:00", end: "2026-11-05T00:00:00" }],
+  truncated: false,
+}
+// UX review A20: a task this week that the reader may move, for its A week later.
+const WORKLOAD_MOVE = {
+  ...WORKLOAD_AWAY,
+  tasks: [{ ...WORKLOAD_AWAY.tasks[0], task_start_date: "2026-10-29T12:00:00", task_due_date: "2026-10-29T12:00:00", can_edit: true }],
+  away: [],
+}
+
+async function open(page: Page, testInfo: TestInfo, theme: string, projects: object[] = PROJECTS, more: Parameters<typeof stubBackend>[2] = {}) {
   await page.clock.setFixedTime(NOW)
   await page.addInitScript((t) => {
     localStorage.setItem("ui-theme", t)
     localStorage.setItem("oc_keys_tip_seen", "1")
   }, theme)
   await stubBackend(page, testInfo, {
+    ...more,
     "/project/overview": { msg: "ok", data: { projects } },
     "/project/milestones": { msg: "ok", data: { projects: {} } },
     "/project/forecasts": { msg: "ok", data: { forecasts: {} } },
@@ -159,6 +178,55 @@ for (const theme of SHOT_THEMES) {
           await page.keyboard.press("Escape")
           await expect(peek).toHaveCount(0)
         }
+      })
+
+      // V-1704 (basecamp-37 C5): Lineup marks who is away on a project's row, from the workload read's time off.
+      // On a phone the band keeps room for its mark and the first name; the full name and dates are in its name.
+      test("Lineup marks the days someone on a project is away, by name", async ({ page }, testInfo) => {
+        await open(page, testInfo, theme, PROJECTS, { "/project/workload": { msg: "ok", data: WORKLOAD_AWAY } })
+        await expect(row(page, "Audit prep")).toBeVisible({ timeout: 60_000 })
+        await press(page.getByRole("tab", { name: "Timeline" }))
+        const band = page.locator(`[data-project-bar="${id(2)}"]`).locator("xpath=..").locator("[data-away-band]")
+        await expect(band).toHaveCount(1, { timeout: 30_000 })
+        await expect(band).toHaveAttribute("aria-label", "Jonas Berg away 2 Nov to 4 Nov")
+        await expect(band).toBeVisible()
+        await expect(band).toContainText("Jonas")
+        // The first name is drawn whole (CR-768 F1): toContainText reads the text, which a clipped "Jon…" still holds.
+        // The names are their own element that never truncates; at a desk the date words beside them give way first.
+        const names = band.locator("[data-away-names]")
+        await expect(names).toHaveText("Jonas")
+        expect(await names.evaluate((el) => ({ fits: el.scrollWidth <= el.clientWidth, drawn: el.clientWidth > 0 }))).toEqual({ fits: true, drawn: true })
+        await expect(page.locator(`[data-project-bar="${id(1)}"]`).locator("xpath=..").locator("[data-away-band]")).toHaveCount(0)
+        await reviewShot(page, "projects-plan-away", theme)
+      })
+
+      // UX review A20: a week's "A week later" moved the task, and every task waiting on it (shift_dependents), at one
+      // tap. It asks first, naming the task and that everyone on the waiting tasks sees new dates; Cancel sends
+      // nothing, and the move goes only on Move it.
+      test("a week's A week later asks first, and moves the task only on yes", async ({ page }, testInfo) => {
+        const moves: unknown[] = []
+        await open(page, testInfo, theme, PROJECTS, {
+          "/project/workload": { msg: "ok", data: WORKLOAD_MOVE },
+          "/task/updateTaskDates": (_url: URL, request: Request) => (moves.push(request.postDataJSON()), { msg: "ok", data: { shifted: [] } }),
+        })
+        await expect(row(page, "Audit prep")).toBeVisible({ timeout: 60_000 })
+        await press(page.getByRole("tab", { name: "Workload" }))
+        await press(page.locator("[data-load='room']").first())
+        const later = page.getByRole("button", { name: "A week later: Draft the audit list" })
+        await press(later)
+        const ask = page.getByRole("alertdialog", { name: "Move “Draft the audit list” a week later?" })
+        await expect(ask).toBeVisible()
+        await expect(ask).toContainText("Everyone on those tasks sees the new dates.")
+        await reviewShot(page, "workload-move-ask", theme)
+        await press(ask.getByRole("button", { name: "Cancel" }))
+        await expect(ask).toHaveCount(0)
+        expect(moves).toEqual([])
+        // The week's popover may have closed under the confirm: opened again, its button is the same.
+        if (!(await later.isVisible())) await press(page.locator("[data-load='room']").first())
+        await press(later)
+        await press(ask.getByRole("button", { name: "Move it" }))
+        await expect.poll(() => moves.length).toBe(1)
+        expect(moves[0]).toMatchObject({ task_uuid: "t-jonas", shift_dependents: true })
       })
 
       // V-256: a bar wholly out of view is pointed to from the edge it lies past, by its nearest day (in danger ink

@@ -1,7 +1,7 @@
 "use client"
 
 import { useParams } from "next/navigation"
-import { GroupChatView } from "@/components/views/GroupChatView"
+import { GroupConversation } from "@/components/conversation/GroupConversation"
 import { ConversationView } from "@/components/conversation/ConversationView"
 
 // A group is a fixed set of people (chat A9): adding someone opens the group
@@ -11,7 +11,7 @@ export default function Page() {
     const grpId = params?.["chat-grp-id"] as string
     return (
         <ConversationView conversation={grpId ? { kind: "group", id: grpId } : null}>
-            <GroupChatView grpId={grpId} />
+            <GroupConversation grpId={grpId} />
         </ConversationView>
     )
 }

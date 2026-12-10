@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { SkillLibraryDialog } from "@/components/admin/SkillLibraryDialog"
 import MarkdownMessage from "@/components/ai/MarkdownMessage"
 import { Button } from "@/components/ui/button"
+import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { TimeField } from "@/components/ui/date-field"
 import { ToggleChip } from "@/components/ui/toggleChip"
@@ -253,6 +254,18 @@ export function AgentEditDialog({ agent, open, onClose, onSaved }: AgentEditDial
   // Reusable skills attached to this agent (composed into its prompt).
   const [skillIds, setSkillIds] = React.useState<Set<string>>(new Set())
   const [skills, setSkills] = React.useState<AgentSkill[]>([])
+  // A failed read of the library, kept as one: an empty list hid the agent's attached skills without a word.
+  const [skillsFailed, setSkillsFailed] = React.useState(false)
+  const loadSkills = React.useCallback(
+    () =>
+      void listAgentSkills()
+        .then((list) => {
+          setSkills(list)
+          setSkillsFailed(false)
+        })
+        .catch(() => setSkillsFailed(true)),
+    [],
+  )
   // The library editor is where a skill's text, its blast radius and its
   // history live. Kept out of this dialog because editing a SHARED skill is a
   // different act from choosing which ones this one agent uses.
@@ -379,7 +392,7 @@ export function AgentEditDialog({ agent, open, onClose, onSaved }: AgentEditDial
 
   React.useEffect(() => {
     if (!open) return
-    void listAgentSkills().then(setSkills).catch(() => setSkills([]))
+    loadSkills()
     if (agent) {
       setName(agent.name)
       setDescription(agent.description || "")
@@ -464,7 +477,7 @@ export function AgentEditDialog({ agent, open, onClose, onSaved }: AgentEditDial
     setTestPrompt("")
     setDryRun(true)
     setDescribePrompt("")
-  }, [open, agent])
+  }, [open, agent, loadSkills])
 
   const toggleTool = (t: string) => {
     setTools((prev) => {
@@ -735,7 +748,7 @@ export function AgentEditDialog({ agent, open, onClose, onSaved }: AgentEditDial
     <SkillLibraryDialog
       open={libraryOpen}
       onClose={() => setLibraryOpen(false)}
-      onChanged={() => void listAgentSkills().then(setSkills).catch(() => {})}
+      onChanged={loadSkills}
       selectedIds={skillIds}
       onToggle={(id, on) =>
         setSkillIds((prev) => {
@@ -1169,6 +1182,7 @@ export function AgentEditDialog({ agent, open, onClose, onSaved }: AgentEditDial
             >
               Edit the skill library
             </button>
+            {skillsFailed && skills.length === 0 ? <ErrorState compact subject="the skills" onRetry={loadSkills} /> : null}
             {skills.length > 0 && (
               <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
                 {skills.map((s) => {

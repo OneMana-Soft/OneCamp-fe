@@ -1,8 +1,15 @@
 import { PlaceMark, placeMarkHue, type MarkedPlace } from "@/components/ui/graphics/placeMark"
 import type { PlaceHue } from "@/lib/placeHue"
 import type { RecentItem } from "@/store/slice/recentItemsSlice"
+import type { StatusKind } from "@/components/ui/graphics/glyphs"
+import { CATEGORY_KIND, isBuiltInStatus } from "@/lib/taskStatus"
 
-type Recent = Pick<RecentItem, "id" | "type" | "title">
+type Recent = Pick<RecentItem, "id" | "type" | "title" | "status">
+
+/** A recent task's status as its glyph's kind; none when its status isn't known (never "to do" for want of one). */
+function statusKind(status?: string): StatusKind | undefined {
+  return status && isBuiltInStatus(status) ? CATEGORY_KIND[status] : undefined
+}
 
 /** A recent place as the one mark reads it (components/ui/graphics/placeMark). A recent doc's icon is the one the app last saw. */
 function placeOf(item: Recent): MarkedPlace {
@@ -10,10 +17,11 @@ function placeOf(item: Recent): MarkedPlace {
     case "user":
     case "chat":
       return { kind: "person", label: item.title }
+    case "task":
+      return { kind: "task", id: item.id, label: item.title, status: statusKind(item.status) }
     case "project":
     case "channel":
     case "doc":
-    case "task":
     case "team":
       return { kind: item.type, id: item.id, label: item.title }
     default:

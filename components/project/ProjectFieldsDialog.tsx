@@ -25,6 +25,8 @@ import { FormulaEditor, type FormulaInput } from "@/components/formula/FormulaEd
 import { useToast } from "@/hooks/use-toast"
 import { deletedTitle, offerUndo, restore } from "@/services/restoreService"
 import { useProjectFields, type FieldInput } from "@/hooks/useProjectFields"
+import { ErrorState } from "@/components/ui/error-state"
+import { SkeletonRows } from "@/components/ui/skeletonRows"
 import { TASK_WRITER } from "@/lib/tasks/formulaShown"
 import { FIELD_TYPES, typeLabel, type FieldBuiltin, type FieldOption, type FieldType, type TaskField } from "@/lib/tasks/fields"
 import type { FormulaPreview } from "@/services/tableCalls"
@@ -97,7 +99,9 @@ export function FieldKind({ type }: { type: FieldType }) {
 }
 
 export function ProjectFieldsDialog({ projectId, open, onOpenChange }: { projectId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { fields, builtins, create, update, reorder, remove, preview, refresh, refreshTasks, http } = useProjectFields(open ? projectId : undefined)
+  const { fields, builtins, isLoading, isError, create, update, reorder, remove, preview, refresh, refreshTasks, http } = useProjectFields(open ? projectId : undefined)
+  // Until the fields are read, the list says so: "No fields yet. Add the first below" on a slow or failed read invited duplicates.
+  const unread = fields.length === 0 && (isLoading || !!isError)
   // The last text the server couldn't work out: Save formula holds on it. Only
   // the answer for the text last checked moves it (answers come out of order).
   const [unworkable, setUnworkable] = useState<string | null>(null)
@@ -158,7 +162,14 @@ export function ProjectFieldsDialog({ projectId, open, onOpenChange }: { project
 
         <OverlayBody className="space-y-3">
           <div className="space-y-2">
-            {fields.length === 0 && <p className="py-4 text-center text-sm text-ink-2">No fields yet. Add the first below: a select for stages, a number for points, a date for a deadline.</p>}
+            {isError && fields.length === 0 ? (
+              <ErrorState compact subject="the project's fields" onRetry={() => void refresh()} />
+            ) : isLoading && fields.length === 0 ? (
+              <div role="status" aria-label="Loading the fields">
+                <SkeletonRows rows={2} />
+              </div>
+            ) : null}
+            {fields.length === 0 && !unread && <p className="py-4 text-center text-sm text-ink-2">No fields yet. Add the first below: a select for stages, a number for points, a date for a deadline.</p>}
             {fields.map((f, i) => (
               <FieldRow
                 key={f.id}
@@ -179,7 +190,7 @@ export function ProjectFieldsDialog({ projectId, open, onOpenChange }: { project
             <p className="border-t border-line pt-3 text-sm text-muted-foreground">This project has {MAX_FIELDS} fields, the most it can have.</p>
           ) : (
             // One editor at a time: while a row is open its footer acts, so the add form waits (its draft kept).
-            !row && <AddField add={add} formId={addForm} busy={busy} formula={formula} />
+            !row && !unread && <AddField add={add} formId={addForm} busy={busy} formula={formula} />
           )}
         </OverlayBody>
 
@@ -217,7 +228,7 @@ export function ProjectFieldsDialog({ projectId, open, onOpenChange }: { project
             </Button>
           </DialogFooter>
         ) : (
-          fields.length < MAX_FIELDS && (
+          fields.length < MAX_FIELDS && !unread && (
             <DialogFooter>
               <Button type="submit" form={addForm} className="gap-1" disabled={!add.ready} busy={busy}>
                 <Plus className="h-4 w-4" />

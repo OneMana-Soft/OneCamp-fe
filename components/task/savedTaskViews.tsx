@@ -9,12 +9,15 @@
 
 import * as React from "react"
 import { Button } from "@/components/ui/button"
+import { ErrorState } from "@/components/ui/error-state"
 import { AddViewToDashboard } from "@/components/dashboards/addViewToDashboard"
 import { Input } from "@/components/ui/input"
 import { Trash2 } from "@/lib/icons"
 import { useToast } from "@/hooks/use-toast"
+import { useConfirm } from "@/hooks/useConfirm"
 import { useTaskViews } from "@/hooks/useTaskViews"
-import { sameView, scopeProject, type TaskViewState } from "@/lib/tasks/views"
+import { sameView, scopeProject, type SavedTaskView, type TaskViewState } from "@/lib/tasks/views"
+import { viewDeleteNote } from "@/lib/tasks/viewDeleteNote"
 import { ix } from "@/lib/ui/interactive"
 import { MenuCheck } from "@/components/ui/menuCheck"
 
@@ -25,11 +28,33 @@ interface PanelProps {
   /** False where the list has no column choices (the phone drawers). */
   withColumns?: boolean
   enabled?: boolean
+  /** Picks made in the sheet and not applied, which a view picked instead drops: it asks first (UX review A19). */
+  unapplied?: boolean
 }
 
-export function SavedTaskViewsPanel({ scope, current, apply, withColumns = true, enabled = true }: PanelProps) {
-  const { views, isLoading, save, remove, busy } = useTaskViews(scope, enabled)
+export function SavedTaskViewsPanel({ scope, current, apply, withColumns = true, enabled = true, unapplied = false }: PanelProps) {
+  const { views, isLoading, isError, refresh, save, remove, busy } = useTaskViews(scope, enabled)
   const { toast } = useToast()
+  const confirm = useConfirm()
+  const use = (state: TaskViewState) =>
+    unapplied
+      ? confirm({
+          title: "Use this view instead?",
+          description: "The filters and sort you picked here and haven't applied are dropped.",
+          confirmText: "Use this view",
+          cancelText: "Keep my picks",
+          onConfirm: () => apply(state),
+        })
+      : apply(state)
+  // One tap on the bin deleted a view, for everyone it was shared with too (UX review A20).
+  const askRemove = (v: SavedTaskView) =>
+    confirm({
+      title: `Delete the view “${v.name}”?`,
+      description: viewDeleteNote(v),
+      confirmText: "Delete view",
+      destructive: true,
+      onConfirm: () => void remove(v.id),
+    })
   const [name, setName] = React.useState("")
   const active = views.find((v) => sameView(v.state, current, withColumns))
 
@@ -53,6 +78,9 @@ export function SavedTaskViewsPanel({ scope, current, apply, withColumns = true,
     <div className="grid gap-2">
       {isLoading ? (
         <p className="px-1 text-xs text-muted-foreground">Loading views…</p>
+      ) : isError ? (
+        // A failed read, said with Try again: "No saved views yet" invited saving again what is there (UX review A27).
+        <ErrorState compact subject="the saved views" onRetry={() => void refresh()} className="px-1" />
       ) : views.length === 0 ? (
         <p className="px-1 text-xs text-muted-foreground">
           No saved views yet. Set the filters and sort you want, then name them here.
@@ -63,7 +91,7 @@ export function SavedTaskViewsPanel({ scope, current, apply, withColumns = true,
             <li key={v.id} className="group flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => apply(v.state)}
+                onClick={() => use(v.state)}
                 aria-current={active?.id === v.id ? "true" : undefined}
                 {...ix("item")}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm"
@@ -73,16 +101,23 @@ export function SavedTaskViewsPanel({ scope, current, apply, withColumns = true,
                 <MenuCheck checked={active?.id === v.id} />
               </button>
               <AddViewToDashboard view={v} project={scopeProject(scope)} className="sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto" />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 shrink-0 text-muted-foreground sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
-                aria-label={`Delete view ${v.name}`}
-                disabled={busy}
-                onClick={() => void remove(v.id)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
+              {/* Shared views (linear-30) list beside the person's own: only those the server lets them delete offer it. */}
+              {v.rights?.delete !== false && (
+                <Button
+                  // A button, not a submit: in the phone's filter sheets this panel sits inside the filters' own
+                  // form, and with no type the bin was that form's submit. Its tap applied the picks not yet applied
+                  // and closed the sheet under the ask it opens (sharedTaskViews.spec, 9 Dec).
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 shrink-0 text-muted-foreground sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
+                  aria-label={`Delete view ${v.name}`}
+                  disabled={busy}
+                  onClick={() => askRemove(v)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </li>
           ))}
         </ul>

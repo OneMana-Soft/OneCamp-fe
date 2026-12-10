@@ -175,6 +175,7 @@ describe("every place wears its area's hue, and what names no area ink", () => {
     expect(Object.fromEntries(SETTINGS_SECTIONS.map((s) => [s.href, s.hue]))).toEqual({
       "/app/settings/notifications": "ink",
       "/app/settings/connectors": "ink",
+      "/app/settings/emoji": "ink",
       "/app/settings/workflows": "ink",
       "/app/settings/agents": "agent",
       "/app/settings/assistants": "agent",

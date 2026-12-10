@@ -75,11 +75,13 @@ test("a read-only list's check says, whole, why it can't be ticked, on the top r
 })
 
 // The tip is a shared primitive's (Button, TaskCheck), so it runs on a phone too (22 Oct 2026): a tap on a read-only
-// check ticks nothing, and no tip opens and stays, there being no hover to close it.
+// check ticks nothing, and no tip is left open, there being no hover to close it. A tap shows the reason, which
+// Radix never opened for a finger, so a dimmed control on a phone never said why (UX review 7 Dec, A33), and the
+// tip goes by itself after TAP_TIP_MS (2.5 s, components/ui/disabledTip.tsx).
 test.describe("on a 390x844 phone, by touch", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-  test("a read-only list's check takes a tap and changes nothing, and no tip is left open", async ({ page }, testInfo) => {
+  test("a read-only list's check takes a tap and changes nothing, shows why, and leaves no tip open", async ({ page }, testInfo) => {
     test.setTimeout(150_000)
     const check = await openReadOnlyList(page, testInfo)
     // The tip's chunk comes after the list, and a tap before it meets no tip, so the checks below would pass for
@@ -94,11 +96,11 @@ test.describe("on a 390x844 phone, by touch", () => {
     await expect(tip).toHaveCount(0)
     // Forced: Playwright won't press an aria-disabled control, which is the point here.
     await check.tap({ force: true })
-    // A tip opens 400 ms after a pointer comes to its control: look once that has passed.
-    await page.waitForTimeout(700)
+    await expect(tip).toHaveText("Only this project's members can change it", { timeout: 2_000 })
     await expect(check).toHaveAttribute("aria-pressed", "false")
     await expect(check).toHaveAttribute("aria-disabled", "true")
-    await expect(tip).toHaveCount(0)
+    // TAP_TIP_MS is 2.5 s: gone by itself, with a beat to spare.
+    await expect(tip).toHaveCount(0, { timeout: 4_000 })
   })
 })
 

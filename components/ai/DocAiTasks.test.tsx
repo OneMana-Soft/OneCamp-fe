@@ -12,7 +12,9 @@ vi.mock("@/lib/ai/docAIApi", () => ({
   makeDocTasks: (...a: unknown[]) => make(...a),
 }))
 const projects = { data: { data: [{ project_uuid: "p1", project_name: "Launch" }, { project_uuid: "p2", project_name: "Ops" }] } as unknown }
-vi.mock("@/hooks/useFetch", () => ({ useFetch: () => projects }))
+const asked: string[] = []
+let answer: unknown = projects
+vi.mock("@/hooks/useFetch", () => ({ useFetch: (key: string) => (key && asked.push(key), answer) }))
 const toasts = vi.fn()
 vi.mock("@/hooks/use-toast", () => ({ toast: (t: unknown) => toasts(t) }))
 
@@ -37,6 +39,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   editor.destroy()
+  asked.length = 0
+  answer = projects
 })
 
 const idOf = (index: number) => editor.state.doc.child(index).attrs[BLOCK_ID_ATTR] as string
@@ -92,6 +96,24 @@ describe("action items in a doc", () => {
     })
     expect(screen.getByRole("alert").textContent).toBe("You can't add tasks to Ops, so none were made.")
     expect(screen.getByText("Send the deck")).toBeTruthy()
+  })
+
+  it("offers the projects the reader may add tasks to, a member's too, and says why when there are none or the read failed (UX-PROJECTS-H2)", async () => {
+    found()
+    render(<DocAiTasks editor={editor} docId="d1" onDone={() => {}} />)
+    expect(await screen.findByText("Send the deck")).toBeTruthy()
+    expect(asked).toContain("/project/forNewTask")
+    expect(asked).not.toContain("/project/projectListByAdminUID")
+    cleanup()
+    answer = { data: { data: [] }, isLoading: false, mutate: () => {} }
+    found()
+    render(<DocAiTasks editor={editor} docId="d1" onDone={() => {}} />)
+    expect(await screen.findByText("No project you can add tasks to yet. Ask a project's admin to add you.")).toBeTruthy()
+    cleanup()
+    answer = { data: undefined, isError: new Error("503"), isLoading: false, mutate: () => {} }
+    found()
+    render(<DocAiTasks editor={editor} docId="d1" onDone={() => {}} />)
+    expect(await screen.findByRole("button", { name: /Couldn't load your projects\. Try again/ })).toBeTruthy()
   })
 
   it("says when there are none", async () => {

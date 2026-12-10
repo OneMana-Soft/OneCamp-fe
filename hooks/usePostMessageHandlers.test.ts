@@ -66,24 +66,32 @@ describe("a live post in a channel you aren't looking at", () => {
   })
 })
 
-// An edit that arrives live is one: it says "(edited)" at once, as your own does.
+// An edit that arrives live is one: it says "(edited)" at once, as your own
+// does, with the server's time of it. A change that is no edit (a link
+// preview taken off, chat P4) comes with no time and marks nothing.
 describe("a live edit", () => {
-  it("of a post or a reply is held with the time it arrived", () => {
+  const live = (post: Record<string, unknown>, reply: Record<string, unknown>) => {
     dispatched.length = 0
-    const before = Date.now()
     const { result } = renderHook(() => usePostMessageHandlers({ userUuid: "me" }))
     result.current.handlePostMessage(JSON.stringify({
       type: 0,
-      data: { type: MqttActionType.Update, post_uuid: "p9", post_channel_uuid: "ch-launch", post_html_text: "<p>fixed</p>", user_uuid: "maya" },
+      data: { type: MqttActionType.Update, post_uuid: "p9", post_channel_uuid: "ch-launch", post_html_text: "<p>fixed</p>", user_uuid: "maya", ...post },
     }))
     result.current.handlePostCommentMessage(JSON.stringify({
       type: 0,
-      data: { type: MqttActionType.Update, comment_uuid: "c1", post_id: "p9", body_text: "<p>fixed</p>", user_uuid: "maya" },
+      data: { type: MqttActionType.Update, comment_uuid: "c1", post_id: "p9", body_text: "<p>fixed</p>", user_uuid: "maya", ...reply },
     }))
-    const times = dispatched
+    return dispatched
       .filter((a) => /updatePostByPostId|updateChannelCommentByCommentUUID/.test(a.type))
-      .map((a) => Date.parse((a.payload as { updatedAt: string }).updatedAt))
-    expect(times).toHaveLength(2)
-    for (const t of times) expect(t).toBeGreaterThanOrEqual(before)
+      .map((a) => (a.payload as { updatedAt?: string }).updatedAt)
+  }
+
+  it("of a post or a reply is held with the server's time of it", () => {
+    const at = "2026-12-07T11:00:00Z"
+    expect(live({ post_updated_at: at }, { updated_at: at })).toEqual([at, at])
+  })
+
+  it("marks nothing for a change that is no edit", () => {
+    expect(live({}, {})).toEqual([undefined, undefined])
   })
 })

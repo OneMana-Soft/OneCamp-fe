@@ -20,6 +20,9 @@ import type { UserProfileDataInterface } from "@/types/user"
 import { apiErrorMessage, apiErrorStatus } from "@/lib/utils/apiError"
 import { agoOrDate } from "@/lib/utils/date/dateWords"
 
+// The sync ledger (gcal-8 H1w) loads through this module's lazy entry: a lazy group of its own put a copy of every module it reaches into twenty more chunks.
+export { CalendarSyncCard } from "@/components/admin/CalendarSyncCard"
+
 const FEEDS_URL = "/admin/calendar/feeds"
 
 /** One member's link as the admin list answers it. */

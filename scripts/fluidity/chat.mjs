@@ -19,6 +19,10 @@
 //   node scripts/fluidity/chat.mjs --base http://localhost:3171 --cpu 4
 //   options: --runs 3  --rtt 150  --device desktop|phone  --only open,switch,type,scroll
 //            --budgets <file>  --out <file.json>  --result <file> (rows, for run.mjs)
+//            --move <ms>: on a computer, the pointer comes to each switch's sidebar row and rests <ms> from
+//            its pointerenter (at most 100, a person's dwell) before the switch's click; the timer still
+//            starts at the click (fluid-03, as fluid-04's thread move: not on this branch)
+//            --no-broker: the app never connects to its realtime broker, as every measure before 7 Dec 2026 had it
 // Under Docker network churn, in its own namespace:
 //   ~/bin/browser-isolated --forward 3171 -- node scripts/fluidity/chat.mjs ...
 import { chromium } from "@playwright/test"
@@ -46,12 +50,21 @@ const PHONE = DEVICE === "phone"
 const ONLY = new Set(String(opt("only", "open,switch,type,scroll,thread")).split(","))
 const BUDGETS = JSON.parse(readFileSync(opt("budgets", join(here, "chat-budgets.json")), "utf8"))
 const OUT = opt("out", null)
+// fluid-03's honest timing (MAIN, 7 Dec 2026, as fluid-04's for the thread): a person's pointer rests on the sidebar
+// row before a switch's click, at most 100 ms. Only the switches move, and they are measured on a computer only (the
+// switching block's !PHONE), so a phone gets no move; a tap's pointerdown-to-click gap is the browser's own anyway.
+const MOVE = Math.min(100, Math.max(0, Number(opt("move", 0))))
 const SWITCHES = 12
 
 // ---- the workspace (workspace.mjs: the shell around every surface has the same one) ----
 const ME = USERS.sam
 const LONG = CHANNELS[0]
-const FIXTURES = chatFixtures()
+// The app connects to a realtime broker of the run's own (fakeBroker.mjs), live as it always is in use: a conversation
+// is read ahead at idle only once the connection is (fluid-03 warmNext: what was read before its subscriptions are
+// answered may have missed a message, so it is let go then). --no-broker: never connected, as before 7 Dec 2026.
+const BROKER = !args.includes("--no-broker")
+const LIVE = [/\/config\/mqttConfig$/, { msg: "ok", data: { clientId: "fluid", username: "u", password: "p", topics: [`user/${ME.user_uuid}`], ws_url: "ws://onecamp-emqx.fluid.test/mqtt" } }]
+const FIXTURES = BROKER ? [LIVE, ...chatFixtures()] : chatFixtures()
 // The collaboration server is never asked for on chat pages; fakeApp wants one.
 const NO_COLLAB = { connect: () => ({ receive() {}, closed() {} }) }
 
@@ -136,7 +149,7 @@ async function newContext(log) {
   const context = await browser.newContext({ viewport, ...(PHONE ? phoneOpts : {}), serviceWorkers: "block" })
   await installProbe(context)
   await context.addInitScript(watcher)
-  await fakeApp(context, { app: BASE, user: ME, docs: [], collab: NO_COLLAB, rtt: RTT, fixtures: FIXTURES, log })
+  await fakeApp(context, { app: BASE, user: ME, docs: [], collab: NO_COLLAB, rtt: RTT, fixtures: FIXTURES, log, broker: BROKER })
   return context
 }
 async function newPage(context) {
@@ -167,16 +180,27 @@ for (let r = 0; r < RUNS; r++) {
       const order = []
       for (let i = 0; i < SWITCHES; i++) order.push(i % 3 === 2 ? `/app/chat/${DMS[i % DMS.length].user_uuid}` : `/app/channel/${CHANNELS[1 + ((i + 1) % 5)].id}`)
       for (const href of order) {
+        // --move (fluid-03 as fluid-04): the pointer comes to the sidebar row as a person's does, and rests MOVE ms from
+        // the row's pointerenter before the same click; each switch's dwellMs is in the runs JSON, the most in the result.
+        if (MOVE) {
+          const box = await page.locator(`a[href="${href}"]`).first().boundingBox()
+          await page.evaluate((h) => {
+            window.__enter = null
+            document.querySelector(`a[href="${h}"]`)?.addEventListener("pointerenter", () => (window.__enter = performance.now()), { once: true })
+          }, href)
+          if (box) await page.mouse.move(box.x + Math.min(40, box.width / 2), box.y + box.height / 2, { steps: 8 })
+        }
         const before = await mark(page)
-        const t0 = await page.evaluate((h) => {
+        const { t: t0, dwell } = await page.evaluate(async ([h, rest]) => {
+          if (rest != null && window.__enter != null) await new Promise((r) => setTimeout(r, Math.max(0, rest - (performance.now() - window.__enter))))
           document.querySelectorAll("[data-message-row]").forEach((el) => el.setAttribute("data-old", ""))
           const a = document.querySelector(`a[href="${h}"]`)
           const t = performance.now()
           window.__rowAfter(t)
           window.__emptyAfter()
           if (a) a.click()
-          return a ? t : null
-        }, href)
+          return { t: a ? t : null, dwell: window.__enter == null ? null : Math.round(t - window.__enter) }
+        }, [href, MOVE || null])
         if (t0 == null) {
           result.errors.push(`run ${r}: no sidebar link to ${href}`)
           continue
@@ -186,7 +210,7 @@ for (let r = 0; r < RUNS; r++) {
         await page.waitForTimeout(300)
         const flash = await emptyFlash(page)
         const m = await since(page, before)
-        result.switches.push({ run: r, kind: href.startsWith("/app/chat/") ? "dm" : "channel", ms, renders: m.renders, longMs: m.longMs, cls: m.cls, emptyFlashFrames: flash?.frames ?? null, emptyMounts: flash?.mounts ?? null })
+        result.switches.push({ run: r, kind: href.startsWith("/app/chat/") ? "dm" : "channel", ms, dwellMs: dwell, renders: m.renders, longMs: m.longMs, cls: m.cls, emptyFlashFrames: flash?.frames ?? null, emptyMounts: flash?.mounts ?? null })
       }
     }
 
@@ -326,6 +350,8 @@ if (result.switches.length) {
   M.switchLongTaskMs = p95(result.switches.map((s) => s.longMs))
   // The demo's switches moved the page (CLS 0.13 on 17 Oct): a switch's shift.
   M.switchCls = p95(result.switches.map((s) => s.cls))
+  // With --move: the longest rest on a row before its click (held under 100 ms).
+  if (MOVE) M.switchDwellMaxMs = Math.max(...result.switches.map((s) => s.dwellMs ?? 0))
 }
 // Each run's worst open (the cold one, and every switch) by its empty
 // flashes: a person sees the worst, and the target is none.

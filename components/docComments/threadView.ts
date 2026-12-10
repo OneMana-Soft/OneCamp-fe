@@ -5,7 +5,7 @@
 import type { Anchor, ResolvedAnchor } from "@/lib/anchors/types"
 import type { ThreadView } from "@/components/threads/types"
 import type { UserProfileDataInterface } from "@/types/user"
-import { displayNameOf } from "@/lib/personName"
+import { meFirst } from "@/lib/people/meFirst"
 
 export type Tab = "open" | "resolved"
 
@@ -62,11 +62,7 @@ export function orderThreads(threads: ThreadView[], tab: Tab, where?: ReadonlyMa
 export function peopleIn(threads: ThreadView[], me?: string): UserProfileDataInterface[] {
     const byId = new Map<string, UserProfileDataInterface>()
     for (const t of threads) for (const c of t.comments) if (c.comment_by?.user_uuid) byId.set(c.comment_by.user_uuid, c.comment_by)
-    return [...byId.values()].sort((a, b) => {
-        if (a.user_uuid === me) return -1
-        if (b.user_uuid === me) return 1
-        return displayNameOf(a).localeCompare(displayNameOf(b))
-    })
+    return meFirst([...byId.values()], me)
 }
 
 /** Whether a person wrote in a thread: the person filter's rule. */

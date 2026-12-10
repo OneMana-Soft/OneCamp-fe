@@ -92,6 +92,9 @@ const TooltipTrigger = React.forwardRef<HTMLButtonElement, Radix.TooltipTriggerP
   const Comp = asChild ? Slot : "button"
   return (
     <Comp
+      // Its own button is a button, never a form's submit; asChild, the child says its own.
+      // Not even an undefined type then: Slot keeps it over a Radix trigger's own "button" (tooltipType.test).
+      {...(asChild ? {} : { type: "button" as const })}
       data-state={tip.shown[0]}
       aria-describedby={tip.shown[1]}
       {...props}

@@ -1,7 +1,9 @@
 /**
  * A project's rules (package 9 R1, backend business/Workflow): a trigger, the
  * conditions read against the task when it runs, what it does then and,
- * optionally, otherwise. The shapes are the server's JSON.
+ * optionally, otherwise. A table's rules (#83, rules83) are the same rules on
+ * the same engine, about a row: made or changed, its cells tested and set
+ * (lib/rules/rows). The shapes are the server's JSON.
  */
 
 export type RuleTrigger =
@@ -16,6 +18,9 @@ export type RuleTrigger =
   | "approval_decided"
   /** Work comes to wait in the project's triage (linear-21 H2, business/Workflow arrival.go). */
   | "task_arrived"
+  /** A table's row is made, or its cells change (a table's rules, business/Workflow rowTrigger.go). */
+  | "row_created"
+  | "row_changed"
 
 export type RuleActionType =
   | "set_status"
@@ -30,6 +35,8 @@ export type RuleActionType =
   | "ask_agent"
   /** Accept arriving work into a status, or decline it with a reason (task_arrived rules only). */
   | "triage"
+  /** Write cells of the row a table's rule is about, as the rule's owner. */
+  | "set_cells"
 
 export type AssignHow = "person" | "round_robin" | "least_loaded" | "creator" | "actor" | "nobody" | "on_duty"
 export type NotifyWhom = "assignee" | "creator" | "actor" | "people" | "on_duty"
@@ -51,9 +58,13 @@ export interface RuleAction {
   agent_id?: string
   /** triage: accept (into status, or as it is when none) or decline (text is the reason the requester is told). */
   decision?: "accept" | "decline"
+  /** set_cells: the cells it writes, by field id, each as its field stores a value (1 to 20). */
+  cells?: Record<string, unknown>
 }
 
 export type ConditionField = "priority" | "status" | "assignee" | "tags" | "name" | "due" | "creator" | "source"
+/** A row's cell, in a table's rule: "cell:<field id>". */
+export type CellField = `cell:${string}`
 export type ConditionOp =
   | "is"
   | "is_not"
@@ -67,7 +78,7 @@ export type ConditionOp =
   | "overdue"
 
 export interface RuleCondition {
-  field: ConditionField
+  field: ConditionField | CellField
   op: ConditionOp
   value?: string
 }
@@ -77,9 +88,15 @@ export interface RuleConditions {
   items?: RuleCondition[]
 }
 
+/** How a row came to be made, which a row_created rule may ask for (none is any). */
+export type RowSource = "person" | "form" | "api" | "agent"
+
 export interface RuleTriggerConfig {
   to_status?: string
-  fields?: WatchedField[]
+  /** The details a task rule watches (WatchedField), or the fields a row rule watches, by id; none is any. */
+  fields?: string[]
+  /** A row_created rule: how the row was made. */
+  source?: RowSource
   /** The zone of whoever saved the rule: where its due dates are days and its schedule keeps time. */
   tz?: string
   /** A schedule: its repeat rule (lib/rules/schedule), its first day ("2026-10-20"), and whether it acts for each task. */

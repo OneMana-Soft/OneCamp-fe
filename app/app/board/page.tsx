@@ -15,7 +15,7 @@ import { OWN_ERRORS } from "@/lib/axiosInstance";
 import { useDebounce } from "@/hooks/useDebounce";
 import { PostEndpointUrl } from "@/services/endPoints";
 import { BoardsGet } from "@/services/endpoints/boards";
-import { BoardInfoInterface, BoardListResponse } from "@/types/board";
+import { BoardInfoInterface, BoardListItem, BoardListResponse } from "@/types/board";
 import { addUserBoard } from "@/store/slice/userSlice";
 import { app_board_path } from "@/types/paths";
 import { Button } from "@/components/ui/button";
@@ -41,15 +41,51 @@ const BoardsWelcome = dynamic(() => import("@/components/board/boardsWelcome"), 
 // The Project picker, with its popover and sheet: loaded when it is first wanted (warmed on the button's hover or focus).
 const loadPicker = () => import("@/components/board/boardPlacePicker");
 const BoardPlacePicker = dynamic(loadPicker, { ssr: false });
+// The list past its first page: loaded the first time Show more is pressed (UX review A28b).
+const BoardsMore = dynamic(() => import("@/components/board/boardsMore"), { ssr: false, loading: () => <ShowMore busy /> });
 
 const OWNERS: [BoardOwner | null, string][] = [[null, "All"], ["mine", "Mine"], ["shared", "Shared"]];
 // The filter row's controls: 32 px with a mouse, a finger's 44 px through data-touch-target (app/phone.css F3).
 const CHIP = "inline-flex h-8 min-w-11 items-center justify-center gap-1.5 rounded-sm px-3 text-ui-sm font-medium text-ink-2 transition-colors hover:text-ink";
 
+/** Boards as cards on the dot grid, numbered from `from`; a later page's grid sits a gap below the one before it. */
+function boardCards(boards: BoardListItem[], from: number) {
+  return (
+    <div className={cn(GRID, from > 0 && "mt-3 sm:mt-4")}>
+      {boards.map((b, i) => (
+        <BoardCard
+          key={b.board_uuid}
+          index={from + i}
+          uuid={b.board_uuid}
+          title={b.board_title}
+          isPrivate={b.board_private}
+          thumbnailKey={b.board_thumbnail_key}
+          updatedAt={b.board_updated_at}
+          href={`${app_board_path}/${b.board_uuid}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 /** What a new board may start from: one of the templates, by id and name. */
 type StartFrom = { id: string; name: string };
 
 const GRID = "grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(232px,1fr))] sm:gap-4";
+
+// A page of the list (the server's most is 100). Show more asks for the next page number while the count says there are more.
+const PAGE_SIZE = 60;
+
+/** The list's Show more (UX review A28b): the next page, appended; busy while it is on its way. */
+function ShowMore({ onClick, busy = false }: { onClick?: () => void; busy?: boolean }) {
+  return (
+    <div className="flex justify-center pt-6">
+      <Button type="button" variant="secondary" size="sm" data-boards-show-more="" onClick={onClick} disabled={busy} busy={busy}>
+        {busy ? "Loading more…" : "Show more"}
+      </Button>
+    </div>
+  );
+}
 
 function BoardsPage() {
   const router = useRouter();
@@ -82,13 +118,21 @@ function BoardsPage() {
   const warmPicker = () => void loadPicker();
 
   const own = boardFilterParams(filter);
-  const listUrl = `${BoardsGet.GetBoardList}?pageSize=60&pageIndex=0${
-    debouncedSearch ? `&search=${encodeURIComponent(debouncedSearch)}` : ""
-  }${own ? `&${own}` : ""}`;
+  // A page of the list by its number: the first is read here, the later ones by Show more (components/board/boardsMore).
+  const pageUrl = React.useCallback(
+    (index: number) =>
+      `${BoardsGet.GetBoardList}?pageSize=${PAGE_SIZE}&pageIndex=${index}${
+        debouncedSearch ? `&search=${encodeURIComponent(debouncedSearch)}` : ""
+      }${own ? `&${own}` : ""}`,
+    [debouncedSearch, own],
+  );
+  const listUrl = pageUrl(0);
   // The page shows a failed load itself, with Try again: no second, toast-borne copy.
   const { data, isLoading, isError, mutate } = useFetch<BoardListResponse>(listUrl, undefined, undefined, OWN_ERRORS);
   const boards = data?.data?.boards || [];
   const count = data?.data?.count || boards.length;
+  // Show more, pressed for the list as it is: a new search or filter starts again from its first page.
+  const [moreFor, setMoreFor] = React.useState<string | null>(null);
 
   // A project or team the server won't show (gone, or not the viewer's: it says 404 for both) lets its filter go,
   // with a line saying so, in place of the list's error.
@@ -256,21 +300,16 @@ function BoardsPage() {
             <BoardsWelcome onPick={createBoard} creating={creating} />
           )
         ) : (
-          <div className={GRID}>
-            {boards.map((b, i) => (
-              <BoardCard
-                key={b.board_uuid}
-                index={i}
-                uuid={b.board_uuid}
-                title={b.board_title}
-                isPrivate={b.board_private}
-                thumbnailKey={b.board_thumbnail_key}
-                updatedAt={b.board_updated_at}
-                href={`${app_board_path}/${b.board_uuid}`}
-              />
-            ))}
-          </div>
+          boardCards(boards, 0)
         )}
+        {!isLoading && !isError && boards.length > 0 ? (
+          // The next pages of the list, appended (UX review A28b): a workspace with more than one page saw only its first.
+          moreFor === listUrl ? (
+            <BoardsMore key={listUrl} pageUrl={pageUrl} pageSize={PAGE_SIZE} first={boards} cards={boardCards} ShowMore={ShowMore} />
+          ) : PAGE_SIZE < count ? (
+            <ShowMore onClick={() => setMoreFor(listUrl)} />
+          ) : null
+        ) : null}
       </div>
     </div>
   );

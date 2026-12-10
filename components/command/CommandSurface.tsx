@@ -14,7 +14,7 @@ import BlockKitCard from "./BlockKitCard"
 import MarkdownMessage from "@/components/ai/MarkdownMessage"
 import { Button } from "@/components/ui/button"
 import { X, Zap } from "@/lib/icons"
-import type { BlockElement } from "@/types/command"
+import type { BlockElement, CommandResponse } from "@/types/command"
 import { mentionPlaceAttrs } from "@/lib/conversation/mentionPlace"
 
 const EMPTY: never[] = []
@@ -26,17 +26,19 @@ const CommandSurface: React.FC<CommandSurfaceContext> = (ctx) => {
         (s: RootState) => s.command.cards[ctx.surfaceKey] || EMPTY,
     )
 
-    // Track which action is in-flight per card for button busy states.
-    const [busy, setBusy] = React.useState<Record<string, string | null>>({})
+    // The press made on each card, by its trigger, held until the card
+    // changes: none of its controls can be used while it is on its way, and
+    // when an app answers later the card says Sent until that answer takes its
+    // place (GlobalCommandHost). Refused, or answered with nothing to show, it
+    // lets go.
+    type Press = { on: CommandResponse; action: string; sent: boolean }
+    const [presses, setPresses] = React.useState<Record<string, Press | undefined>>({})
 
     const onAction = useMemo(
-        () => (triggerId: string, command: string) => async (el: BlockElement) => {
-            setBusy((b) => ({ ...b, [triggerId]: el.action_id }))
-            try {
-                await handleInteract(triggerId, command, el)
-            } finally {
-                setBusy((b) => ({ ...b, [triggerId]: null }))
-            }
+        () => (triggerId: string, command: string, token: string, on: CommandResponse) => async (el: BlockElement) => {
+            setPresses((p) => ({ ...p, [triggerId]: { on, action: el.action_id, sent: false } }))
+            const outcome = await handleInteract(triggerId, command, el, token)
+            setPresses((p) => ({ ...p, [triggerId]: outcome === "later" ? { on, action: el.action_id, sent: true } : undefined }))
         },
         [handleInteract],
     )
@@ -63,6 +65,8 @@ const CommandSurface: React.FC<CommandSurfaceContext> = (ctx) => {
                 // …) so interaction round-trips can be routed back to the right
                 // handler.
                 const command = card.command || ""
+                const press = presses[card.trigger_id]
+                const held = press?.on === resp ? press : undefined
                 return (
                     <div
                         key={card.trigger_id}
@@ -76,8 +80,10 @@ const CommandSurface: React.FC<CommandSurfaceContext> = (ctx) => {
                                 {resp.blocks && resp.blocks.length > 0 ? (
                                     <BlockKitCard
                                         blocks={resp.blocks}
-                                        busyActionId={busy[card.trigger_id]}
-                                        onAction={onAction(card.trigger_id, command)}
+                                        busyActionId={held?.action}
+                                        sent={held?.sent}
+                                        // Pressable only as the server sealed it: no token, no press.
+                                        onAction={resp.card_token ? onAction(card.trigger_id, command, resp.card_token, resp) : undefined}
                                     />
                                 ) : resp.text ? (
                                     <div className="text-sm leading-relaxed text-foreground">

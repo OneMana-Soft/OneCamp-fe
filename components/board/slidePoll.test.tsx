@@ -13,7 +13,7 @@ vi.mock("@/lib/connectivity", () => ({ isAppOffline: () => env.offline, subscrib
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: env.mobile, isDesktop: !env.mobile }) }))
 
 import SlidePoll from "@/components/board/slidePoll"
-import { BOARD_SIDES } from "@/components/board/presentFrame"
+import { BOARD_SIDES } from "@/lib/board/canvasRoom"
 import type { BoardPoll } from "@/lib/board/boardPolls"
 
 const poll = (patch: Partial<BoardPoll> = {}): BoardPoll => ({

@@ -17,6 +17,7 @@
 import React, { useEffect, useState } from "react"
 import { RefreshCw } from "@/lib/icons"
 import { Button } from "@/components/ui/button"
+import { ErrorState } from "@/components/ui/error-state"
 import { useToast } from "@/hooks/use-toast"
 import { useResilientPolling } from "@/hooks/useResilientPolling"
 import { useStreamGapResync } from "@/hooks/useStreamGapResync"
@@ -34,14 +35,19 @@ const POLL_MS = 15000
 const AgentActiveWorkPanel: React.FC<{ title?: string; className?: string }> = ({ title = "In progress", className }) => {
   const [items, setItems] = useState<ActiveWorkItem[] | null>(null)
   const [loading, setLoading] = useState(true)
+  // A failed read, kept as one: an empty list hid the panel as if no agent were at work.
+  const [failed, setFailed] = useState(false)
   const { toast } = useToast()
   const { connectionState } = useMqtt()
 
   const load = React.useCallback(() => {
     setLoading(true)
     return listActiveAgentWork(100)
-      .then(setItems)
-      .catch(() => setItems([]))
+      .then((list) => {
+        setItems(list)
+        setFailed(false)
+      })
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false))
   }, [])
 
@@ -69,6 +75,7 @@ const AgentActiveWorkPanel: React.FC<{ title?: string; className?: string }> = (
 
   // No flash on first load; hide entirely when there's no active work so the
   // panel only appears when a teammate is actually busy or blocked.
+  if (failed && !items?.length) return <ErrorState compact className={className} subject="the agents at work now" onRetry={() => void load()} retrying={loading} />
   if (items === null) return null
   if (items.length === 0) return null
 

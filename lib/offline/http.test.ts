@@ -3,8 +3,14 @@ import axios, { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig }
 
 const toast = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/use-toast", () => ({ toast }))
+// Each test's toasts its own: the same words twice within 4 s are one toast on a page (lib/utils/errorToast).
+vi.mock("@/lib/utils/errorToast", async (orig) => ({ ...(await orig<object>()), shownRecently: () => false }))
 
 import { interceptRequests, keepsOffline, offlineWrite, OFFLINE_WRITES } from "@/lib/offline/http"
+import { saysWriteFailure } from "@/lib/http/writeSaid"
+
+/** A task later: a failed write's toast waits one (lib/http/writeFailure), for a field that says it in place. */
+const aTask = () => new Promise<void>((r) => setTimeout(r, 5))
 import { TASK_WRITES } from "@/lib/offline/tasks"
 import { GetEndpointUrl, PostEndpointUrl } from "@/services/endPoints"
 
@@ -43,9 +49,11 @@ const STATUS = PostEndpointUrl.UpdateTaskStatus
 const body = { task_uuid: "t1", task_status: "done", task_project_uuid: "p1" }
 
 let off: (() => void) | undefined
-afterEach(() => {
+afterEach(async () => {
   off?.()
   off = undefined
+  // A failed write's toast goes a task later: let a test's own land in it, not in the next test.
+  await aTask()
   toast.mockReset()
 })
 
@@ -82,7 +90,18 @@ describe("the store's interceptors", () => {
     off = interceptRequests(c, h)
     await expect(c.post(STATUS, body)).resolves.toMatchObject({ data: { queued: true }, status: 202 })
     expect(h.queue).toHaveBeenCalledWith(STATUS, STATUS, "POST", body)
+    await aTask()
     expect(toast).not.toHaveBeenCalled()
+  })
+
+  // CODE-REVIEWER-889 (7): a description typed offline was lost when the panel closed.
+  it("keep a description change the network didn't take, as a name's", async () => {
+    const h = hooks()
+    const c = client(() => "network")
+    off = interceptRequests(c, h)
+    const desc = { task_uuid: "t1", task_description: "<p>Typed offline</p>", task_project_uuid: "p1" }
+    await expect(c.post(PostEndpointUrl.UpdateTaskDesc, desc)).resolves.toMatchObject({ data: { queued: true }, status: 202 })
+    expect(h.queue).toHaveBeenCalledWith(PostEndpointUrl.UpdateTaskDesc, PostEndpointUrl.UpdateTaskDesc, "POST", desc)
   })
 
   it("quiet the network's own toast for such a change, and only for it", async () => {
@@ -105,6 +124,7 @@ describe("the store's interceptors", () => {
     const c = client(() => "network")
     off = interceptRequests(c, h)
     await expect(c.post(STATUS, body)).rejects.toBeInstanceOf(AxiosError)
+    await aTask()
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive", description: expect.stringContaining("Too many changes are waiting") }))
   })
 
@@ -114,7 +134,51 @@ describe("the store's interceptors", () => {
     off = interceptRequests(c, h)
     await expect(c.post(STATUS, body)).rejects.toBeInstanceOf(AxiosError)
     expect(h.queue).not.toHaveBeenCalled()
+    await aTask()
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }))
+  })
+
+  // HOUSE-1 (DESIGN-FIX-1, 9 Dec): said here at once, a refusal beat the claim of the field that sent it, and a
+  // production page said a refused description twice: "Not saved · Retry" under it, and a toast.
+  it("say a refusal of such a change a task later, and never when its caller says it in place", async () => {
+    const c = client(() => 500)
+    off = interceptRequests(c, hooks())
+    await c.post(STATUS, body).catch((e: unknown) => saysWriteFailure(e))
+    await aTask()
+    expect(toast).not.toHaveBeenCalled()
+    // Nobody says it: the toast, once the caller has had its turn.
+    await expect(c.post(STATUS, body)).rejects.toBeInstanceOf(AxiosError)
+    expect(toast).not.toHaveBeenCalled()
+    await aTask()
+    expect(toast).toHaveBeenCalledTimes(1)
+  })
+
+  // DESIGN-REVIEWER-10 (HOUSE-2, 9 Dec): that toast leads with what its caller says didn't happen (usePost's
+  // failureTitle, on the request): a rename refused after its panel closed read "Something went wrong", naming
+  // nothing. The reason under it stays the server's, or its status's words.
+  it("lead a refusal of such a change with its caller's words for what didn't happen", async () => {
+    const c = client(() => 500)
+    off = interceptRequests(c, hooks())
+    const rename = { task_uuid: "t1", task_name: "Plan v2", task_project_uuid: "p1" }
+    await expect(c.post(PostEndpointUrl.UpdateTaskName, rename, { failureTitle: "Couldn't rename “Plan”" })).rejects.toBeInstanceOf(AxiosError)
+    await aTask()
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ variant: "destructive", title: "Couldn't rename “Plan”", description: "The server hit a problem. Try again in a moment." }),
+    )
+  })
+
+  it("say a change it couldn't keep a task later, and never when its caller says it in place", async () => {
+    const h = hooks()
+    h.queue.mockResolvedValue("full")
+    const c = client(() => "network")
+    off = interceptRequests(c, h)
+    await c.post(STATUS, body).catch((e: unknown) => saysWriteFailure(e))
+    await aTask()
+    expect(toast).not.toHaveBeenCalled()
+    await expect(c.post(STATUS, body)).rejects.toBeInstanceOf(AxiosError)
+    expect(toast).not.toHaveBeenCalled()
+    await aTask()
+    expect(toast).toHaveBeenCalledTimes(1)
   })
 
   it("never keep a change it doesn't know (creating a task offline is P7-1c)", async () => {
@@ -187,6 +251,7 @@ describe("creates (P7-1c)", () => {
     const create = { task_name: "Draft", task_project_uuid: "p1" }
     await expect(c.post(CREATE, create)).resolves.toMatchObject({ status: 202, data: { queued: true, data: { task_uuid: "offline-1" } } })
     expect(h.queueCreate).toHaveBeenCalledWith(CREATE, CREATE, "POST", create)
+    await aTask()
     expect(toast).not.toHaveBeenCalled()
   })
 
@@ -213,6 +278,7 @@ describe("creates (P7-1c)", () => {
     const c = client(() => "network")
     off = interceptRequests(c, h)
     await expect(c.post(CREATE, { task_name: "Draft" })).rejects.toThrow()
+    await aTask()
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't save that" }))
   })
 })
@@ -260,7 +326,29 @@ describe("an id the device gave never reaches the server (P7-1c)", () => {
     off = interceptRequests(c, h)
     await expect(c.post(LABEL, { task_uuid: MADE_HERE, task_label: "venue" })).rejects.toMatchObject({ response: { status: 409 } })
     expect(sent).toEqual([])
+    await aTask()
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining("still waiting to be sent") }))
+  })
+
+  it("says such a refusal a task later, and never when its caller says it in place (HOUSE-1)", async () => {
+    const { c } = sentTo()
+    off = interceptRequests(c, hooks())
+    await c.post(LABEL, { task_uuid: MADE_HERE, task_label: "venue" }).catch((e: unknown) => saysWriteFailure(e))
+    await c.delete(`/task/${MADE_HERE}`).catch((e: unknown) => saysWriteFailure(e))
+    await aTask()
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  // CODE-REVIEWER-903 F1: the other half of the line above, for a refusal that isn't a field change (a delete of
+  // something made offline): told a task later when nobody says it in place, never at once, never nowhere.
+  it("says a refusal of anything else that names it (a delete) a task later, when its caller doesn't", async () => {
+    const { c, sent } = sentTo()
+    off = interceptRequests(c, hooks())
+    await expect(c.delete(`/task/${MADE_HERE}`)).rejects.toMatchObject({ response: { status: 409 } })
+    expect(sent).toEqual([])
+    expect(toast).not.toHaveBeenCalled()
+    await aTask()
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't do that", description: expect.stringContaining("still waiting to be sent") }))
   })
 
   it("refuses quietly, unsent, a read about it the device doesn't keep", async () => {
@@ -269,6 +357,7 @@ describe("an id the device gave never reaches the server (P7-1c)", () => {
     off = interceptRequests(c, h)
     await expect(c.get(`/task/time/${MADE_HERE}`)).rejects.toMatchObject({ response: { status: 404 } })
     expect(sent).toEqual([])
+    await aTask()
     expect(toast).not.toHaveBeenCalled()
   })
 

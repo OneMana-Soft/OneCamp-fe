@@ -13,8 +13,16 @@ const users = [
   { user_uuid: "maya", user_name: "Maya Chen", user_full_name: "Maya Chen" },
   { user_uuid: "jonas", user_name: "Jonas Weber", user_full_name: "Jonas Weber" },
 ]
+// UX review A27: the people's read failing, set by the test that needs it.
+let peopleFail = false
+const retryPeople = vi.fn()
 vi.mock("@/hooks/useFetch", () => ({
-  useFetch: (url: string) => ({ data: url.includes("DMable") || url.includes("ai") ? { data: [] } : { users } }),
+  useFetch: (url: string) =>
+    url.includes("DMable") || url.includes("ai")
+      ? { data: { data: [] } }
+      : peopleFail
+        ? { data: undefined, isLoading: false, isError: new Error("500"), mutate: retryPeople }
+        : { data: { users } },
   useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "me" } } }),
 }))
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))
@@ -26,7 +34,11 @@ vi.mock("@/components/ui/botTag", () => ({ BotTag: () => <span>Agent</span> }))
 
 const { SelectUserToMessageDropdown } = await import("./selectUserToMessageDropdown")
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  peopleFail = false
+  retryPeople.mockReset()
+})
 
 describe("the people in New message", () => {
   it("are rows, not cards, and a chosen one is checked on the multi-select ground", () => {
@@ -75,5 +87,17 @@ describe("the people in New message", () => {
     expect(last.textContent).toContain("Sam Rivera(you)")
     expect(last.textContent).toContain("Notes to self")
     expect(last.textContent).not.toContain("visitor@demo.onemana.dev")
+  })
+})
+
+describe("the people in New message, when they can't be read", () => {
+  // UX review A27: a failed read said "No one to message yet" to a workspace full of people.
+  it("says it couldn't load them, with Try again, never 'No one to message yet'", () => {
+    peopleFail = true
+    render(<SelectUserToMessageDropdown onSelect={() => {}} />)
+    expect(screen.getByText("Couldn't load people")).toBeTruthy()
+    expect(screen.queryByText("No one to message yet")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }))
+    expect(retryPeople).toHaveBeenCalledTimes(1)
   })
 })

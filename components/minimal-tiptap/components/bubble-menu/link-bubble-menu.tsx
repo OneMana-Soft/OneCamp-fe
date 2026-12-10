@@ -3,6 +3,7 @@
 import * as React from 'react'
 import type { Editor } from '@tiptap/react'
 import { docKeymapOf } from '../../extensions/doc-keymap/storage'
+import type { LinkSelectionEvent } from '../link/linkSelection'
 import { lazyPiece } from '@/lib/lazy/lazyPiece'
 import type LinkBarView from '../link/link-bar'
 
@@ -28,11 +29,12 @@ const LinkBar = lazyPiece(() => import('../link/link-bar'), { failed: BarUnavail
 
 /**
  * The link bar's place in an editor. The bar (link-bar.tsx) loads the first
- * time a link is met: the caret in one, a pointer over one, or ⌘K on one.
+ * time a link is met: the caret in one, a pointer over one, or ⌘K on one; or
+ * when a message box's ⌘⇧U asks for its form (link/linkSelection).
  */
 export const LinkBubbleMenu: React.FC<{ editor: Editor; hide?: boolean }> = ({ editor, hide }) => {
   const [met, setMet] = React.useState(false)
-  const openEdit = React.useRef(false)
+  const openEdit = React.useRef<boolean | 'selection'>(false)
 
   React.useEffect(() => {
     if (met) return
@@ -46,8 +48,19 @@ export const LinkBubbleMenu: React.FC<{ editor: Editor; hide?: boolean }> = ({ e
       return true
     }
     if (keys) keys.editLink = edit
+    // ⌘⇧U before the bar has loaded: it opens its form on the chosen text once it comes.
+    const onSelection = (e: Event) => {
+      if (hide || !editor.isEditable) return
+      e.preventDefault()
+      openEdit.current = 'selection'
+      meet()
+    }
+    const dom = editor.view.dom
+    const LINK_SELECTION = 'onecamp:link-selection' satisfies LinkSelectionEvent
+    dom.addEventListener(LINK_SELECTION, onSelection)
     return () => {
       stop()
+      dom.removeEventListener(LINK_SELECTION, onSelection)
       if (keys?.editLink === edit) keys.editLink = null
     }
   }, [editor, hide, met])

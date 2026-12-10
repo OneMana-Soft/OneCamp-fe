@@ -6,7 +6,9 @@
 //     own defaults are a CDN and Google's storage, while someone is on camera);
 //   - lib/board/vendored.json: Excalidraw's faces (its own default is esm.sh,
 //     on every board).
-// Each package's folder names its version. A file carries its sha256; a whole
+// A package with a "source" is built here instead (Studio sound's Opus model,
+// tools/opus-bwe/build.sh) and kept in git in that folder, whose name carries
+// its version. Each package's folder names its version. A file carries its sha256; a whole
 // folder ("trees") carries one sha256 of its files' paths and sha256s, sorted
 // (treeHash below). Runs before every build and dev server (package.json);
 // copies only what is missing or changed, and fails, naming the file, when a
@@ -56,8 +58,8 @@ if (isMain) {
     const { packages } = JSON.parse(readFileSync(join(root, manifest), "utf8"))
     let copied = 0
     for (const p of packages) {
-      const from = join(root, "node_modules", p.pkg)
-      const installed = JSON.parse(readFileSync(join(from, "package.json"), "utf8")).version
+      const from = p.source ? join(root, p.source) : join(root, "node_modules", p.pkg)
+      const installed = p.source ? p.version : JSON.parse(readFileSync(join(from, "package.json"), "utf8")).version
       if (installed !== p.version) fail(`${p.pkg} is ${installed} here and ${p.version} in ${manifest}; change ${manifest} (and its folder) with the package`)
       for (const [src, dst, want] of p.files ?? []) {
         const a = join(from, src)

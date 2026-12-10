@@ -178,8 +178,13 @@ export async function readTablesTrash(): Promise<TrashTable[]> {
   return (res.data?.data as TrashTable[] | null) ?? []
 }
 
-export async function restoreTable(tableId: string): Promise<DataTable> {
-  const res = await axiosInstance.post(`${TablesPost.RestoreTable}/${tableId}/restore`, {})
+/**
+ * Brings a deleted table back into its base, or into the base named (one the
+ * reader may add to). Its base deleted and none named: a 409 with code
+ * "base_deleted", which `own` keeps from the app's toast so the trash asks where.
+ */
+export async function restoreTable(tableId: string, into?: string, own?: boolean): Promise<DataTable> {
+  const res = await axiosInstance.post(`${TablesPost.RestoreTable}/${tableId}/restore`, into ? { base_id: into } : {}, own ? OWN_ERRORS : undefined)
   return res.data?.data as DataTable
 }
 

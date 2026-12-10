@@ -25,10 +25,15 @@ const loadMore = vi.fn()
 const none = { all: 0, messages: 0, tasks: 0, docs: 0, projects: 0, people: 0, channels: 0, files: 0 }
 let state = { results: [] as unknown[], hasMore: false, counts: none }
 vi.mock("@/hooks/useQuerySearch", () => ({
-  useQuerySearch: () => ({
+  useQuerySearchField: () => ({
     inputValue: "rollout",
     setInputValue: vi.fn(),
-    debouncedValue: "rollout",
+    handleResultClick: vi.fn(),
+    handlePreview: vi.fn(),
+    handleSearchSubmit: vi.fn(),
+  }),
+  useQuerySearchAnswer: () => ({
+    sentValue: "rollout",
     results: state.results,
     resultsFor: "rollout",
     scope: "all",
@@ -43,9 +48,6 @@ vi.mock("@/hooks/useQuerySearch", () => ({
     isError: false,
     isRetrying: false,
     retry: vi.fn(),
-    handleResultClick: vi.fn(),
-    handlePreview: vi.fn(),
-    handleSearchSubmit: vi.fn(),
     hasMore: state.hasMore,
     loadMore,
     isLoadingMore: false,

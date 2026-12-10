@@ -1,7 +1,7 @@
 "use client";
 
 import { avatarSeed } from "@/lib/utils/getAvatarColor";
-import { useCallback, useLayoutEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { format, formatDistanceStrict, isSameDay, parseISO } from "date-fns";
 import { Calendar as CalendarIcon, CircleCheck, Ellipsis, Flag, Moon, Pencil, Plane, Users, Video, X } from "@/lib/icons";
 import Link from "next/link";
@@ -12,7 +12,7 @@ import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { stayBehindConfirm } from "@/components/ui/overlayFocus";
-import { MenuOnDemand } from "@/components/ui/menuOnDemand";
+import { MenuOnDemand } from "@/components/ui/menuOnDemandLazy";
 import { copyToClipboard } from "@/hooks/useCopyToClipboard";
 import { IdentityMark } from "@/components/ui/graphics/IdentityMark";
 import { displayNameOf } from "@/lib/personName";
@@ -40,6 +40,8 @@ import { asksAnswer, eventGuests, guestsSummary } from "@/components/calendar/rs
 import { sendAnswer, type AnswerSender } from "@/components/calendar/rsvp/sendAnswer";
 import { ReminderRow } from "@/components/calendar/rsvp/reminderRow";
 import { usePost } from "@/hooks/usePost";
+import { lazyView } from "@/lib/lazy/lazyView";
+import { useSyncConflicts, useSyncing } from "@/lib/calendar/syncConflicts";
 import { wantsNewTab } from "@/lib/liveEntity/follow";
 import { workRoute } from "@/lib/work/route";
 import { BlockWaits } from "@/components/calendar/blockWaits";
@@ -83,6 +85,9 @@ interface EventPopoverProps {
   /** Kept open while something it opened asks a question (which events an answer is for). */
   holdOpen?: boolean;
 }
+
+// Its own chunk, asked for only once an event has a conflict to say (gcal-8 H3w).
+const ConflictPart = lazyView(() => import("@/components/calendar/SyncConflictNotice"));
 
 type SendAnswer = (event: CalendarEventInterface, answer: Answer) => Promise<boolean | null>;
 
@@ -168,7 +173,7 @@ export function EventPopover({ event, anchor, now, onClose, onOpenFull, onOpenTa
       <Drawer open={!!event} onOpenChange={close} detent="medium">
         {shown && info ? (
           // Every card keeps its footer (Going?, Open details, the source's link) at the sheet's foot: that edge never fades (app/interaction.css, V-619).
-          <DrawerContent aria-describedby={undefined} data-event-card="" data-event-sheet="" data-pinned-foot="" onInteractOutside={stayBehindConfirm}>
+          <DrawerContent aria-describedby={undefined} data-event-card="" data-event-sheet="" data-pinned-foot="">
             <EventCard event={shown} info={info} phone onClose={onClose} onOpenFull={onOpenFull} onOpenTask={onOpenTask} onAnswer={onAnswer} mutateEvents={mutateEvents} />
           </DrawerContent>
         ) : null}
@@ -213,6 +218,11 @@ export function EventPopover({ event, anchor, now, onClose, onOpenFull, onOpenTa
  * now (HueBlock's data-[selected]), so the week isn't drawn for it (C3).
  */
 export function OpenCard({ uuid, events, allEvents, ...rest }: Omit<EventPopoverProps, "event"> & { uuid?: string; events: CalendarEventInterface[]; allEvents: CalendarEventInterface[] }) {
+  // The press draws only the block's mark, and the card follows in a deferred pass, so the press paints at once: on a
+  // 4x phone the sheet's mount, layout and effects inside the press made it wait 224 ms (gcal-10, target 100). Until
+  // that pass no card or sheet is drawn, never the last event's card under the new one's mark; a close is at once.
+  const drawn = useDeferredValue<string | null>(uuid ?? null, null);
+  const pending = !!uuid && drawn !== uuid;
   const event = uuid ? (events.find((e) => e.event_uuid === uuid) ?? allEvents.find((e) => e.event_uuid === uuid) ?? null) : null;
   const { anchor } = rest;
   useLayoutEffect(() => {
@@ -220,7 +230,7 @@ export function OpenCard({ uuid, events, allEvents, ...rest }: Omit<EventPopover
     el?.setAttribute("data-selected", "true");
     return () => el?.removeAttribute("data-selected");
   }, [uuid, anchor]);
-  return <EventPopover event={event} {...rest} />;
+  return pending ? null : <EventPopover event={event} {...rest} />;
 }
 
 function EventCard({
@@ -245,6 +255,9 @@ function EventCard({
   mutateEvents?: AnswerSender["mutateEvents"];
 }) {
   const kind = kindOf(event);
+  // A change of yours Google or Outlook replaced (gcal-8 H3w): asked only while one is kept in step, and only of your own.
+  const conflicts = useSyncConflicts(useSyncing() && info.mine);
+  const conflict = conflicts.byEvent(event.event_uuid);
   const mark = hueMark(event);
   const others = info.guests.faces.filter((f) => !f.organiser);
   // A task's link: it opens as the calendar opens one, and the card makes way. A new tab's click is the browser's.
@@ -344,6 +357,24 @@ function EventCard({
             </a>
           </Button>
         </div>
+      ) : null}
+
+      {conflict ? (
+        <ConflictPart.View
+          fallback={null}
+          render={(m) => (
+            <m.SyncConflictNotice
+              conflict={conflict}
+              event={event}
+              className="mx-4 mt-3"
+              onSettled={(_c, how) => {
+                void conflicts.refresh();
+                // Yours put back (or sorted elsewhere): the card shows the event as it now is.
+                if (how !== "dismissed") void mutateEvents?.();
+              }}
+            />
+          )}
+        />
       ) : null}
 
       {/* One column the card's width: a long line wraps, never runs out of the card. */}

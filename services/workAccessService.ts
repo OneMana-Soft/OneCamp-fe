@@ -6,8 +6,7 @@
  */
 
 import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
-import { appMutate } from "@/lib/swrMutate"
-import type { EditWho, Role } from "@/lib/work/types"
+import type { EditWho } from "@/lib/work/types"
 
 /** One policy as the server shows it (business/Policy Info). */
 export interface PolicyInfo {
@@ -30,27 +29,16 @@ export const EDIT_WHO = "projects.edit.who"
 /** A project's own policies, as SWR keys them. */
 export const projectPoliciesKey = (projectId: string) => `/project/${projectId}/policies`
 
-/** The workspace's policies, for its admins. */
-export const ADMIN_POLICIES_KEY = "/admin/policies"
-
-/**
- * Sets a workspace policy (an admin's), and puts the server's answer into
- * the admins' list, so every card showing it shows what the server holds.
- */
-export async function setWorkspacePolicy(key: string, value: unknown): Promise<PolicyInfo> {
-  const res = await axiosInstance.put<{ data: PolicyInfo }>(`${ADMIN_POLICIES_KEY}/${key}`, { value }, OWN_ERRORS)
-  const after = res.data.data
-  await appMutate<{ data: PolicyInfo[] }>(ADMIN_POLICIES_KEY, (d) => (d ? { ...d, data: d.data.map((p) => (p.key === key ? after : p)) } : d), { revalidate: false })
-  return after
-}
+// The workspace's policies for its admins (their path and their save) live in
+// components/admin/adminPolicies: the shell loads this file on every route,
+// and only the lazy admin cards use those (app/readReceiptsLazy.test).
 
 /** Calendar A6: members see when other members are busy, and nothing more (owner decision O7). */
 export const CALENDAR_FREEBUSY = "calendar.freebusy.members"
 
-/** Gives someone in the project a role. */
-export async function setMemberRole(projectId: string, userId: string, role: Role): Promise<void> {
-  await axiosInstance.post(`/project/${projectId}/members/${userId}/role`, { role }, OWN_ERRORS)
-}
+// Someone's role in a project, built-in or the workspace's own (jira-14), is
+// given by lib/work/workRoles setMemberRole: only the members dialog's lazy
+// code gives one, and this file is in every route's shell.
 
 /** A one-time notice for the signed-in person (business/Notice). */
 export interface Notice {

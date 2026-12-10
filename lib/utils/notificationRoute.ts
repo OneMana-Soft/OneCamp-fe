@@ -114,9 +114,9 @@ export function notificationRoute(
     case "channel_call":
       return typeId ? route({ conversation: { kind: "channel", id: typeId } }) : NOTIFICATION_FALLBACK_ROUTE
 
-    // The task id is in type_id here…
+    // The task id is in type_id here; none (Task urgent.go's digest): the Inbox…
     case "task":
-      return typeId ? workRoute({ task: typeId }) : NOTIFICATION_FALLBACK_ROUTE
+      return typeId ? workRoute({ task: typeId }) : "/app/inbox"
 
     // …and in thread_id here, because type_id carries the project.
     case "task_comment":
@@ -139,11 +139,6 @@ export function notificationRoute(
     // an event you were taken off, carries no id: the calendar.
     case "calendar":
       return EVENT_REF.test(typeId) ? `/app/calendar/event/${typeId}` : "/app/calendar"
-
-    // A fired /remind carries no target: focus the app and let the in-app
-    // surface show the reminder itself.
-    case "reminder":
-      return NOTIFICATION_FALLBACK_ROUTE
 
     // A saved-for-later reminder carries the path that opens the item. Only a
     // path inside the app is followed; anything else opens Later instead.

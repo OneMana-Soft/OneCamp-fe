@@ -16,15 +16,19 @@ import { HubSegmented } from "@/components/activity/hubFrame"
 import { useAIAvailable } from "@/hooks/useClientConfig"
 import { actorFilters, matchesActor, parseActorFilter, type ActorFilter } from "@/lib/activity/actor"
 import { activityHref } from "@/lib/activity/activityHref"
-import { activityKey, collapseEchoes, hasSubject, inboxFeedKey, INBOX_PAGE_SIZE, mergeActivityPages, olderPageCursor } from "@/lib/activity/feedPages"
+import { activityKey, collapseEchoes, hasSubject, mergeActivityPages, olderPageCursor } from "@/lib/activity/feedPages"
+import { inboxFeedKey, INBOX_PAGE_SIZE } from "@/lib/activity/inboxFeedKey"
 import { isMention } from "@/lib/activity/notice"
 import { aggregate, dayGroupOf, priorityGroupOf, PRIORITY_GROUP_ORDER, type FeedEntry } from "@/lib/activity/notification"
 import { panelTargetOf, showsTarget } from "@/lib/activity/panelTarget"
 import { focusRow, useInboxListKeys, type InboxPane } from "@/components/activity/useInboxListKeys"
+import { useInboxSnooze } from "@/components/activity/useInboxSnooze"
 import { useInboxDensity } from "@/components/activity/inboxDensity"
 import { isUnread } from "@/lib/activity/readState"
 import { withPriorityMarks, type PriorityMarks } from "@/components/activity/usePriorityMarks"
 import { cn } from "@/lib/utils/helpers/cn"
+import { sameFields, useStableRows } from "@/lib/ui/stableRows"
+import { useStableCallback } from "@/hooks/useStableCallback"
 
 /** Where each viewer's row size is kept (components/activity/inboxDensity). */
 export { INBOX_DENSITY_KEY } from "@/components/activity/inboxDensity"
@@ -36,6 +40,16 @@ const entryKey = (e: FeedEntry) => e.key
 
 /** A row of the feed list: a group header (A7, A8) or an entry. */
 type FeedListRow = { kind: "header"; label: string; unread: number } | { kind: "entry"; entry: FeedEntry; first: boolean }
+
+const rowKey = (row: FeedListRow) => (row.kind === "header" ? `h:${row.label}` : row.entry.key)
+
+/**
+ * A row is the one it was while it says the same: a header its count, an entry
+ * the same items in the same fold. The rows are built again whenever the read
+ * marks or a page change, and a row given the same entry draws nothing (fluid-02).
+ */
+const sameRow = (row: FeedListRow, was: FeedListRow) =>
+    row.kind === "entry" && was.kind === "entry" ? row.first === was.first && sameFields(row.entry, was.entry) : sameFields(row, was)
 
 /** The who-filter's identity glyph per segment (A3). */
 const WHO_GLYPH: Record<ActorFilter, ReactNode> = {
@@ -180,9 +194,16 @@ export function ActivityFeedList({
     // with something to show.
     // One row per thing said: the server can send one sentence as several
     // records (collapseEchoes says when).
+    // Snoozed here (linear-45): out at once, whole, till the server leaves it out of every page.
+    // The row a snooze takes out hands the focus on (CR-333's hand-off, below).
+    const snoozer = useInboxSnooze(me, (e) => handOn(entries.findIndex((x) => x.key === e.key)))
+    const { gone } = snoozer
     const inScope = useMemo(
-        () => collapseEchoes(withPriorityMarks(loaded, priorityMarks ?? NO_MARKS).filter((a) => hasSubject(a) && inView[view](a) && matchesActor(a, who))),
-        [loaded, priorityMarks, view, who],
+        () =>
+            collapseEchoes(
+                withPriorityMarks(loaded, priorityMarks ?? NO_MARKS).filter((a) => hasSubject(a) && inView[view](a) && matchesActor(a, who) && !(a.key && gone.has(a.key))),
+            ),
+        [loaded, priorityMarks, view, who, gone],
     )
     useEffect(() => onCounted?.(loaded), [loaded, onCounted])
     const unreadOf = useMemo(() => {
@@ -193,7 +214,7 @@ export function ActivityFeedList({
 
     // Rows, collapsed (A6) and grouped: by day, or on Priority by what it asks
     // of you (A8). A header says how many in it are unread.
-    const rows = useMemo<FeedListRow[]>(() => {
+    const built = useMemo<FeedListRow[]>(() => {
         const entries = aggregate(visible, activityKey)
         const groupOf = (e: FeedEntry) => (view === "priority" ? priorityGroupOf(e.item) : dayGroupOf(e.item.time))
         const order: string[] = view === "priority" ? PRIORITY_GROUP_ORDER : ["Today", "Yesterday", "Earlier this week", "Older"]
@@ -211,6 +232,7 @@ export function ActivityFeedList({
         }
         return out
     }, [visible, view, read, unreadOf])
+    const rows = useStableRows(built, rowKey, sameRow)
 
     const unreadKeys = useMemo(() => inScope.filter(unreadOf).map(activityKey), [inScope, unreadOf])
     const unreadSig = unreadKeys.join(",")
@@ -232,20 +254,23 @@ export function ActivityFeedList({
         targetOf,
         isUnread: (e) => [e.item, ...e.others].some(unreadOf),
         setRead: onToggleRead ? (e, read) => onToggleRead([e.item, ...e.others].map(activityKey), read) : undefined,
+        onSnooze: snoozer.snooze,
     })
 
     // CR-333: a row Remove takes out of Priority hands the focus on, to the next row, else the one before, else the
     // tab; and a press on a row's Priority tool while its write is out is no choice.
     const handOff = useRef<(string | undefined)[]>([])
     const busy = useRef(new Set<string>())
-    const onPriorityHere = (keys: string[], out: boolean) => {
+    const handOn = (at: number) => {
+        if (at >= 0) handOff.current = [entries[at].key, (entries[at + 1] ?? entries[at - 1])?.key]
+    }
+    const onPriorityHere = useStableCallback((keys: string[], out: boolean) => {
         const sig = keys.join()
         if (busy.current.has(sig)) return
-        const at = out && view === "priority" ? entries.findIndex((e) => e.item.key === keys[0]) : -1
-        if (at >= 0) handOff.current = [entries[at].key, (entries[at + 1] ?? entries[at - 1])?.key]
+        handOn(out && view === "priority" ? entries.findIndex((e) => e.item.key === keys[0]) : -1)
         busy.current.add(sig)
         void Promise.resolve(onPriority?.(keys, out)).finally(() => busy.current.delete(sig))
-    }
+    })
     useLayoutEffect(() => {
         const [from, to] = handOff.current
         if (!from || entries.some((e) => e.key === from)) return
@@ -288,6 +313,39 @@ export function ActivityFeedList({
         else params.set("who", next)
         router.replace(`${pathname}?${params.toString()}`, { scroll: false })
     }
+
+    // Each row drawn once: a memoised card given the same entry and marks draws
+    // nothing when the list draws again (a read mark, a page, the URL's tab).
+    const panel = pane?.panel
+    const openInPanel = pane?.open
+    const priorityTool = onPriority ? onPriorityHere : undefined
+    const renderRow = useCallback(
+        (row: FeedListRow) =>
+            row.kind === "header" ? (
+                // The header's name starts where the rows' words do: past a 32px lead, or Compact's 24.
+                <div data-feed-group="" className={cn("flex h-7 items-center pr-4 text-meta font-medium text-ink-3", compact ? "pl-12" : "pl-14")}>
+                    <span className="flex-1">{row.label}</span>
+                    {row.unread > 0 ? <span className="font-book tabular-nums">{row.unread} unread</span> : null}
+                </div>
+            ) : (
+                <ActivityCard
+                    activity={row.entry.item}
+                    entry={row.entry}
+                    separated={!row.first}
+                    underDay={view !== "priority"}
+                    unread={read ? [row.entry.item, ...row.entry.others].some(unreadOf) : undefined}
+                    onToggleRead={onToggleRead}
+                    onPriority={priorityTool}
+                    compact={compact}
+                    onOpenInPanel={openInPanel}
+                    open={panel ? showsTarget(panel, targetOf(row.entry)) : false}
+                    expanded={expanded.has(row.entry.key)}
+                    onToggleExpanded={toggleExpanded}
+                    onSnooze={snoozer.snooze}
+                />
+            ),
+        [compact, view, read, unreadOf, onToggleRead, priorityTool, openInPanel, panel, targetOf, expanded, toggleExpanded, snoozer.snooze],
+    )
 
     const whoFilter = (
         <HubSegmented
@@ -343,30 +401,7 @@ export function ActivityFeedList({
             <div ref={box} data-inbox-list="" data-density={compact ? "compact" : "comfortable"} className="h-full">
             <VirtualInfiniteScroll
                 items={rows}
-                renderItem={(row: FeedListRow) =>
-                    row.kind === "header" ? (
-                        // The header's name starts where the rows' words do: past a 32px lead, or Compact's 24.
-                        <div data-feed-group="" className={cn("flex h-7 items-center pr-4 text-meta font-medium text-ink-3", compact ? "pl-12" : "pl-14")}>
-                            <span className="flex-1">{row.label}</span>
-                            {row.unread > 0 ? <span className="font-book tabular-nums">{row.unread} unread</span> : null}
-                        </div>
-                    ) : (
-                        <ActivityCard
-                            activity={row.entry.item}
-                            entry={row.entry}
-                            separated={!row.first}
-                            underDay={view !== "priority"}
-                            unread={read ? [row.entry.item, ...row.entry.others].some(unreadOf) : undefined}
-                            onToggleRead={onToggleRead}
-                            onPriority={onPriority ? onPriorityHere : undefined}
-                            compact={compact}
-                            onOpenInPanel={pane?.open}
-                            open={pane ? showsTarget(pane.panel, targetOf(row.entry)) : false}
-                            expanded={expanded.has(row.entry.key)}
-                            onToggleExpanded={() => toggleExpanded(row.entry.key)}
-                        />
-                    )
-                }
+                renderItem={renderRow}
                 onLoadMore={onLoadMore}
                 isLoading={isLoading && visible.length > 0}
                 // A capped filtered view stops asking on scroll and says how to
@@ -379,9 +414,10 @@ export function ActivityFeedList({
                         </Button>
                     ) : undefined
                 }
-                keyExtractor={(row: FeedListRow) => (row.kind === "header" ? `h:${row.label}` : row.entry.key)}
+                keyExtractor={rowKey}
             />
             </div>
+            {snoozer.picker}
         </ActivityFeedFrame>
     )
 }

@@ -4,6 +4,7 @@ import { SAM, docInfo, stubBackend, type Answers } from "../stubbedApp"
 import { CollabRelay } from "./collabRelay"
 import { more, openDocWith, openMore } from "./docWith"
 import { PRIYA, type Person } from "./twoPeople"
+import { toast } from "../toasts"
 
 // A doc's page chrome (B6), in a real browser on A1's two-person harness:
 // the path above the doc, More's delete with Undo, the soft lock, an icon,
@@ -109,14 +110,14 @@ test("the breadcrumb shows the path, and a page dropped on a crumb, or on Docs, 
   await drop(ENG)
   await expect.poll(() => sent("/doc/move")).toEqual([{ doc_uuid: MOVED, parent_uuid: ENG, place: "last", access: "adopt" }])
   expect(sent("/doc/move/preview")).toEqual([{ doc_uuid: MOVED, parent_uuid: ENG, place: "last", access: "adopt" }])
-  await expect(tab.page.getByText("Moved into “Engineering”", { exact: true })).toBeVisible()
+  await expect(toast(tab.page, "Moved into “Engineering”")).toBeVisible()
 
   // Docs, the top: previewed as a move under a page is, then moved.
   await drop("top")
   await expect.poll(() => sent("/doc/move").length).toBe(2)
   expect(sent("/doc/move/preview")[1]).toEqual({ doc_uuid: MOVED, space: "workspace", place: "last", access: "keep" })
   expect(sent("/doc/move")[1]).toEqual({ doc_uuid: MOVED, space: "workspace", place: "last", access: "keep" })
-  await expect(tab.page.getByText("Moved to the top of Docs", { exact: true })).toBeVisible()
+  await expect(toast(tab.page, "Moved to the top of Docs")).toBeVisible()
   await tab.close()
 })
 
@@ -147,8 +148,8 @@ test("More's Delete moves the doc to the trash, leaves its page, and Undo brings
   // and holds every toast's clock (shell T1), and Enter reaches the button
   // wherever the stack has it. A click waited behind a toast that came in on
   // top (an unanswered read's "Not in this test") until the six seconds ran out.
-  const toast = tab.page.getByText("Moved “Launch notes” to the trash", { exact: true })
-  await expect(toast).toBeVisible()
+  const said = toast(tab.page, "Moved “Launch notes” to the trash")
+  await expect(said).toBeVisible()
   const undo = tab.page.getByRole("button", { name: "Undo" })
   await undo.focus()
   await expect(tab.page).toHaveURL(/\/app\/doc$/)

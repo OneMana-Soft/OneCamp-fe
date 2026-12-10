@@ -16,6 +16,7 @@ import type { UserProfileInterface } from "@/types/user"
 import { displayNameOf } from "@/lib/personName"
 import { getAvatarFallbackClass } from "@/lib/utils/getAvatarColor"
 import { getNameInitials } from "@/lib/utils/getNameInitials"
+import { ErrorState } from "@/components/ui/error-state"
 
 const ADMIN_GROUPS: SettingsGroupKey[] = ["workspace", "ai", "connections", "records", "system"]
 
@@ -72,6 +73,14 @@ export function PhoneProfileCard() {
   const self = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
   const profile = self.data?.data
   const { src } = useUserAvatar(profile?.user_profile_object_key)
+  // A failed read ends in a row that says so, with Try again: the skeleton stood there for ever.
+  if (!profile && self.isError) {
+    return (
+      <div data-profile-card="" className="rounded-[16px] bg-raised p-2 shadow-e1">
+        <ErrorState compact subject="your profile" onRetry={() => void self.mutate()} />
+      </div>
+    )
+  }
   if (!profile) {
     return (
       <div aria-hidden="true" data-profile-card="" className="flex min-h-[80px] items-center gap-3 rounded-[16px] bg-raised p-4 shadow-e1">

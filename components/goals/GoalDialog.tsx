@@ -6,6 +6,7 @@ import { UserComboboxItem } from "@/components/combobox/userComboboxItem"
 import { GoalOwner } from "@/components/goals/GoalOwner"
 import { Button } from "@/components/ui/button"
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxField, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "@/components/ui/combobox"
+import { ErrorState } from "@/components/ui/error-state"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -52,7 +53,7 @@ export function GoalDialog({
   const self = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
   const me = self.data?.data
   const users = useFetch<UserListInterfaceResp>(GetEndpointUrl.GetAllUser)
-  const { projects } = useProjectsOverview()
+  const { projects, isError: projectsError, mutate: readProjects } = useProjectsOverview()
 
   const [title, setTitle] = useState(editing?.title ?? "")
   const [description, setDescription] = useState(editing?.description ?? "")
@@ -280,7 +281,16 @@ export function GoalDialog({
                   <ComboboxContent label="Projects" portalled={false}>
                     <ComboboxInput placeholder="Find one of your projects…" />
                     <ComboboxList>
-                      <ComboboxEmpty>No project by that name.</ComboboxEmpty>
+                      <ComboboxEmpty>
+                        {/* Unread and failed, said with Try again: "No project by that name." said there were none (UX review A27). */}
+                        {projects === undefined && projectsError ? (
+                          <ErrorState compact subject="your projects" onRetry={() => void readProjects()} className="px-2" />
+                        ) : projects ? (
+                          "No project by that name."
+                        ) : (
+                          "Loading…"
+                        )}
+                      </ComboboxEmpty>
                       {(projects ?? []).map((p) => (
                         <ComboboxItem
                           key={p.project_uuid}

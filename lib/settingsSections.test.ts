@@ -14,6 +14,7 @@ describe("settings section hues", () => {
     expect(hues).toEqual({
       "/app/settings/notifications": "ink",
       "/app/settings/connectors": "ink",
+      "/app/settings/emoji": "ink",
       "/app/settings/workflows": "ink",
       "/app/settings/agents": AREA_HUE.agents,
       "/app/settings/assistants": AREA_HUE.agents,

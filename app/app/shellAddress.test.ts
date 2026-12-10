@@ -37,7 +37,7 @@ describe("the shell and the address's query", () => {
   it("calls no hook that reads the query", () => {
     for (const f of [
       "hooks/useSplitView.ts",
-      "hooks/useGoKeys.ts",
+      "hooks/useAppKeys.ts",
       "hooks/useBotKinds.ts",
       "components/navigationBar/desktop/desktopNavigationBar.tsx",
       "components/navigationBar/mobile/mobileNavigationBar.tsx",

@@ -642,3 +642,37 @@ describe("a table's own forms (tables B5)", () => {
     expect(post.mock.calls.at(-1)![0]).toBe(`/tables/${VENDORS}/forms/f2/delete`)
   })
 })
+
+// UX review A19: a form's edits were lost on a close or Back, with nothing to
+// say so. Changed from the draft it opened with, the editor asks first.
+describe("a form's edits not saved", () => {
+  it("ask before Back drops them, and Back goes at once with none", async () => {
+    await open()
+    await edit()
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back" })))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: /^Edit Launch requests/ })).toBeTruthy()
+
+    await edit()
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Launch asks" } })
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back" })))
+    expect(confirm.mock.calls[0][0]).toMatchObject({ title: "Discard your unsaved changes to this form?", description: "There's no other copy.", confirmText: "Discard", destructive: true })
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Launch asks")
+    await act(async () => void confirm.mock.calls[0][0].onConfirm())
+    expect(screen.getByRole("button", { name: /^Edit Launch requests/ })).toBeTruthy()
+  })
+
+  it("ask before Escape closes the dialog over them", async () => {
+    const onOpenChange = vi.fn()
+    await act(async () => {
+      render(<ProjectFormsDialog projectId="p" open onOpenChange={onOpenChange} />)
+    })
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /New form/ })))
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Design requests" } })
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(confirm.mock.calls[0][0].title).toBe("Discard your unsaved changes to this form?")
+    confirm.mock.calls[0][0].onConfirm()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+})

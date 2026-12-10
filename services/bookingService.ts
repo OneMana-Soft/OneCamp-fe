@@ -6,6 +6,10 @@ import type { Slot } from "@/lib/calendar/availability"
 
 import { publicCall } from "@/services/publicApi"
 
+// A page's questions (gcal-7 H3): types only, in a file of their own.
+import type { AnsweredQuestion, BookingAnswer, BookingQuestion } from "@/lib/booking/questionTypes"
+export type { AnsweredQuestion, BookingAnswer, BookingQuestion, QuestionKind } from "@/lib/booking/questionTypes"
+
 export interface PublicBookingPage {
   slug: string
   title: string
@@ -15,6 +19,10 @@ export interface PublicBookingPage {
   owner_tz: string
   slots: Slot[]
   bookable_until: string
+  /** The page's questions, in order (absent from an older server). */
+  questions?: BookingQuestion[]
+  /** A team page's accepted hosts, names only (gcal-7 H4). */
+  host_names?: string[]
 }
 
 export interface Booked {
@@ -45,12 +53,14 @@ export interface BookingView {
   cancelled_by_host?: boolean
   /** On the answer to a move or a cancel: the owner was told. */
   owner_told?: boolean
+  /** What the guest answered when they booked. */
+  answers?: AnsweredQuestion[]
 }
 
 export const getBookingPage = (slug: string, from: Date, to: Date) =>
   publicCall<PublicBookingPage>(`/public/book/${encodeURIComponent(slug)}?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`)
 
-export const bookSlot = (slug: string, body: { start: string; name: string; email: string; note: string; tz: string; website: string }) =>
+export const bookSlot = (slug: string, body: { start: string; name: string; email: string; note: string; tz: string; website: string; answers?: BookingAnswer[] }) =>
   publicCall<Booked>(`/public/book/${encodeURIComponent(slug)}`, { method: "POST", body: JSON.stringify(body) })
 
 export const getBooking = (token: string) => publicCall<BookingView>(`/public/booking/${encodeURIComponent(token)}`)

@@ -65,7 +65,8 @@ interface CollaborationConnection {
   /** The server lets this tab read but not write (a reader, an older editor, a guest). */
   readOnly: boolean
   recovered: RecoveredEdits | null
-  dismissRecovered(): void
+  /** Drops the recovered edits with this `at` only (lib/collabSession's dismissRecovered). */
+  dismissRecovered(at: number): void
   retry(): void
 }
 

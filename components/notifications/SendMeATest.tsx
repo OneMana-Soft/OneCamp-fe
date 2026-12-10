@@ -6,6 +6,7 @@ import { SettingRow, SettingsList, SettingsSection } from "@/components/ui/setti
 import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { NotifyPost } from "@/services/endpoints/inbox.notify"
 import { NotifyWhyPanel } from "@/components/notifications/NotifyWhyPanel"
+import { PushDeviceRow } from "@/components/notifications/PushOnThisDevice"
 import { failureOf, type NotifyState, type TestAnswer } from "@/lib/notifications/whyWords"
 
 /**
@@ -20,6 +21,7 @@ export function NotifyTestSection() {
         <SettingRow label="Test notifications" controlId="notify_test" description="Sends one to your own devices now, and shows each step it took.">
           <SendMeATest id="notify_test" />
         </SettingRow>
+        <PushDeviceRow />
       </SettingsList>
     </SettingsSection>
   )

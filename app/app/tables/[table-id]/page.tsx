@@ -10,21 +10,24 @@ import {
   Share2,
   MoreHorizontal,
   RotateCcw,
+  MessageCircle,
   Search,
   EyeOff,
   Plus,
   SlidersHorizontal,
   X,
+  Zap,
 } from "@/lib/icons"
 import { cn } from "@/lib/utils/helpers/cn"
 import { useToast } from "@/hooks/use-toast"
 import { DataTableGrid, GroupPart, SelectionPart, TableKeysPart } from "@/components/table/DataTableGrid"
-import { BoardPart, CalendarPart, ChartPart, CleanupPart, FindPart, FormsPart, GalleryPart, ListPart, TimelinePart, MadeByAiPart, MenusPart, PresencePart, RecordPart, RulesPart, SaveDotPart, SharePart, TrashPart, ViewsPart, warmView } from "@/components/table/lazyParts"
+import { AutomationsPart, BoardPart, CalendarPart, ChartPart, CleanupPart, FindPart, FormsPart, GalleryPart, ListPart, LocksPart, TimelinePart, MadeByAiPart, MenusPart, PresencePart, ChangesPart, RecordPart, RulesPart, SaveDotPart, SharePart, TrashPart, CommentsPart, ViewsPart, warmView, RowTemplatesPart } from "@/components/table/lazyParts"
 import { warmCellPickers } from "@/components/table/cellPickerPart"
 import { loadPopover } from "@/components/ui/popoverOnDemand"
 import { monthOf } from "@/lib/tables/month"
 import {
   createRow,
+  optionsOf,
   rowsByIds,
   updateTable,
   Visibility,
@@ -36,6 +39,7 @@ import { rulesToSpec } from "@/lib/tables/query"
 import { TableEditProvider, VIEW_ONLY_WHY } from "@/lib/tables/tableEdit"
 import { useRowWindow } from "@/hooks/useRowWindow"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
+import { useConfirm } from "@/hooks/useConfirm"
 import { GetEndpointUrl } from "@/services/endPoints"
 import type { UserProfileInterface } from "@/types/user"
 import { usePageName } from "@/lib/utils/pageName"
@@ -72,6 +76,9 @@ import { ix } from "@/lib/ui/interactive"
 import { VIEW_LAYOUTS } from "@/components/table/viewLayouts"
 import { VIEW_TRIGGER, ViewFace } from "@/components/table/views/ViewFace"
 
+
+/** How long the find box waits for typing to pause before a view read in windows asks the server (Row Query) for its rows. */
+const SEARCH_PAUSE_MS = 250
 /** The page's dropdown menus' chunk (lazyParts' MenusPart). */
 type Menus = typeof import("@/components/table/TableMenus")
 
@@ -95,6 +102,18 @@ function useNarrow(): boolean {
   }, [])
   return narrow
 }
+
+/**
+ * The trash's Versions part draws these from what this page already loads, as
+ * the tables list hands its trash the error state: imported in the trash's
+ * lazy chunk, they cut the app layout's chunks again (TableVersions'
+ * VersionParts). The versions' failed read, in the shared error state:
+ */
+const versionsFailed = ({ detail, retry }: { detail?: string; retry: () => void }) => (
+  <ErrorState compact subject="this table's versions" detail={detail} onRetry={retry} />
+)
+/** A version row's "More" mark. */
+const VERSION_MORE = <MoreHorizontal className="size-4" />
 
 /**
  * The layout tabs (T04): 13/510 labels with glyphs (a phone's glyphs alone,
@@ -196,23 +215,38 @@ export default function TableDetailPage() {
   // Who "me" is in a people filter, as the server reads it for its windows.
   const profile = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
   const me = profile.data?.data?.user_uuid ?? null
+  // The app's confirm, for the trash's Versions part (a version's delete).
+  const confirm = useConfirm()
 
   // How this reader looks at the table: row height, hidden fields, widths,
   // summaries, list mode on a phone.
   const [display, setDisplay] = React.useState<TableDisplay>(DEFAULT_DISPLAY)
 
   // The bundle, and the view's rows, kept live: the grid and the phone's list
-  // without a search read the server's windows of the view, in its order
-  // (tables T5c), once the reader's rules for the table are known; every
-  // other view, the rows the page holds past the bundle's first 500.
+  // read the server's windows of the view, in its order (tables T5c), once
+  // the reader's rules for the table are known, a search in them too (Row
+  // Query, notion-db-13: asked once typing pauses); every other view, the
+  // rows the page holds past the bundle's first 500.
+  // A timer of the page's own, not hooks/useDebounce: that module is its lazy
+  // parts', and brought into the route's first load it re-cut their chunks
+  // (modcopies REGROUP, notion-db-13).
+  const [searched, setSearched] = React.useState("")
+  React.useEffect(() => {
+    const words = query.trim()
+    const pause = window.setTimeout(() => setSearched(words), SEARCH_PAUSE_MS)
+    return () => window.clearTimeout(pause)
+  }, [query])
   const grouping = groupingOf(rules.groups ?? [])
   const shut = display.shut[grouping] ?? NO_SHUT
-  const held = useRowWindow(tableId, { rules, windows: rulesFor === tableId && rowsView(activeView) && !query.trim(), summary: display.summary, hidden: display.hidden, shut, colors: display.colors })
+  const held = useRowWindow(tableId, { rules, windows: rulesFor === tableId && rowsView(activeView), search: searched, summary: display.summary, hidden: display.hidden, shut, colors: display.colors })
   const windowed = held.windowed
   usePageName(held.bundle?.table?.name)
   const { bundle, isLoading, isError, refresh } = held
   // Whether the reader edits the table's rows (V-170): its owner chooses; a bundle that doesn't say means they do.
   const canEdit = bundle?.can_edit ?? true
+  // The cells its edit rules lock for the reader (gsheets-collab-05); the server decides every write.
+  const locks = LocksPart.useLoaded(!!bundle?.edit_rules)
+  const lock = React.useMemo(() => locks?.cellLock(bundle?.edit_rules, { me, manages: !!bundle?.can_manage }, bundle?.fields ?? []) ?? null, [locks, bundle, me])
   // A row's record, the find bar, a cell's picker, a popover and the menus'
   // insides are a click, tap or key away: their chunks load once the table is
   // drawn and the page is idle (V-475: a tap has no hover to ask first).
@@ -259,20 +293,41 @@ export default function TableDetailPage() {
       () => setForms(true),
       () => toast({ title: "Couldn't open the forms. Try again.", variant: "destructive" }),
     )
-  const [trashOpen, setTrashOpen] = React.useState(false)
+  // The table's automations (#83): from the toolbar, or a link's ?rules=1 (a paused rule's notice), which closing drops.
+  const [automations, setAutomations] = React.useState(false)
+  // The trash dialog, and the part it opens on: its Versions part from the More menu's "Version history".
+  const [trashOpen, setTrashOpen] = React.useState<false | "trash" | "versions">(false)
+  // The table's comments: open or not, their list and its reads are all their chunk's (TableCommentsDoor), drawn once it's in.
+  const comments = CommentsPart.useLoaded(false)
   const [openRow, setOpenRowState] = React.useState<string | null>(() => searchParams.get("row"))
   // A thread on the open row a link named (a notice, a copied link): its
-  // record opens at it, once; stepping to another row lets go of it.
+  // record opens at it, once; stepping to another row lets go of it. A thread
+  // chosen in the table's comments opens its row at it, as a link to it would.
   const [openThread, setOpenThread] = React.useState<string | null>(() => searchParams.get("thread"))
-  const setOpenRow = React.useCallback((id: string | null) => {
+  const setOpenRow = React.useCallback((id: string | null, thread: string | null = null) => {
     setOpenRowState(id)
-    setOpenThread(null)
+    setOpenThread(thread)
     const url = new URL(window.location.href)
     if (id) url.searchParams.set("row", id)
     else url.searchParams.delete("row")
-    url.searchParams.delete("thread")
+    if (thread) url.searchParams.set("thread", thread)
+    else url.searchParams.delete("thread")
     window.history.replaceState(window.history.state, "", url)
   }, [])
+  // A link to a row of this table followed while the table is open (⌘K, a
+  // search hit, a notice) keeps the page and changes only its address: its
+  // record opens, at its thread if it names one, as a fresh visit opens it.
+  // The page's own steps write the address too, so they come back here as
+  // the row already open.
+  const linkedRow = searchParams.get("row")
+  const [seenRow, setSeenRow] = React.useState(linkedRow)
+  if (linkedRow !== seenRow) {
+    setSeenRow(linkedRow)
+    if (linkedRow && linkedRow !== openRow) {
+      setOpenRowState(linkedRow)
+      setOpenThread(searchParams.get("thread"))
+    }
+  }
   const [searching, setSearching] = React.useState(false)
   // Which of the page's dropdown menus is open (TableMenus, a chunk of its own).
   const [menu, setMenu] = React.useState<"more" | "height" | "fields" | null>(null)
@@ -501,7 +556,7 @@ export default function TableDetailPage() {
       setSavedAt(new Date())
     }
   }, [])
-  const commit = useCellCommit({ tableId, rows: held.rows, onChange: changed, onSaving, onSaved: putSaved, canEdit })
+  const commit = useCellCommit({ tableId, rows: held.rows, onChange: changed, onSaving, onSaved: putSaved, canEdit, lock })
   const { press, write } = commit
   // Each row's colour and each cell's tint (V3), as the view colours them and its cells show them.
   const paint = React.useMemo(
@@ -840,7 +895,7 @@ export default function TableDetailPage() {
   const page = (
     <div className="flex min-h-full flex-col" data-table-page="">
       {/* The header row (T03): breadcrumb and save dot, then Share and More. */}
-      <header className="flex h-[52px] shrink-0 items-center gap-2 px-4 sm:px-6">
+      <header className="flex h-[52px] shrink-0 items-center gap-2 px-4 sm:px-6" data-touch-group="">
         <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1 text-ui-sm">
           <Link
             href={tablesPath()}
@@ -864,11 +919,19 @@ export default function TableDetailPage() {
         </nav>
         {bundle.can_manage ? null : (
           // The trash gives rows back to their editors, columns to managers, own views to anyone.
-          <Button variant="ghost" size="icon-sm" aria-label="Trash" title="Trash" onPointerEnter={() => void TrashPart.prefetch()} onFocus={() => void TrashPart.prefetch()} onClick={() => setTrashOpen(true)}>
+          <Button variant="ghost" size="icon-sm" aria-label="Trash" title="Trash and versions" onPointerEnter={() => void TrashPart.prefetch()} onFocus={() => void TrashPart.prefetch()} onClick={() => setTrashOpen("trash")}>
             <RotateCcw className="size-4" />
           </Button>
         )}
+        <Button variant="ghost" size="icon-sm" aria-label="Automations" title="Automations" onPointerEnter={AutomationsPart.prefetch} onFocus={AutomationsPart.prefetch} onClick={() => setAutomations(true)}>
+          <Zap className="size-4" />
+        </Button>
+        {/* Every thread on the table's rows and cells, open or resolved (gsheets-collab-02). */}
+        <Button variant="ghost" size="icon-sm" aria-label="Comments" title="Comments" onPointerEnter={() => void CommentsPart.prefetch()} onFocus={() => void CommentsPart.prefetch()} onClick={() => void CommentsPart.warm().then((m) => m.openTableComments(tableId), () => toast({ title: "Couldn't open the comments. Try again.", variant: "destructive" }))}>
+          <MessageCircle className="size-4" />
+        </Button>
         {bundle.presence_topic ? <PresencePart.View fallback={null} render={(m) => <m.default tableId={tableId} topic={bundle.presence_topic ?? ""} onGoTo={goTo} />} /> : null}
+        <ChangesPart.View fallback={null} render={(m) => <m.ChangesSince tableId={tableId} rows={shownRows} fields={fields} onGoTo={goTo} />} />
         {bundle.can_manage && (
           <>
             <Button
@@ -895,7 +958,8 @@ export default function TableDetailPage() {
                   madeByAi={madeByAi}
                   onShare={(visibility) => saveTable({ visibility })}
                   onExport={exportAs}
-                  onTrash={() => setTrashOpen(true)}
+                  onTrash={() => setTrashOpen("trash")}
+                  onVersions={() => setTrashOpen("versions")}
                   onFind={finds ? () => openFind("replace") : undefined}
                   onClean={rowsView(activeView) ? (step) => setCleaning({ step }) : undefined}
                   tableId={tableId}
@@ -1102,6 +1166,7 @@ export default function TableDetailPage() {
                 onHide={(id) => changeDisplay({ hidden: [...display.hidden, id] })}
                 onOpenRow={openFromGrid}
                 openCall={openCall}
+                rowTemplates={RowTemplatesPart}
                 compact={narrow}
                 empty={
                   noRows ? (
@@ -1226,17 +1291,39 @@ export default function TableDetailPage() {
               onChange={reload}
               focusThread={openThread}
               openCall={openCall}
+              rowTemplates={RowTemplatesPart}
             />
           )}
         />
       ) : null}
 
-      {trashOpen ? <TrashPart.View fallback={null} render={(m) => <m.TableTrash tableId={tableId} fields={fields} canEdit={canEdit} write={write} onClose={() => setTrashOpen(false)} onRestored={reload} />} /> : null}
+      {automations || searchParams.get("rules") === "1" ? (
+        <AutomationsPart.View fallback={null} render={(m) => <m.TableRulesDialog tableId={tableId} fields={fields} optionsOf={optionsOf} canManage={!!bundle.can_manage} onClose={() => setAutomations(false)} />} />
+      ) : null}
+      {comments ? <comments.TableCommentsDoor key={tableId} tableId={tableId} fields={fields} onOpenThread={setOpenRow} /> : null}
+      {trashOpen ? (
+        <TrashPart.View
+          fallback={null}
+          render={(m) => (
+            <m.TableTrash
+              tableId={tableId}
+              tab={trashOpen}
+              fields={fields}
+              canEdit={canEdit}
+              canManage={bundle.can_manage}
+              versionParts={{ me, confirm, renderFailed: versionsFailed, moreIcon: VERSION_MORE }}
+              commit={commit}
+              onClose={() => setTrashOpen(false)}
+              onRestored={reload}
+            />
+          )}
+        />
+      ) : null}
 
       {cleaning ? (
         <CleanupPart.View
           fallback={null}
-          render={(m) => <m.CleanupDialog step={cleaning.step} field={cleaning.field} tableId={tableId} shown={shownFields} view={viewNow} write={write} undo={commit.undo} onChanged={reload} onClose={() => setCleaning(null)} />}
+          render={(m) => <m.CleanupDialog step={cleaning.step} field={cleaning.field} tableId={tableId} shown={shownFields} view={viewNow} commit={commit} onChanged={reload} onClose={() => setCleaning(null)} />}
         />
       ) : null}
 
@@ -1245,12 +1332,16 @@ export default function TableDetailPage() {
       ) : null}
 
       {sharing ? (
-        <SharePart.View fallback={null} render={(m) => <m.ShareTableDialog tableId={tableId} tableName={t.name} canShare={bundle.can_manage} editing={bundle.can_manage ? bundle.editing : undefined} isPrivate={t.visibility === "private"} onClose={() => setSharing(false)} />} />
+        <SharePart.View fallback={null} render={(m) => <m.ShareTableDialog tableId={tableId} tableName={t.name} canShare={bundle.can_manage} editing={bundle.can_manage ? bundle.editing : undefined} fields={fields} isPrivate={t.visibility === "private"} onClose={() => setSharing(false)} />} />
       ) : null}
     </div>
   )
   // Every view, the record and find read whether the reader edits the rows from here (lib/tables/tableEdit).
-  return <TableEditProvider value={canEdit}>{page}</TableEditProvider>
+  return (
+    <TableEditProvider value={canEdit} lock={lock}>
+      {page}
+    </TableEditProvider>
+  )
 }
 
 /**

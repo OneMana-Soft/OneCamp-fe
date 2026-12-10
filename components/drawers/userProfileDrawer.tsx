@@ -1,6 +1,6 @@
 "use client"
 import dynamic from "next/dynamic"
-import { useDeferredValue } from "react"
+import { memo, useDeferredValue } from "react"
 import { useLatch } from "@/hooks/useLatch"
 
 import {
@@ -137,7 +137,16 @@ function PlaceItems({ label, rows, onOpen }: { label: string; rows: DesktopChild
     )
 }
 
-export function UserProfileDrawer({ drawerOpenState, setOpenState }: ProfileDrawerProps) {
+/**
+ * The phone's account sheet, mounted beside the tab bar for good and closed
+ * most of its life. Memoised (fluid-02): the tab bar renders again on every
+ * move, and vaul's Root reads window.innerWidth and innerHeight in each of its
+ * renders (its useState's first value is not a lazy one), so the closed sheet
+ * made the phone lay out the new page inside the route's commit (about 8 ms
+ * of style and layout at 4x CPU). Its props are a flag and a state setter, so
+ * a move leaves it alone; what it reads itself still renders it.
+ */
+export const UserProfileDrawer = memo(function UserProfileDrawer({ drawerOpenState, setOpenState }: ProfileDrawerProps) {
     const { logout } = useLogout()
     const router = useAppRouter()
     const dispatch = useDispatch()
@@ -377,4 +386,4 @@ export function UserProfileDrawer({ drawerOpenState, setOpenState }: ProfileDraw
         {handoff === "pause" || pauseUsed ? <PauseNotificationsDialog open={handoff === "pause"} onOpenChange={handBack} /> : null}
         </>
     )
-}
+})

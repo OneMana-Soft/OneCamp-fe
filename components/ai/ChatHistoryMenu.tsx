@@ -23,6 +23,7 @@ import React, { useCallback, useMemo, useState } from "react"
 import { deleteChatSession, getChatSession, listChatSessions, type ChatSessionSummary } from "@/services/aiService"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
+import { ErrorState } from "@/components/ui/error-state"
 import { HubRowSkeleton } from "@/components/ui/hubRow"
 import { History, Search, Trash2 } from "@/lib/icons"
 import { useToast } from "@/hooks/use-toast"
@@ -66,6 +67,8 @@ const ChatHistoryMenuUngated: React.FC<Props> = ({ onResume, currentId }) => {
     const [open, setOpen] = useState(false)
     const [sessions, setSessions] = useState<ChatSessionSummary[] | null>(null)
     const [loading, setLoading] = useState(false)
+    // A failed read, said in place with Try again (its reason): "No earlier chats" said there were none (UX review A27).
+    const [loadFailed, setLoadFailed] = useState<string | null>(null)
     const [busyId, setBusyId] = useState<string | null>(null)
     const [confirming, setConfirming] = useState<string | null>(null)
     const [query, setQuery] = useState("")
@@ -73,16 +76,16 @@ const ChatHistoryMenuUngated: React.FC<Props> = ({ onResume, currentId }) => {
 
     const load = useCallback(async () => {
         setLoading(true)
+        setLoadFailed(null)
         try {
-            // Said by the toast below, once: the request's own stays quiet.
+            // Said in place below, once: the request's own toast stays quiet.
             setSessions(await listChatSessions(OWN_ERRORS))
         } catch (e) {
-            setSessions([])
-            toast({ title: "Couldn't load your conversations", description: apiErrorMessage(e, "Try again in a moment."), variant: "destructive" })
+            setLoadFailed(apiErrorMessage(e, "Nothing has been lost. This is usually a connection problem: try again in a moment."))
         } finally {
             setLoading(false)
         }
-    }, [toast])
+    }, [])
 
     const resume = async (id: string) => {
         setBusyId(id)
@@ -120,7 +123,7 @@ const ChatHistoryMenuUngated: React.FC<Props> = ({ onResume, currentId }) => {
         }
         return out
     }, [sessions, query])
-    const none = !loading && sessions !== null && Object.values(groups).every((g) => g.length === 0)
+    const none = !loading && !loadFailed && sessions !== null && Object.values(groups).every((g) => g.length === 0)
 
     return (
         <Popover
@@ -161,6 +164,7 @@ const ChatHistoryMenuUngated: React.FC<Props> = ({ onResume, currentId }) => {
                             ))}
                         </div>
                     ) : null}
+                    {!loading && loadFailed ? <ErrorState compact subject="your earlier chats" detail={loadFailed} onRetry={() => void load()} className="px-2" /> : null}
                     {none ? <p className="px-2 py-3 text-ui-sm text-ink-2">{query ? "No conversation matches" : "No earlier chats"}</p> : null}
                     {!loading &&
                         (Object.keys(groups) as HistoryGroup[]).map((g) =>

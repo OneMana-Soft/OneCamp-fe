@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactElement } from "react"
 import type { ProjectCalls } from "@/hooks/useProjectPolicy"
+import { DOOR_PHRASES } from "@/lib/work/triageSources"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 
 // A project's SLA settings (linear-24 W2): its admins turn SLAs on, keep the
@@ -75,7 +76,7 @@ vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosIns
 // The house confirm the page hands in (hooks/useConfirm): a test answers it by calling its onConfirm.
 type Ask = { title: string; description: string; confirmText?: string; destructive?: boolean; onConfirm: () => unknown }
 const confirm = vi.fn<(ask: Ask) => void>()
-const projectCalls = { http, quiet: {}, mutate: vi.fn(async () => undefined), policies: `/project/${P}/policies`, confirm } as unknown as ProjectCalls
+const projectCalls = { http, quiet: {}, mutate: vi.fn(async () => undefined), read: (path: string) => http.get(path).then((r) => r.data), policies: `/project/${P}/policies`, confirm } as unknown as ProjectCalls
 const { ProjectSlaDialog } = await import("./ProjectSlaDialog")
 const { ProjectToolButtons } = await import("./ProjectToolButtons")
 
@@ -141,6 +142,122 @@ describe("a project admin", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save rule" })))
     const sent = calls.find(([m, u]) => m === "post" && u === `/project/${P}/sla/rules`)
     expect(sent?.[2]).toMatchObject({ name: "Billing tickets", target_minutes: 240, clock: "business" })
+  })
+
+  // BUTTONTYPE-1's note (9 Dec): the hours field was min 0.1 step 0.5, so whole hours (2, 4) were the browser's
+  // step mismatches, and Enter in the form showed its "nearest valid values" bubble instead of saving. Hours take
+  // any value the server takes (a whole number of minutes, from a minute to a year: business/SLA/settings.go),
+  // and Enter in its fields saves.
+  it("takes whole hours and any part of one the server takes, and Enter in the form saves the rule", async () => {
+    await open()
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Add a rule/i })))
+    const hours = screen.getByLabelText(/Target, hours/i) as HTMLInputElement
+    for (const v of ["2", "4", "0.25", "1.5", "8760"]) {
+      fireEvent.change(hours, { target: { value: v } })
+      expect(hours.validity.valid, v).toBe(true)
+    }
+    expect(hours.form!.noValidate, "never the browser's bubble").toBe(true)
+    fireEvent.change(screen.getByLabelText("Rule name"), { target: { value: "Billing tickets" } })
+    fireEvent.change(hours, { target: { value: "2" } })
+    // An input method's Enter picks its word: nothing is sent.
+    await act(async () => void fireEvent.keyDown(hours, { key: "Enter", isComposing: true }))
+    expect(calls.some(([m, u]) => m === "post" && u === `/project/${P}/sla/rules`)).toBe(false)
+    const enter = fireEvent.keyDown(hours, { key: "Enter" })
+    await act(async () => {})
+    expect(enter, "the Enter is the form's, never the browser's implicit submit as well").toBe(false)
+    const sent = calls.find(([m, u]) => m === "post" && u === `/project/${P}/sla/rules`)
+    expect(sent?.[2]).toMatchObject({ name: "Billing tickets", target_minutes: 120 })
+  })
+
+  it("sends no time the server refuses, and says its range under the field in the server's words", async () => {
+    await open()
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Add a rule/i })))
+    fireEvent.change(screen.getByLabelText("Rule name"), { target: { value: "Billing tickets" } })
+    const hours = screen.getByLabelText(/Target, hours/i) as HTMLInputElement
+    for (const v of ["0", "0.005", "8761", "-1"]) {
+      fireEvent.change(hours, { target: { value: v } })
+      await act(async () => void fireEvent.keyDown(hours, { key: "Enter" }))
+      expect(screen.getByText("A rule's time is between a minute and a year."), v).toBeTruthy()
+      expect(hours.getAttribute("aria-invalid"), v).toBe("true")
+      expect((screen.getByRole("button", { name: "Save rule" }) as HTMLButtonElement).disabled, v).toBe(true)
+    }
+    expect(calls.some(([m, u]) => m === "post" && u === `/project/${P}/sla/rules`)).toBe(false)
+    // Each end of the range checked as the form checks it, once the field is left (CODE-REVIEWER-900's O5): a minute
+    // (0.01 h rounds to the server's whole minute) and a year are taken.
+    fireEvent.change(hours, { target: { value: "0.01" } })
+    fireEvent.blur(hours)
+    expect(screen.queryByText("A rule's time is between a minute and a year.")).toBeNull()
+    expect(hours.getAttribute("aria-invalid")).toBeNull()
+    expect((screen.getByRole("button", { name: "Save rule" }) as HTMLButtonElement).disabled, "0.01 h = a minute").toBe(false)
+    // CODE-REVIEWER-900 (mutant Q1): a year exactly is the server's MaxTarget, taken.
+    fireEvent.change(hours, { target: { value: "8760" } })
+    fireEvent.blur(hours)
+    expect(screen.queryByText("A rule's time is between a minute and a year."), "8760 h = MaxTarget").toBeNull()
+    expect((screen.getByRole("button", { name: "Save rule" }) as HTMLButtonElement).disabled, "8760 h").toBe(false)
+  })
+
+  // CODE-REVIEWER-900's O5 (R1 on uxa8): the range showed at the first "0" of someone typing "0.25". It is said once
+  // the field is left or Save is tried, and Save rule stays disabled while the time is out of range.
+  it("says the range once the field is left or Save is tried, never at the first 0 of 0.25", async () => {
+    await open()
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Add a rule/i })))
+    fireEvent.change(screen.getByLabelText("Rule name"), { target: { value: "Billing tickets" } })
+    const hours = screen.getByLabelText(/Target, hours/i) as HTMLInputElement
+    const saveRule = () => screen.getByRole("button", { name: "Save rule" }) as HTMLButtonElement
+    fireEvent.change(hours, { target: { value: "0" } })
+    expect(screen.queryByText("A rule's time is between a minute and a year."), "typing 0.25, at its 0").toBeNull()
+    expect(hours.getAttribute("aria-invalid")).toBeNull()
+    expect(saveRule().disabled, "0 h, not said yet").toBe(true)
+    fireEvent.change(hours, { target: { value: "0.25" } })
+    expect(saveRule().disabled, "0.25 h").toBe(false)
+    fireEvent.change(hours, { target: { value: "0" } })
+    fireEvent.blur(hours)
+    expect(screen.getByText("A rule's time is between a minute and a year."), "the field left at 0").toBeTruthy()
+    expect(hours.getAttribute("aria-invalid")).toBe("true")
+    expect(saveRule().disabled).toBe(true)
+    // Typed again: nothing said until it is left again ("0.0" on the way to "0.05"), and a time in range is fine.
+    fireEvent.change(hours, { target: { value: "0.0" } })
+    expect(screen.queryByText("A rule's time is between a minute and a year."), "typing 0.05, at its 0.0").toBeNull()
+    expect(hours.getAttribute("aria-invalid")).toBeNull()
+    expect(saveRule().disabled, "0.0 h").toBe(true)
+    fireEvent.change(hours, { target: { value: "0.2" } })
+    expect(screen.queryByText("A rule's time is between a minute and a year.")).toBeNull()
+    expect(saveRule().disabled, "0.2 h = 12 minutes").toBe(false)
+    expect(calls.some(([m, u]) => m === "post" && u === `/project/${P}/sla/rules`)).toBe(false)
+  })
+
+  // DESIGN-REVIEWER-7 (D1 on uxa8, 1): the range line ran the whole row from the name field's edge, 382 px left of
+  // the hours field from sm up, and 12 px under it on a phone. It is the hours field's own line, 4 px under it, in
+  // the house error line's type (components/ui/field), said politely; never inside the label, whose words name the field.
+  it("says the range under the hours field itself, as the house's error line", async () => {
+    await open()
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Add a rule/i })))
+    const hours = screen.getByLabelText(/Target, hours/i) as HTMLInputElement
+    fireEvent.change(hours, { target: { value: "0" } })
+    fireEvent.blur(hours)
+    const line = screen.getByText("A rule's time is between a minute and a year.")
+    const label = hours.closest("label")!
+    expect(label.contains(line), "outside the label: the field's name stays Target, hours").toBe(false)
+    expect(line.parentElement, "in the hours field's own cell").toBe(label.parentElement)
+    expect(label.nextElementSibling, "right after it").toBe(line)
+    expect(line.parentElement!.className.split(" "), "4 px under the field").toEqual(expect.arrayContaining(["flex", "flex-col", "gap-1"]))
+    expect(line.className.split(" ")).toEqual(expect.arrayContaining(["text-xs", "font-medium", "text-danger-ink", "text-pretty"]))
+    expect(line.getAttribute("aria-live")).toBe("polite")
+    expect(hours.getAttribute("aria-describedby")).toBe(line.id)
+    expect(hours.getAttribute("aria-label") ?? label.textContent).not.toContain("between a minute")
+  })
+
+  it("sends a rule once for an Enter pressed twice while the first save goes", async () => {
+    await open()
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Add a rule/i })))
+    fireEvent.change(screen.getByLabelText("Rule name"), { target: { value: "Billing tickets" } })
+    const hours = screen.getByLabelText(/Target, hours/i) as HTMLInputElement
+    fireEvent.change(hours, { target: { value: "4" } })
+    await act(async () => {
+      fireEvent.keyDown(hours, { key: "Enter" })
+      fireEvent.keyDown(hours, { key: "Enter" })
+    })
+    expect(calls.filter(([m, u]) => m === "post" && u === `/project/${P}/sla/rules`)).toHaveLength(1)
   })
 
   it("moves a rule down by swapping its rank with the next one's: both ranks change (two PATCHes, CR-346 F2)", async () => {
@@ -295,6 +412,28 @@ describe("a project admin", () => {
     }
   })
 
+  // jira-06 (forms06): a rule names any door triage takes, from triage's own list (lib/work/triageSources, the
+  // server's domain/Triage Doors), so "requests by email: 4 hours" can be said; the old four-word copy could not.
+  it("offers every door triage takes as a rule's source, from triage's one list: a message and email included", async () => {
+    await open()
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Add a rule/i })))
+    const made = within(screen.getByRole("group", { name: "Made in, none is any" }))
+    expect(made.getAllByRole("button").map((c) => c.textContent)).toEqual(["From the app", ...Object.values(DOOR_PHRASES).map((p) => `From ${p}`)])
+    fireEvent.change(screen.getByLabelText("Rule name"), { target: { value: "Asked in chat or by mail" } })
+    fireEvent.change(screen.getByLabelText(/Target, hours/i), { target: { value: "4" } })
+    await act(async () => fireEvent.click(made.getByRole("button", { name: "From a message" })))
+    await act(async () => fireEvent.click(made.getByRole("button", { name: "From email" })))
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save rule" })))
+    const sent = calls.find(([m, u]) => m === "post" && u === `/project/${P}/sla/rules`)
+    expect(sent?.[2]).toMatchObject({ name: "Asked in chat or by mail", sources: ["chat", "mail"], target_minutes: 240 })
+  })
+
+  it("a rule's caption names its doors in triage's words", async () => {
+    view = { ...adminView(), rules: [rule("r1", "Outside asks", 1, { sources: ["chat", "mail", "github"] })] }
+    await open()
+    expect(within(ruleRow("Outside asks")).getByText(/from a message or email or GitHub/)).toBeTruthy()
+  })
+
   it("says the server's words when a restore would overfill the project (V-1012)", async () => {
     refuseRestore = "A project keeps at most 50 SLA rules."
     await open()
@@ -410,6 +549,20 @@ describe("a rule's work types (V-1063)", () => {
     const before = calls.filter(([m, u]) => m === "get" && u === "/project/p-unread/types").length
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })))
     expect(calls.filter(([m, u]) => m === "get" && u === "/project/p-unread/types").length).toBe(before + 1)
+  })
+
+  // BUTTONTYPE-1 (9 Dec): Try again had no type inside the rule's form, so with a name and hours
+  // written it was the form's submit and saved the rule, its types unpicked, as it read them again.
+  // (1.6 hours: the hours field steps by 0.5 from its min 0.1, and a browser sends no form whose
+  // number is between steps.)
+  it("Try again for the types reads them again and never saves the rule being written", async () => {
+    await open("p-unread")
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Add a rule/i })))
+    fireEvent.change(screen.getByLabelText("Rule name"), { target: { value: "Incidents" } })
+    fireEvent.change(screen.getByLabelText(/Target, hours/i), { target: { value: "1.6" } })
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })))
+    expect(calls.filter(([m]) => m !== "get")).toEqual([])
+    expect(screen.getByLabelText("Rule name")).toHaveProperty("value", "Incidents")
   })
 
   it("a member whose rules name no types never reads them", async () => {

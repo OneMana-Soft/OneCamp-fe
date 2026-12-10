@@ -111,6 +111,8 @@ export interface EventGuest {
     proposal?: EventProposal;
     /** Their decline is their out of office's (calendar head 5c). */
     out_of_office?: boolean;
+    /** Their answer before the event moved (gcal-16). */
+    earlier_answer?: { response: string; answered_at?: string };
 }
 
 /** A time a guest proposed for an event, instead of its own (RFC 3339 instants). */

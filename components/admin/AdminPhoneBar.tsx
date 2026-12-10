@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { useAppRouter } from "@/lib/navigation/appRouter"
 import { ArrowLeft } from "@/lib/icons"
 import { Button } from "@/components/ui/button"
-import { inAppDepth } from "@/lib/navigation/back"
+import { goBack } from "@/lib/navigation/back"
 import { phoneSettingsTitle } from "@/lib/adminSections"
 
 /**
@@ -37,7 +37,7 @@ export function AdminPhoneLeading({ mark }: { mark: ReactNode }) {
       variant="ghost"
       size="icon"
       className="h-11 w-11"
-      onClick={() => (inAppDepth() > 0 ? router.back() : router.push("/app/admin"))}
+      onClick={() => goBack(router, pathname, "/app/admin")}
     >
       <ArrowLeft className="h-5" />
     </Button>

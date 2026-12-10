@@ -52,8 +52,9 @@ async function open(page: Page, testInfo: TestInfo, theme: "light" | "dark", kee
  */
 const NEW = "a0000000-0000-4000-8000-000000000009"
 const flat = { n: 0, p25: 0, p50: 0, p85: 0, p95: 0 }
-const slaSlice = (key: string, name: string, open: number, done: number) => ({ by: "sla", key, name, open, done, overdue: 0, cycle: flat, lead: flat, age: flat })
-const SLA_SLICES = [slaSlice("breached", "Breached", 3, 0), slaSlice("at_risk", "At risk", 2, 0), slaSlice("on_track", "On track", 4, 0), slaSlice("met", "Met", 0, 6), slaSlice("", "", 1, 2)]
+// Each SLA slice carries its urgency rank, as business/Project/insights.go sends it (1 first).
+const slaSlice = (key: string, name: string, open: number, done: number, rank: number) => ({ by: "sla", key, name, rank, open, done, overdue: 0, cycle: flat, lead: flat, age: flat })
+const SLA_SLICES = [slaSlice("met", "Met", 0, 6, 4), slaSlice("breached", "Breached", 3, 0, 1), slaSlice("", "", 1, 2, 6), slaSlice("at_risk", "At risk", 2, 0, 2), slaSlice("on_track", "On track", 4, 0, 3)]
 async function withSla(page: Page, testInfo: TestInfo, theme: string, slices: unknown[] | null) {
   const added: Record<string, unknown>[] = []
   await visit(page, testInfo, theme, {
@@ -248,6 +249,42 @@ for (const theme of SHOT_THEMES) {
         await expect(page.locator("[data-dashboard-grid]")).not.toHaveAttribute("aria-busy")
       })
 
+      // V-1320: the app's one chart (SvgChart) is a chunk of its own, outside the page's first load, asked for as the page
+      // opens: it comes beside the figures, never after them, so the weekly chart is drawn the moment they land, with no
+      // room of its own drawn first.
+      test("a chart's code comes as one chunk beside the figures, not in the first load, and no chart waits for it", async ({ page }, testInfo) => {
+        const figures = held()
+        const chartCode: string[] = []
+        page.on("response", async (r) => {
+          if (!/\/_next\/static\/chunks\/[^?]+\.js/.test(r.url())) return
+          if ((await r.text().catch(() => "")).includes("data-svg-chart")) chartCode.push(r.url())
+        })
+        await page.addInitScript(() => {
+          new MutationObserver((records) => {
+            for (const r of records)
+              for (const n of r.addedNodes)
+                if (n instanceof Element && (n.matches("[data-chart-room]") || n.querySelector("[data-chart-room]"))) (window as unknown as { chartRoom?: boolean }).chartRoom = true
+          }).observe(document, { childList: true, subtree: true })
+        })
+        const doc = page.waitForResponse((r) => r.request().isNavigationRequest(), { timeout: 120_000 })
+        await visit(page, testInfo, theme, {
+          ...one(dashboard, widgets, async () => {
+            await figures.gone
+            return { msg: "ok", data: { widgets: data } }
+          }),
+          "/project/dashboards": listOf([dashboard]),
+        })
+        const html = await (await doc).text()
+        await expect(page.locator("[data-dashboard-grid]")).toHaveAttribute("aria-busy", "true", { timeout: 60_000 })
+        // In while the figures are still on their way.
+        await expect.poll(() => chartCode.length, { timeout: 30_000 }).toBeGreaterThan(0)
+        figures.go()
+        await expect(page.locator(`[data-widget-id="${widgets[1].id}"] figure[data-svg-chart] svg`).first()).toBeVisible({ timeout: 60_000 })
+        expect(new Set(chartCode).size, "SvgChart's code comes in one chunk").toBe(1)
+        expect(html, "and not in the page's first load").not.toContain(new URL(chartCode[0]).pathname.split("/").pop())
+        expect(await page.evaluate(() => (window as unknown as { chartRoom?: boolean }).chartRoom ?? false), "no chart drew its room first").toBe(false)
+      })
+
       // The keyboard's focus, on a computer (registered there only: a gate fails on a skip).
       if (!phone) test("the keyboard reaches Add widget and a widget's menu, and shows where it is", async ({ page }, testInfo) => {
         await visit(page, testInfo, theme, { ...one(dashboard, widgets, { widgets: data }), "/project/dashboards": listOf([dashboard]) })
@@ -290,7 +327,7 @@ for (const theme of SHOT_THEMES) {
         await expect(dialog).toHaveCount(0)
       }
 
-      test("is added from the dialog, and names where work stands: Breached, At risk, On track, Met, No SLA", async ({ page }, testInfo) => {
+      test("is added from the dialog, and names where work stands in the server's rank: Breached, At risk, On track, Met, No SLA", async ({ page }, testInfo) => {
         const added = await withSla(page, testInfo, theme, SLA_SLICES)
         await addBySla(page)
         await expect.poll(() => added.length).toBe(1)
@@ -299,6 +336,8 @@ for (const theme of SHOT_THEMES) {
         await expect(widget).toContainText("By SLA", { timeout: 30_000 })
         await expect(widget.getByRole("columnheader").first()).toHaveText("SLA")
         for (const name of ["Breached", "At risk", "On track", "Met", "No SLA"]) await expect(widget.getByRole("row", { name: new RegExp(`^${name}`) })).toBeVisible()
+        const order = await widget.getByRole("row").evaluateAll((rows) => rows.slice(1).map((r) => r.querySelector("td,th")?.textContent))
+        expect(order).toEqual(["Breached", "At risk", "On track", "Met", "No SLA"])
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 390 : 1280)
         await widget.scrollIntoViewIfNeeded()
         await reviewShot(page, "dashboard-sla-breakdown", theme)

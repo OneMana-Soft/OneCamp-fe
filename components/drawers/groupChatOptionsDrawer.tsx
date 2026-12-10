@@ -12,9 +12,6 @@ import { SheetCancel, SheetGroup } from "@/components/ui/sheet-menu"
 import { useDispatch } from "react-redux"
 import { useEffect } from "react"
 import { useGroupNotification } from "@/hooks/useConversationNotification"
-import { getNextNotification } from "@/lib/utils/getNextNotification"
-import { NotificationType } from "@/types/channel"
-import { NotificationBell } from "@/components/Notification/notificationBell"
 import { openUI } from "@/store/slice/uiSlice"
 import { useRouter } from "next/navigation"
 import { app_grp_call } from "@/types/paths"
@@ -23,6 +20,7 @@ import { RawUserDMInterface } from "@/types/user"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { updateChatCallStatus } from "@/store/slice/chatSlice"
 import { DrawerItem } from "@/components/drawers/drawerItem"
+import { NotificationChoiceRows } from "@/components/drawers/notificationChoiceRows"
 import { FeatureGate } from "@/components/common/withFeature"
 import { FEATURE_CALLS } from "@/hooks/useClientConfig"
 import { WorkspaceName } from "@/hooks/useWorkspaceName"
@@ -49,7 +47,6 @@ export function GroupChatOptionsDrawer({
     // left unhandled (hooks/useConversationNotification).
     const notification = useGroupNotification(grpId, dmParticipantsInfo.data?.data?.dm_notification_type)
     const grpNotification = notification.level
-    const updateNotification = () => notification.choose(getNextNotification(grpNotification))
 
     useEffect(() => {
         if (dmParticipantsInfo.data?.data) {
@@ -64,12 +61,6 @@ export function GroupChatOptionsDrawer({
 
     const closeDrawer = () => setOpenState(false)
 
-    const notificationDescription =
-        grpNotification === NotificationType.NotificationAll
-            ? "All messages"
-            : grpNotification === NotificationType.NotificationMention
-              ? "Mentions only"
-              : "Muted"
 
     return (
         <Drawer detent="menu" onOpenChange={closeDrawer} open={drawerOpenState}>
@@ -82,18 +73,6 @@ export function GroupChatOptionsDrawer({
                 </DrawerHeader>
                 <div className="pb-2">
                     <SheetGroup label="Group chat">
-                    <DrawerItem
-                        label="Notifications"
-                        description={notificationDescription}
-                        onClick={updateNotification}
-                        trailing={
-                            <NotificationBell
-                                notificationType={grpNotification}
-                                isLoading={notification.busy}
-                                onNotCLick={updateNotification}
-                            />
-                        }
-                    />
 
                     <DrawerItem
                         icon={Users}
@@ -126,6 +105,7 @@ export function GroupChatOptionsDrawer({
                         }}
                     />
                 </SheetGroup>
+                <NotificationChoiceRows level={grpNotification} busy={notification.busy} onChoose={notification.choose} />
                     <SheetCancel />
                 </div>
             </DrawerContent>

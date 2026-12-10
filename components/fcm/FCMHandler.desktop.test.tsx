@@ -11,7 +11,7 @@ let subscribed = false
 const registered = vi.fn<(o: unknown) => Promise<object>>(async () => ({}))
 const router = { push: vi.fn() }
 vi.mock("@/lib/firebase", () => ({ getFCMToken: async () => "token-1", onForegroundMessage: () => { subscribed = true; return () => {} } }))
-vi.mock("@/lib/push/firebaseConfig", () => ({ isFirebaseConfigured: true }))
+vi.mock("@/lib/push/firebaseConfig", async (real) => ({ ...(await real<typeof import("@/lib/push/firebaseConfig")>()), isFirebaseConfigured: true }))
 vi.mock("@/hooks/usePost", () => ({ usePost: () => ({ makeRequest: registered, isSubmitting: false }) }))
 vi.mock("@/hooks/use-toast", () => ({ toast: () => ({ dismiss: () => {} }) }))
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
@@ -20,12 +20,16 @@ vi.mock("@/lib/workerCommunication", () => ({ setWorkerUserUUID: () => {} }))
 vi.mock("@/components/command/CommandActionBridge", () => ({ isDndActive: () => false }))
 
 const requestPermission = vi.fn(async () => "granted")
-vi.stubGlobal("Notification", Object.assign(function Notification() {}, { requestPermission }))
+// A browser tab that has allowed push (it registers only then, lib/push/askPush), with a service worker.
+vi.stubGlobal("Notification", Object.assign(function Notification() {}, { requestPermission, permission: "granted" }))
+Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {} })
 
 const { default: store } = await import("@/store/store")
 const { DESKTOP_OPEN_ROUTE_EVENT } = await import("@/lib/desktopApp")
 const { FCMHandler } = await import("@/components/fcm/FCMHandler")
 const { QUIET_MS, SETTLE_MS } = await import("@/lib/ui/whenQuiet")
+// FCMHandler loads it for the desktop ask; loaded here first, as a load begun under a test's fake timers never ends.
+await import("@/lib/desktopNotices")
 
 beforeEach(() => {
   ;(window as unknown as { __TAURI__?: object }).__TAURI__ = {}
@@ -52,8 +56,8 @@ describe("FCMHandler in the desktop app", () => {
 
   it("asks for notification permission once", async () => {
     render(<Provider store={store}><FCMHandler /></Provider>)
-    await act(async () => {})
-    expect(requestPermission).toHaveBeenCalledTimes(1)
+    // From lib/desktopNotices, which the desktop app loads for it.
+    await vi.waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1))
   })
 
   it("opens the route a notice sends, and only a route in the app", async () => {

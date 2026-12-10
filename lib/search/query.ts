@@ -792,9 +792,9 @@ export function format(syn: Syntax): string {
 // ---------------------------------------------------------------------------
 // Chips that write tokens.
 
-/** The text a modifier is written as: field:value, quoted where it needs it. */
-export function modifierText(field: string, value: string): string {
-  return formatClause({ kind: "clause", field, form: "mod", op: ":", values: [value], span: [0, 0] })
+/** The text a modifier is written as: field:value (or field:>=value with op), quoted where it needs it. */
+export function modifierText(field: string, value: string, op: Sym = ":"): string {
+  return formatClause({ kind: "clause", field, form: "mod", op, values: [value], span: [0, 0] })
 }
 
 const tidy = (text: string) => text.replace(/\s{2,}/g, " ").trim()
@@ -811,12 +811,12 @@ function topModifiers(text: string, field: string): SyntaxNode[] {
   return terms.filter((n) => n.kind === "clause" && n.form === "mod" && asciiFold(n.field ?? "", field))
 }
 
-/** The text with field:value in place of every modifier on that field (a chip that sets one value). */
-export function setModifier(text: string, field: string, value: string): string {
+/** The text with field:value in place of every modifier on that field (a chip that sets one value); op writes field:>=value. */
+export function setModifier(text: string, field: string, value: string, op: Sym = ":"): string {
   const found = topModifiers(text, field)
   let out = text
   for (const n of [...found].reverse()) out = out.slice(0, n.span[0]) + out.slice(n.span[1])
-  return tidy(`${out} ${modifierText(field, value)}`)
+  return tidy(`${out} ${modifierText(field, value, op)}`)
 }
 
 /** The text with field:value added beside any already there (a chip that adds a value). */
@@ -827,6 +827,8 @@ export function addModifier(text: string, field: string, value: string): string 
 /** A modifier at the top of a text, as a chip shows it: its field and values, whether it is negated, and its stretch. */
 export interface TopModifier {
   field: string
+  /** ":" for field:value; the compare written after the colon otherwise (priority:>=high). */
+  op: Sym
   values: string[]
   negated: boolean
   span: Span
@@ -840,9 +842,49 @@ export function topModifierList(text: string): TopModifier[] {
   for (const n of terms) {
     const negated = n.kind === "not" && n.children?.length === 1
     const c = negated ? n.children![0] : n
-    if (c.kind === "clause" && c.form === "mod") out.push({ field: c.field ?? "", values: c.values ?? [], negated, span: n.span })
+    if (c.kind === "clause" && c.form === "mod") out.push({ field: c.field ?? "", op: c.op ?? ":", values: c.values ?? [], negated, span: n.span })
   }
   return out
+}
+
+/**
+ * An OR group among the terms joined by AND at the top of a text (linear-31):
+ * (status:done OR status:canceled), as one chip says it. Each member is a
+ * modifier (with its field) or the words it is written as; field is the one
+ * field every member filters on, when they share one, so the chip can offer
+ * that field's picker to add another.
+ */
+export interface TopGroup {
+  members: { text: string; mod?: TopModifier }[]
+  field?: string
+  span: Span
+}
+
+/** The OR groups at the top of a text, in order. */
+export function topGroupList(text: string): TopGroup[] {
+  const root = parse(text).root
+  const terms = !root ? [] : root.kind === "and" ? root.children! : [root]
+  const out: TopGroup[] = []
+  for (const n of terms) {
+    if (n.kind !== "or") continue
+    const members = n.children!.map((m) => {
+      const negated = m.kind === "not" && m.children?.length === 1
+      const c = negated ? m.children![0] : m
+      const mod = c.kind === "clause" && c.form === "mod" ? { field: c.field ?? "", op: c.op ?? ":", values: c.values ?? [], negated, span: m.span } : undefined
+      return { text: text.slice(m.span[0], m.span[1]), mod }
+    })
+    const fields = new Set(members.map((m) => (m.mod && !m.mod.negated ? m.mod.field.toLowerCase() : "")))
+    const [only] = fields
+    out.push({ members, field: fields.size === 1 && only ? only : undefined, span: n.span })
+  }
+  return out
+}
+
+/** The text with field:value added as one more choice of the OR group at span: inside its brackets, bracketed if it had none. */
+export function addToGroup(text: string, span: Span, field: string, value: string, op: Sym = ":"): string {
+  const group = text.slice(span[0], span[1])
+  const inner = group.startsWith("(") && group.endsWith(")") ? group.slice(1, -1) : group
+  return tidy(`${text.slice(0, span[0])} (${inner} OR ${modifierText(field, value, op)}) ${text.slice(span[1])}`)
 }
 
 /** The text without its top modifiers: the words a reader that knows no filters searches for (the AI's answer, Who knows). */

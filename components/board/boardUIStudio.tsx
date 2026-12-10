@@ -10,14 +10,15 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
 import { toPng } from "html-to-image"
-import { usePost } from "@/hooks/usePost"
+import type { usePost } from "@/hooks/usePost"
 import { BoardsPost } from "@/services/endpoints/boards"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils/helpers/cn"
-import { useToast } from "@/hooks/use-toast"
+import type { toast } from "@/hooks/use-toast"
+import type { authedStreamFetch } from "@/lib/utils/streamFetch"
 import { onEscape } from "@/lib/keys/onEscape"
-import AiModelPicker from "@/components/ai/AiModelPicker"
+import AiModelPicker, { type AiModelClient } from "@/components/ai/AiModelPicker"
 import { PREVIEW_SANDBOX, frameDocument } from "@/components/board/uiStudioFrame"
 import {
   Sparkles,
@@ -34,8 +35,27 @@ import {
 
 type Device = "mobile" | "desktop"
 
+/**
+ * What the board's AI panel and its studio ask the server with, handed by their opener (the board page holds them on
+ * its first load), so the panel's chunk reaches no shared core (V-1254).
+ */
+export interface BoardAIHands {
+  /** The opener's post (usePost's): its requests, and whether one is in flight. */
+  post: ReturnType<typeof usePost>
+  toast: typeof toast
+  /** Ask AI's generation stream (the panel's; the studio posts). */
+  stream: typeof authedStreamFetch
+  /** The member's model choice, for AiModelPicker. */
+  models: AiModelClient
+  /** Opens the shared approve list on the words of a board's themes (Draft tasks): the page's, so the panel's chunk reaches no store. */
+  draftTasks?: (text: string) => void
+  /** How a refused request is read (lib/utils/apiError's apiErrorStatus and refusalReason, the page's): Write this up's states. */
+  refusal: { status: (error: unknown) => number; reason: (error: unknown) => string | undefined }
+}
+
 interface BoardUIStudioProps {
   boardId: string
+  hands: BoardAIHands
   open: boolean
   onClose: () => void
   initialPrompt?: string
@@ -81,9 +101,9 @@ function dataUrlToDownload(name: string, dataUrl: string) {
   a.remove()
 }
 
-function BoardUIStudio({ boardId, open, onClose, initialPrompt, initialDevice }: BoardUIStudioProps) {
-  const { makeRequest, isSubmitting } = usePost()
-  const { toast } = useToast()
+function BoardUIStudio({ boardId, hands, open, onClose, initialPrompt, initialDevice }: BoardUIStudioProps) {
+  const { makeRequest, isSubmitting } = hands.post
+  const { toast } = hands
 
   const [device, setDevice] = React.useState<Device>(initialDevice || "mobile")
   const [prompt, setPrompt] = React.useState(initialPrompt || "")
@@ -230,7 +250,7 @@ function BoardUIStudio({ boardId, open, onClose, initialPrompt, initialDevice }:
   const busy = isSubmitting
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex flex-col bg-background animate-fade-up">
+    <div className="fixed inset-0 z-[200] flex flex-col bg-background animate-in fade-in-0 slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
       {/* Header */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4 sm:px-5">
         <div className="flex items-center gap-2">
@@ -298,7 +318,7 @@ function BoardUIStudio({ boardId, open, onClose, initialPrompt, initialDevice }:
           </Button>
 
           <div className="flex items-center justify-between gap-2">
-            <AiModelPicker />
+            <AiModelPicker client={hands.models} />
             <span className="hidden text-2xs text-muted-foreground sm:inline">Cmd/Ctrl + Enter</span>
           </div>
 

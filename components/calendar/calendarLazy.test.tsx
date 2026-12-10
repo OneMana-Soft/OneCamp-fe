@@ -21,6 +21,8 @@ vi.mock("@/components/calendar/calendarAgenda", async (real) => (loaded.add("age
 
 // What repeats (head 9) answers nothing here, one object kept as SWR keeps it: a fresh one each render loops its effect.
 const NO_REPEATS = { data: undefined, isLoading: false, mutate: vi.fn() }
+// The month read ahead when idle (hooks/useCalendarRange.ts, through axiosInstance): never answered here.
+vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { get: () => new Promise(() => {}) } }))
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) => (url.startsWith("/calendar/repeats") ? NO_REPEATS : { data: url.includes("/event/getEvents") ? { data: [] } : { data: { isConnected: false } }, isLoading: false, mutate: vi.fn() }),
   useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "me" } } }),
@@ -100,6 +102,20 @@ describe("the calendar's surfaces", () => {
     vi.useRealTimers()
     await settle()
     expect([...loaded].sort()).toEqual(["agenda", "card", "dialog", "month"])
+  })
+
+  it("on a phone, a touch on the calendar never fetches quick create, which a phone never shows", async () => {
+    // gcal-10: the touch that opens an event's card fetched quick create's 35 KB (its form, the date picker, the
+    // select) and ran it while the card opened. A phone opens the full form as a sheet instead (onDraft).
+    mobile = true
+    offScreen = putOnScreen(SCREENS["a phone in portrait"])
+    render(<CalendarApp />)
+    await settle()
+    fireEvent.pointerEnter(document.querySelector("[data-period]")!)
+    await act(async () => {
+      await vi.dynamicImportSettled()
+    })
+    expect(loaded.has("quick")).toBe(false)
   })
 
   it("are fetched when the pointer heads for one, so it opens at once", async () => {

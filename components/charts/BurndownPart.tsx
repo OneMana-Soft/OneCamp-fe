@@ -8,10 +8,12 @@
 // at the top, numbers at title size; a quiet segmented "count in" switch; the
 // chart's sentence above it; an empty one says what to do in words. Hours and
 // points only, never money. It imports none of the shared core: the Releases
-// tab's chunk draws it (app/releasesLazy.test).
+// tab's chunk draws it (app/releasesLazy.test). The chart comes through the app's
+// one chart loader (components/charts/svgChartPart), whose code each burndown's
+// loader asks for beside its own (V-1320).
 
 import * as React from "react"
-import SvgChart from "@/components/charts/SvgChart"
+import { SvgChartPart } from "@/components/charts/svgChartPart"
 import { cn } from "@/lib/utils/helpers/cn"
 import type { CycleState } from "@/lib/tasks/cycles"
 import { burndownChart, burndownUnits, paceNote, type Burndown, type BurndownOf, type BurndownUnit } from "@/lib/tasks/cycleBurndown"
@@ -78,7 +80,7 @@ export function BurndownPart({
       ) : (
         <section aria-label="Burndown" className="grid gap-2">
           {pace ? <p className="text-sm font-medium text-foreground">{pace}</p> : notStarted && <p className="text-sm text-ink-2">{notStarted}</p>}
-          <SvgChart chart={burndownChart(b, shown, of)} variant="card" className="my-0" />
+          <SvgChartPart chart={burndownChart(b, shown, of)} variant="card" className="my-0" />
         </section>
       )}
 

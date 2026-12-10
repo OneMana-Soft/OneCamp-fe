@@ -14,6 +14,7 @@ import {
 import { debounceUtil } from "@/lib/utils/helpers/debounce"
 import { usePost } from "@/hooks/usePost"
 import ChatUserListUser from "@/components/chat/chatUserListUser"
+import { useSectionsCode } from "@/components/navigationBar/sections/sectionsCore"
 import { app_chat_path, app_grp_chat_path } from "@/types/paths"
 import Link from "next/link"
 import { RootState } from "@/store/store"
@@ -29,6 +30,7 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { SpotSearch, SpotWelcome } from "@/components/ui/graphics/spots"
 import { ErrorState } from "@/components/ui/error-state"
 import { userDisplayName } from "@/lib/utils/userDisplayName"
+import { isSystemLine } from "@/lib/conversation/systemKind"
 import { withOpenRead } from "@/lib/chat/conversation"
 import { dataToSeed } from "@/lib/swrMutate"
 
@@ -120,6 +122,11 @@ export const ChatUserList = ({ chatId }: { chatId: string }) => {
 
     const showSearchEmpty = dmSearchText && searchDmList && searchDmList.length === 0
 
+    // A held finger (or a right click) on a row files its DM into a sidebar
+    // section (slack-02 B1): the sections' chunk holds the list's rows
+    // (HeldRows, in the list's frame), each marked with its conversation.
+    const sections = useSectionsCode()
+
     return (
         <div className="flex flex-col h-full overflow-hidden">
             <div className="border-b border-border/60">
@@ -165,7 +172,9 @@ export const ChatUserList = ({ chatId }: { chatId: string }) => {
                         const lastChat = dmData.dm_chats?.[0]
                         const lastMessageTime = lastChat?.chat_created_at || ""
                         const lastUserMessage = lastChat?.chat_body_text || ""
-                        const lastUsername = userDisplayName(lastChat?.chat_from)
+                        // A system line is the server's, never a person's
+                        // words: no author, as the conversation draws it.
+                        const lastUsername = isSystemLine(lastChat?.chat_kind) ? "" : userDisplayName(lastChat?.chat_from)
                         const attachmentCount = lastChat?.chat_attachments?.length || 0
                         const lastAttachments = lastChat?.chat_attachments
                         const isSelected =
@@ -180,6 +189,9 @@ export const ChatUserList = ({ chatId }: { chatId: string }) => {
                         return (
                             <Link
                                 key={dmData.dm_grouping_id || index}
+                                // What a hold files.
+                                data-conv={`dm:${dmData.dm_grouping_id}`}
+                                data-conv-title={dmData.dm_name || filteredUser.map((u) => userDisplayName(u)).join(", ")}
                                 href={getDmHref(
                                     dmData.dm_grouping_id,
                                     dmData.dm_participants.length,
@@ -226,6 +238,7 @@ export const ChatUserList = ({ chatId }: { chatId: string }) => {
                         description="Message anyone in the workspace with New message."
                     />
                 )}
+                {sections && <sections.HeldRows />}
             </div>
         </div>
     )

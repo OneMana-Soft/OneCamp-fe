@@ -171,3 +171,47 @@ for (const scheme of ["light", "dark"] as const) {
     await context.close()
   })
 }
+
+// UX review A20: the Threads tab's Mark all read read every followed thread at one tap. A thread can only be marked
+// unread again at its latest reply, one at a time, so no Undo could put back what was new: it asks first. Cancel
+// sends nothing; the read-all goes only on yes. At 1280 by pointer and 390 by touch (its options sheet), light and dark.
+for (const view of views) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`at ${view.name}, ${scheme}: Threads' Mark all read asks first, and reads them only on yes`, async ({ browser }, testInfo) => {
+      test.setTimeout(150_000)
+      const context = await browser.newContext({
+        baseURL: String(testInfo.project.use.baseURL), viewport: view.viewport, colorScheme: scheme,
+        ...(view.phone ? { isMobile: true, hasTouch: true } : {}),
+      })
+      const tab = await context.newPage()
+      probe(tab)
+      const readAll: string[] = []
+      await stubBackend(tab, testInfo, { ...answers, "/chat-threads/read-all": (url: URL) => (readAll.push(url.pathname), { msg: "ok", data: { read: 2 } }) })
+      await tab.goto("/app/inbox?tab=threads", { waitUntil: "domcontentloaded", timeout: 120_000 })
+      await expect(tab.getByRole("link", { name: /^Jonas Weber in #engineering\. 12 replies, 3 new$/ })).toBeVisible({ timeout: 60_000 })
+      const press = (l: ReturnType<typeof tab.getByRole>) => (view.phone ? l.tap() : l.click())
+      // The header's Mark all read where it is wide, the options menu's (a sheet) where it is narrow.
+      const markAll = async () => {
+        const options = tab.getByRole("button", { name: "Inbox options" })
+        const direct = tab.getByRole("button", { name: "Mark all read" })
+        await expect(options.or(direct).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 })
+        if (!(await options.isVisible())) return press(direct)
+        await press(options)
+        await press(tab.getByRole("menuitem", { name: "Mark all read" }))
+      }
+      await markAll()
+      const ask = tab.getByRole("alertdialog", { name: /^Mark (all \d+ threads|the thread) read\?$/ })
+      await expect(ask).toBeVisible()
+      await expect(ask).toContainText("A thread's own menu marks it unread again.")
+      await tidy(tab)
+      if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/threads-read-all-ask-${view.name}-${scheme}.png` })
+      await press(ask.getByRole("button", { name: "Cancel" }))
+      await expect(ask).toHaveCount(0)
+      expect(readAll).toEqual([])
+      await markAll()
+      await press(ask.getByRole("button", { name: "Mark all read" }))
+      await expect.poll(() => readAll.length).toBe(1)
+      await context.close()
+    })
+  }
+}

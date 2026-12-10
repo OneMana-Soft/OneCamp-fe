@@ -104,9 +104,9 @@ export function offerPageActions() {
     run: run("trash"),
   })
 
-  registerDialog({ id: "doc.moveTo", edition: both, load: () => import("../MoveToDialog") })
-  registerDialog({ id: "doc.lock", edition: both, load: () => import("../LockControl") })
-  registerDialog({ id: "doc.label", edition: both, load: () => import("@/components/labels/docLabel") })
-  registerDialog({ id: "doc.transfer", edition: both, load: () => import("../OwnerControl") })
-  registerDialog({ id: "doc.customize", edition: both, load: () => import("../CustomizePage") })
+  registerDialog({ id: "doc.moveTo", what: "Move to", edition: both, load: () => import("../MoveToDialog") })
+  registerDialog({ id: "doc.lock", what: "the lock", edition: both, load: () => import("../LockControl") })
+  registerDialog({ id: "doc.label", what: "the labels", edition: both, load: () => import("@/components/labels/docLabel") })
+  registerDialog({ id: "doc.transfer", what: "the transfer", edition: both, load: () => import("../OwnerControl") })
+  registerDialog({ id: "doc.customize", what: "Customize", edition: both, load: () => import("../CustomizePage") })
 }

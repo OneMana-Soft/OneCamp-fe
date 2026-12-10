@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useFetch } from "@/hooks/useFetch"
 import { useToast } from "@/hooks/use-toast"
+import { useConfirm } from "@/hooks/useConfirm"
 import { Loader2 } from "@/lib/icons"
 import { CURRENCIES, centsOf, fromCents, type ProjectRates } from "@/lib/rates"
 import { apiErrorStatus } from "@/lib/utils/apiError"
@@ -36,6 +37,7 @@ export function ProjectRatesDialog({
   onSaved: () => void
 }) {
   const { toast } = useToast()
+  const confirm = useConfirm()
   const url = `${ProjectsGet.ProjectRates}/${projectId}/rates`
   const rates = useFetch<{ data: ProjectRates }>(open ? url : "")
   const members = useFetch<ProjectInfoRawInterface>(open ? `${GetEndpointUrl.GetProjectMembers}/${projectId}` : "")
@@ -111,6 +113,18 @@ export function ProjectRatesDialog({
       setBusy(false)
     }
   }
+
+  // Stopping deletes every rate at once (the currency, the default and each
+  // person's), with no way back, so it asks first (UX review A20).
+  const askStop = () =>
+    confirm({
+      title: "Stop billing this project?",
+      description: "Its rates are deleted: the currency, the default rate and each person's. The time report shows hours only.",
+      confirmText: "Stop billing",
+      cancelText: "Keep billing",
+      destructive: true,
+      onConfirm: () => stop(),
+    })
 
   const stop = async () => {
     setBusy(true)
@@ -214,7 +228,7 @@ export function ProjectRatesDialog({
             )}
             <DialogFooter className="gap-2 sm:justify-between">
               {saved?.set ? (
-                <Button type="button" variant="ghost" className="text-danger-ink" onClick={() => void stop()} disabled={busy}>
+                <Button type="button" variant="ghost" className="text-danger-ink" onClick={askStop} disabled={busy}>
                   Stop billing this project
                 </Button>
               ) : (

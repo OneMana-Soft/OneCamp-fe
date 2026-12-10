@@ -9,7 +9,7 @@ import { aiFillHeard, aiFillMessage } from "@/lib/tables/aiFills"
 import { readPages } from "@/lib/http/readPages"
 import { rulesToSpec, summariesToSpec, type RowSpec } from "@/lib/tables/query"
 import type { ViewRules } from "@/lib/tables/viewRules"
-import { nameCells, type Named } from "@/lib/tables/heardRows"
+import { dropEchoes, heardIn, nameCells, ownWrite, type HeardSets, type Named } from "@/lib/tables/heardRows"
 import type { PlaceHost } from "@/lib/tables/liveRun"
 import { isAppOffline, subscribeConnectivity } from "@/lib/connectivity"
 import { once } from "@/lib/lazy/once"
@@ -33,6 +33,12 @@ const READ_AHEAD = 250
 const PAGES_AT_ONCE = 4
 /** How long a burst of live messages settles before the table is asked for again: one read by id a burst (tables L1). */
 const HEARD_SETTLE_MS = 50
+/**
+ * The longest a burst waits after its first message, however steady the stream (notion-db-16): under an automation's
+ * or an agent's stream, a message every 20 ms, a burst read only once the stream paused would show nothing for as
+ * long as it lasts; so an open view reads at least every 250 ms.
+ */
+const HEARD_MAX_MS = 250
 /** A view's own order (applyRules viewOrder), in its chunk: loaded when a live change may move a row (tables L1). */
 const rulesChunk = once(() => import("@/lib/tables/applyRules"))
 /**
@@ -40,7 +46,11 @@ const rulesChunk = once(() => import("@/lib/tables/applyRules"))
  * its chunk (V-693): fetched when the first message is heard, inside the burst's settle; the first view draws without it.
  */
 const liveChunk = once(() => import("@/lib/tables/liveRun"))
-/** The count and sums (each a pass over the whole view) are asked again at most this often while rows change, and once after (CR-62). */
+/**
+ * The count and sums (each a pass over the whole view) are asked again at most this often while rows change, and once
+ * after (CR-62): by a burst's own ask, and by a burst's read of the windows to place its rows (CODE-REVIEWER-858), each
+ * on its own clock.
+ */
 const RESUM_MS = 2000
 /** A count that left out the sums and groups asked (past their budget, V-48) is asked again after each wait in turn. */
 const LEFT_OUT_MS = [5000, 15_000, 45_000]
@@ -50,10 +60,11 @@ const GROUPS_LEFT_OUT = "Grouped this way, the rows take too long to count right
 const SUMS_LEFT_OUT = "The rows take too long to add up right now: filter the view to fewer rows."
 
 /**
- * What a view asks of a table's rows: its rules, and whether it may read
- * them in windows from the server (the grid and the phone's list, without a
- * search), which it does when the table is past the bundle's page and the
- * server answers every rule (lib/tables/query rulesToSpec).
+ * What a view asks of a table's rows: its rules and its find box's words,
+ * and whether it may read them in windows from the server (the grid and the
+ * phone's list), which it does when the table is past the bundle's page and
+ * the server answers every rule (lib/tables/query rulesToSpec): a search is
+ * then the server's too (Row Query), never every row read into the page.
  */
 export interface RowView {
   rules: ViewRules
@@ -65,6 +76,8 @@ export interface RowView {
   shut?: readonly string[][]
   /** Its colours: a scale's field's least and most are asked beside the count. */
   colors?: unknown
+  /** Its find box's words: a view read in windows asks the server for the rows that have them (Row Query's search). */
+  search?: string
 }
 
 /** The rows read after the bundle's first page, for one table, in its order. */
@@ -226,14 +239,17 @@ function namesRows(m: Omit<Partial<RowsChanged>, "action">): boolean {
 /**
  * Fresh copies put in place of the rows held: only rows already held change, in their places. With merge, each
  * held row is merged with its fresh copy (one holding the cells named alone: liveRows withCells); the row held
- * itself, when nothing changed.
+ * itself, when nothing changed, or when it was written since the copy was (a higher version: a write's answer can
+ * come after a later write by someone else was read, since the server's messages needn't come in the writes'
+ * order, and the answer's own message then reads nothing back; notion-db-16). That holds whichever the merge: a
+ * read of the cells a message named can come after a later write's answer too (CODE-REVIEWER-858).
  */
 export function putFresh(held: TableRow[], fresh: TableRow[], merge = (r: TableRow, f: TableRow) => (sameRow(f, r) ? r : f)): TableRow[] {
   const byId = new Map(fresh.map((r) => [r.id, r]))
   let changed = false
   const out = held.map((r) => {
     const f = byId.get(r.id)
-    const m = f ? merge(r, f) : r
+    const m = f ? ((r.version ?? 0) > (f.version ?? 0) ? r : merge(r, f)) : r
     changed ||= m !== r
     return m
   })
@@ -305,7 +321,9 @@ export function useTableRows(tableId: string, view?: RowView) {
   // fetched by itself (the tab coming back into focus) reads them here.
   const refreshing = React.useRef(0)
   const onBundle = React.useRef<() => void>(() => {})
-  const summed = React.useRef({ at: 0, later: null as ReturnType<typeof setTimeout> | null, ask: () => {} })
+  // The bar's count and sums (RESUM_MS): when a burst last asked them, and when a burst last read the windows (which
+  // asks them too) to place its rows; the later ask, while one waits; and the ask itself.
+  const summed = React.useRef({ at: 0, placed: 0, later: null as ReturnType<typeof setTimeout> | null, ask: () => {} })
   // The fills heard on the table's topic so far (V-124), and by the time the
   // window read the server last answered went out: a fill heard after it
   // isn't in that answer.
@@ -334,7 +352,11 @@ export function useTableRows(tableId: string, view?: RowView) {
   const answers = bundle?.row_query
   const viewRules = view?.rules
   const viewWindows = !!view?.windows
-  const spec = React.useMemo(() => (viewWindows && viewRules && fields ? rulesToSpec(viewRules, fields, answers) : null), [viewWindows, viewRules, fields, answers])
+  const viewSearch = view?.search?.trim() ?? ""
+  const spec = React.useMemo(() => {
+    const ruled = viewWindows && viewRules && fields ? rulesToSpec(viewRules, fields, answers) : null
+    return ruled && viewSearch ? { ...ruled, search: viewSearch } : ruled
+  }, [viewWindows, viewRules, fields, answers, viewSearch])
   const windowed = !!spec && truncated
   const key = windowed ? JSON.stringify(spec) : ""
   const grouped = !!spec?.groups
@@ -634,8 +656,12 @@ export function useTableRows(tableId: string, view?: RowView) {
 
   // Fresh copies put where the rows are held, the bundle's page in its cache.
   // With merge, the answer holds the cells named alone (tables L1): merged into the rows held (liveRows withCells).
+  // The writes whose answers this page put (notion-db-16): their live messages read nothing back (heard, dropEchoes)
+  // where the page holds the whole table; a view read in windows reads them as anyone's, for its run.
+  const own = React.useRef(new Set<string>())
   const put = React.useCallback((fresh: TableRow[], merge?: (held: TableRow, cells: TableRow) => TableRow) => {
     if (fresh.length === 0) return
+    for (const row of fresh) ownWrite(own.current, row)
     const { tableId, mutate } = latest.current
     const putBack = (held: TableRow[], fresh: TableRow[]) => putFresh(held, fresh, merge)
     void mutate(
@@ -661,7 +687,9 @@ export function useTableRows(tableId: string, view?: RowView) {
   // A window that failed (tables L1): the next message, or the topic back, reads the run again.
   const missed = React.useRef(false)
   // The rows a read by id that failed named, or that couldn't be placed (tables L1): kept, and read by id again
-  // with the next run (the next message, or the app back online). Only ever read again; nothing is written.
+  // with the next run (the next message, or the app back online). A burst whose read of the windows waits (RESUM_MS)
+  // is kept here too, and read with the windows by the run that follows the wait. Only ever read again; nothing is
+  // written.
   const unread = React.useRef<Job | null>(null)
   // Where a burst's answers go (lib/tables/liveRun placeBurst): the rows held, the view's run, and its count.
   const placing = React.useMemo<PlaceHost>(
@@ -700,16 +728,35 @@ export function useTableRows(tableId: string, view?: RowView) {
         const made = plan?.made ?? NO_IDS
         const gone = job.gone ?? NO_IDS
         const ask = plan?.ask ?? null
-        let resum = !again && (!!plan?.resum || !!job.sums) && (asks.length > 0 || !!spec.groups)
+        const summing = asks.length > 0 || !!spec.groups
+        let resum = !again && (!!plan?.resum || !!job.sums) && summing
         const s = summed.current
-        const wait = s.at + RESUM_MS - Date.now()
+        const now = Date.now()
+        const wait = s.at + RESUM_MS - now
         if (resum && wait > 0) {
           resum = false
           s.later ??= setTimeout(() => {
             s.later = null
             s.ask()
           }, wait)
-        } else if (resum) s.at = Date.now()
+        } else if (resum) s.at = now
+        // Rows only a read of the windows places (made where the view's rules place them, or moved where it can't
+        // place them): that read asks the count and the sums too, each a pass over the whole view, so while rows keep
+        // coming it waits as the sums do, at most once every RESUM_MS from its own stamp. The burst is kept with the
+        // rows to read again (unread) and read by the sums' later ask (CODE-REVIEWER-858). A read of the windows
+        // asked for (the pages, the bundle, a group collapsed or opened) never waits.
+        if (plan?.unplaced && summing && !(job.pages || job.bundle || job.shut)) {
+          const placeWait = s.placed + RESUM_MS - now
+          if (placeWait > 0) {
+            mergeById((unread.current ??= newJob()), job)
+            s.later ??= setTimeout(() => {
+              s.later = null
+              s.ask()
+            }, placeWait)
+            return
+          }
+          s.placed = now
+        }
         refreshing.current += job.bundle ? 1 : 0
         try {
           // A read that fails keeps what's held: the next change, or the
@@ -843,7 +890,11 @@ export function useTableRows(tableId: string, view?: RowView) {
   // where they're held; rows made, deleted, brought back or moved, and a
   // change too big to name, read everything held again.
   const heardJob = React.useRef<Job>({ bundle: false, pages: false, rows: new Map() })
+  // The change sets that named each of the burst's rows: a row named only in this page's own writes isn't read back.
+  const heardSets = React.useRef<HeardSets>(new Map())
   const heardTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The burst's longest wait, from its first message (HEARD_MAX_MS): a steady stream is still read.
+  const heardCap = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const heard = React.useCallback(
     (message: string) => {
       let data: ({ action?: unknown; row_id?: unknown; fill?: unknown } & Omit<Partial<RowsChanged>, "action">) | undefined
@@ -877,36 +928,56 @@ export function useTableRows(tableId: string, view?: RowView) {
       const commented = commentsMessageRow(data)
       if (commented) {
         nameCells(j.rows, commented, null)
+        heardIn(heardSets.current, commented, null)
         rowCommentsChanged(commented)
-      } else if ((data?.action === "updated" || data?.action === "page") && typeof data.row_id === "string" && data.row_id) nameCells(j.rows, data.row_id, data.action === "updated" && data.fields)
+      } else if ((data?.action === "updated" || data?.action === "page") && typeof data.row_id === "string" && data.row_id) {
+        nameCells(j.rows, data.row_id, data.action === "updated" && data.fields)
+        heardIn(heardSets.current, data.row_id, data.action === "updated" && data.change_set)
+      }
       // A row made or deleted alone (tables L1): placed by id, or dropped.
       else if ((data?.action === "created" || data?.action === "deleted") && typeof data.row_id === "string" && data.row_id) (data.action === "created" ? (j.made ??= new Set()) : (j.gone ??= new Set())).add(data.row_id)
       // Who edits the table changed (V-170): the bundle says again whether its reader does.
       else if (data?.action === "created" || data?.action === "table" || data?.action === "editing") j.bundle = true
       else if (data?.action === "changed" && !data.more && !data.moved && namesRows(data)) {
-        for (const id of data.updated ?? []) nameCells(j.rows, id, (data.fields as Record<string, unknown> | undefined)?.[id])
+        for (const id of data.updated ?? []) {
+          nameCells(j.rows, id, (data.fields as Record<string, unknown> | undefined)?.[id])
+          heardIn(heardSets.current, id, data.change_set)
+        }
         for (const id of [...(data.created ?? []), ...(data.restored ?? [])]) (j.made ??= new Set()).add(id)
         for (const id of data.deleted ?? []) (j.gone ??= new Set()).add(id)
       } else j.bundle = j.pages = true
       if (missed.current) j.pages = true
       // The burst's runner, fetched once as the first message is heard: the settle hides the fetch (V-693).
       void liveChunk().catch(() => undefined)
-      if (heardTimer.current) clearTimeout(heardTimer.current)
-      heardTimer.current = setTimeout(() => {
+      const settle = () => {
+        if (heardTimer.current) clearTimeout(heardTimer.current)
+        if (heardCap.current) clearTimeout(heardCap.current)
+        heardTimer.current = heardCap.current = null
         const settled = heardJob.current
         heardJob.current = { bundle: false, pages: false, rows: new Map() }
+        // The page's own writes, put already, aren't read back; a burst of them alone asks for nothing. Not in a
+        // view read in windows: there the echo's read is the view's run, which places a row the write moved and
+        // asks the bar's sums again (put does neither; CODE-REVIEWER-856).
+        if (!latest.current.windowed) dropEchoes(settled.rows, heardSets.current, own.current)
+        heardSets.current = new Map()
+        if (!settled.bundle && !settled.pages && !settled.rows.size && !settled.made?.size && !settled.gone?.size) return
         void queue((next) => {
           next.bundle ||= settled.bundle
           next.pages ||= settled.pages
           mergeById(next, settled)
         })
-      }, HEARD_SETTLE_MS)
+      }
+      // A burst settles HEARD_SETTLE_MS after its last message, and at most HEARD_MAX_MS after its first.
+      if (heardTimer.current) clearTimeout(heardTimer.current)
+      heardTimer.current = setTimeout(settle, HEARD_SETTLE_MS)
+      heardCap.current ??= setTimeout(settle, HEARD_MAX_MS)
     },
     [queue, tableId],
   )
   React.useEffect(
     () => () => {
       if (heardTimer.current) clearTimeout(heardTimer.current)
+      if (heardCap.current) clearTimeout(heardCap.current)
     },
     [],
   )

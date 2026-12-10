@@ -143,7 +143,9 @@ const GitHubIntegrationCard = () => {
   const { data: rateLimitData } = useFetch<{ connected: boolean; remaining?: number; limit?: number; percent?: number }>(
     AdminGet.GetGitHubRateLimit
   )
-  const { data: projectListData, isLoading: projectsLoading } = useFetch<{ data: { user_projects: ProjectInfoInterface[] } }>(GetEndpointUrl.GetUserProjectList)
+  const { data: projectListData, isLoading: projectsLoading, isError: projectsError, mutate: readProjects } = useFetch<{ data: { user_projects: ProjectInfoInterface[] } }>(GetEndpointUrl.GetUserProjectList)
+  // The projects failed to read with nothing read before: the link dialog says so, never "No projects yet" (UX review A27).
+  const projectsFailed = !!projectsError && !projectListData
   const post = usePost()
   const { toast } = useToast()
 
@@ -485,27 +487,31 @@ const GitHubIntegrationCard = () => {
           <div className="flex-1 overflow-y-auto px-6 pb-6 space-y-4 custom-scrollbar">
             <div className="space-y-1.5">
               <Label htmlFor="github-link-project" className="text-sm font-medium">Project</Label>
-              <Select
-                value={selectedProjectId}
-                onValueChange={(v) => { setSelectedProjectId(v); setProjectError("") }}
-                disabled={projectsLoading}
-              >
-                <SelectTrigger
-                  id="github-link-project"
-                  ref={projectRef}
-                  aria-invalid={projectError ? true : undefined}
-                  aria-describedby={projectError ? "github-link-project-error" : "github-link-project-help"}
+              {projectsFailed ? (
+                <ErrorState compact subject="your projects" onRetry={() => void readProjects()} />
+              ) : (
+                <Select
+                  value={selectedProjectId}
+                  onValueChange={(v) => { setSelectedProjectId(v); setProjectError("") }}
+                  disabled={projectsLoading}
                 >
-                  <SelectValue placeholder={projectsLoading ? "Loading projects…" : "Choose a project"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {projects.length === 0 && !projectsLoading ? (
-                    <div className="text-sm text-muted-foreground px-2 py-4 text-center">No projects yet</div>
-                  ) : (
-                    projects.map(p => <SelectItem key={p.project_uuid} value={p.project_uuid}>{p.project_name}</SelectItem>)
-                  )}
-                </SelectContent>
-              </Select>
+                  <SelectTrigger
+                    id="github-link-project"
+                    ref={projectRef}
+                    aria-invalid={projectError ? true : undefined}
+                    aria-describedby={projectError ? "github-link-project-error" : "github-link-project-help"}
+                  >
+                    <SelectValue placeholder={projectsLoading ? "Loading projects…" : "Choose a project"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {projects.length === 0 && !projectsLoading ? (
+                      <div className="text-sm text-muted-foreground px-2 py-4 text-center">No projects yet</div>
+                    ) : (
+                      projects.map(p => <SelectItem key={p.project_uuid} value={p.project_uuid}>{p.project_name}</SelectItem>)
+                    )}
+                  </SelectContent>
+                </Select>
+              )}
               {projectError ? (
                 <p id="github-link-project-error" role="alert" className="text-xs text-danger-ink">{projectError}</p>
               ) : (

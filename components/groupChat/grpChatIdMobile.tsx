@@ -9,6 +9,7 @@ import { useFetchOnlyOnce } from "@/hooks/useFetch";
 import { RawUserDMInterface } from "@/types/user";
 import { GetEndpointUrl } from "@/services/endPoints";
 import { ChatSkeleton } from "@/components/ui/AppSkeleton";
+import { TabbedBody } from "@/components/conversation/tabs/TabbedBody";
 
 export const GrpChatIdMobile = ({grpId, handleSend}: {grpId: string, handleSend: (latestContent?: string) => boolean | void }) => {
     const list = useMemo(() => groupList(grpId), [grpId])
@@ -19,6 +20,8 @@ export const GrpChatIdMobile = ({grpId, handleSend}: {grpId: string, handleSend:
 
     return (
         <div className='flex flex-col h-full'>
+            {/* Its tabs (chat B16), sideways under the header; an open tab takes the messages' place. */}
+            <TabbedBody phone />
             <CatchMeUpBanner
                 channelUUID={grpId}
                 channelName={participants.slice(0, 3).map(u => displayNameOf(u)).join(', ') + (participants.length > 3 ? '...' : '')}

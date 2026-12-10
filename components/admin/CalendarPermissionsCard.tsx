@@ -10,30 +10,16 @@
 // Each switch row saves on change and says "Saved" beside its label; a
 // refusal puts it back and says why. The server records each change.
 
-import { useState } from "react"
 import { SettingsCard, SettingsCardError, SettingsRowsSkeleton, SettingsSection, SwitchRow } from "@/components/ui/settingsSection"
-import { switchOffer, useSaveStatus } from "@/components/ui/saveStatus"
 import { useFetch } from "@/hooks/useFetch"
 import { OWN_ERRORS } from "@/lib/axiosInstance"
-import { ADMIN_POLICIES_KEY, CALENDAR_FREEBUSY, setWorkspacePolicy, type PolicyInfo } from "@/services/workAccessService"
+import { CALENDAR_FREEBUSY, type PolicyInfo } from "@/services/workAccessService"
+import { ADMIN_POLICIES_KEY } from "@/components/admin/adminPolicies"
+import { usePolicySwitch } from "@/components/admin/usePolicySwitch"
 
 // basecamp-05: members may show a calendar in another app through a secret link; off, every link stops at
 // once. Kept here, not beside CALENDAR_FREEBUSY: that file is on first screens, and only this card names it.
 const CALENDAR_FEEDS = "calendar.feeds.allowed"
-
-/** One workspace switch: what it shows (the value being saved, at once), and its save, offered back on the toast. */
-function usePolicySwitch(key: string, label: string, info: PolicyInfo | undefined) {
-  // The value being saved, shown at once; null once the server has answered.
-  const [pending, setPending] = useState<boolean | null>(null)
-  const { status, run } = useSaveStatus()
-  const toggle = async (next: boolean): Promise<boolean> => {
-    setPending(next)
-    const held = await run(() => setWorkspacePolicy(key, next), switchOffer(label, next, toggle))
-    setPending(null)
-    return held
-  }
-  return { checked: pending ?? info?.value !== false, disabled: status.state === "saving", status, onChange: (v: boolean) => void toggle(v) }
-}
 
 export default function CalendarPermissionsCard() {
   const policies = useFetch<{ data: PolicyInfo[] }>(ADMIN_POLICIES_KEY, undefined, undefined, OWN_ERRORS)

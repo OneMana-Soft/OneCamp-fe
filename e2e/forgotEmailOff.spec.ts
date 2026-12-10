@@ -9,6 +9,7 @@ import { SHOT_THEMES, reviewShot, stubBackend } from "./stubbedApp"
 // With SHOTS_DIR=<dir> it is saved at 1280 and 390, light and dark.
 
 const OFF = "This workspace can't send email yet, so no link will arrive. Ask your workspace admin to set up email or to help you sign in."
+const DEMO = "The demo sends no email, so no link will arrive. Use the demo's own sign-in instead."
 
 for (const theme of SHOT_THEMES) {
   for (const [label, use] of [
@@ -36,6 +37,32 @@ for (const theme of SHOT_THEMES) {
         await expect(page.getByText(/on its way/)).toHaveCount(0)
         await expect(page.getByRole("link", { name: "Back to sign in" })).toBeVisible()
         await reviewShot(page, "forgot-email-off", theme)
+        expect(resets).toBe(0)
+      })
+
+      // The public demo mails nothing (V-1261), and says so in its own words,
+      // even where an older server still says email_configured.
+      test("forgot password on the demo says it sends no email", async ({ page }, testInfo) => {
+        test.setTimeout(120_000)
+        await page.addInitScript((t) => localStorage.setItem("ui-theme", t), theme)
+        let resets = 0
+        await stubBackend(page, testInfo, {
+          "/auth/providers": { status: "success", providers: { email: true }, email_configured: true, hosting: "demo", workspace_name: "" },
+          "/auth/forgot-password": () => {
+            resets++
+            return { status: "success" }
+          },
+        })
+        await page.goto("/forgot-password", { waitUntil: "domcontentloaded", timeout: 120_000 })
+        await expect(page.getByRole("note")).toHaveText(DEMO)
+        await expect(page.getByRole("button", { name: "Send reset link" })).toHaveCount(0)
+        await expect(page.getByRole("button", { name: /Send again/ })).toHaveCount(0)
+        await expect(page.getByText(/on its way/)).toHaveCount(0)
+        const back = page.getByRole("link", { name: "Back to sign in" })
+        await expect(back).toBeVisible()
+        const box = await back.boundingBox()
+        expect(box && box.x >= 0 && box.x + box.width <= page.viewportSize()!.width).toBe(true)
+        await reviewShot(page, "forgot-demo", theme)
         expect(resets).toBe(0)
       })
     })

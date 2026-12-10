@@ -16,26 +16,26 @@
 
 import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import * as React from "react"
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
+import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useDragOverPage } from "@/hooks/useDragOverPage"
-import { useFetch } from "@/hooks/useFetch"
 import { useTaskUpdate } from "@/hooks/useTaskUpdate"
 import { useToast } from "@/hooks/use-toast"
-import { GetEndpointUrl } from "@/services/endPoints"
-import type { ProjectInfoListRawInterface } from "@/types/project"
+import { useProjectsForNewTask } from "@/hooks/useProjectsForNewTask"
+import { ProjectsForNewTaskNote } from "@/components/task/ProjectsForNewTaskNote"
 import { BOARD_TEMPLATES, centreAt, lockedBackground, type BoardTemplate } from "@/lib/board/templates"
 import { loadConvert, stampLaidOut, type SceneElement } from "@/components/board/boardOps"
 import { STYLE_FONT, makeTasksLabel, type BoardElementLike, type BoardStyle, type SelectedNote } from "@/lib/board/notes"
 import { CAPTURE, bumped } from "@/lib/board/binding"
 import { outwardNow } from "@/lib/board/sceneOut"
 import { veiledBy } from "@/lib/board/privateNotes"
+import { plural } from "@/lib/board/plural"
 import { TemplatePreview } from "@/components/board/templatePreview"
-import { prefersReducedMotion } from "@/lib/reducedMotion"
 import { cn } from "@/lib/utils/helpers/cn"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 interface BoardToolsProps {
   api: ExcalidrawImperativeAPI | null
@@ -80,25 +80,28 @@ export async function insertBoardTemplate(api: ExcalidrawImperativeAPI, t: Board
   const generated = lockedBackground(stampLaidOut(convertToExcalidrawElements(built as never, { regenerateIds: false }) as unknown as SceneElement[]))
   // One undo step (lib/board/binding).
   api.updateScene({ elements: [...api.getSceneElements(), ...generated] as never, captureUpdate: CAPTURE.IMMEDIATELY })
-  api.scrollToContent(generated as never, { fitToContent: true, animate: !prefersReducedMotion() })
+  jumpToContent(api, generated, { fitToContent: true, animate: true })
 }
 
 export default function BoardTools({ api, editable, synced = true, quiet = false, onMoreTemplates, style }: BoardToolsProps) {
   const [empty, setEmpty] = React.useState(false)
+  // A tool other than select in hand (a shape, the pen, text, the hand): a press in the canvas's middle met the card, not the canvas.
+  const [drawing, setDrawing] = React.useState(false)
 
-  // Follow the scene: is the board empty. Excalidraw calls onChange on every
-  // frame of a pan or a zoom, with the same elements: those frames are
-  // skipped, rather than each walking every shape on the board.
+  // Follow the scene: is the board empty, and which tool is in hand. Excalidraw
+  // calls onChange on every frame of a pan or a zoom, with the same elements:
+  // those frames are skipped, rather than each walking every shape on the board.
   React.useEffect(() => {
     if (!api) return
     let lastElements: readonly unknown[] | null = null
-    const read = (elements: readonly unknown[]) => {
+    const read = (elements: readonly unknown[], state: Partial<Pick<AppState, "activeTool">>) => {
+      setDrawing((state.activeTool?.type ?? "selection") !== "selection")
       if (elements === lastElements) return
       lastElements = elements
       setEmpty(!(elements as BoardElementLike[]).some((e) => !e.isDeleted))
     }
-    read(api.getSceneElements())
-    return api.onChange((elements) => read(elements))
+    read(api.getSceneElements(), api.getAppState())
+    return api.onChange((elements, state) => read(elements, state))
   }, [api])
 
   // The empty-canvas card leaves on the first shape: a 160 ms fade and a
@@ -111,8 +114,10 @@ export default function BoardTools({ api, editable, synced = true, quiet = false
   // part of it. So for a drag (a task from Add from OneCamp, a file, a link)
   // it takes no pointer and fades, and the drop lands on the board under it;
   // a drag that ends anywhere else brings it back.
+  // And it steps aside the same way while a drawing tool is in hand, so the
+  // first shape can start in the middle; the select tool brings it back.
   const dragging = useDragOverPage()
-  const offer = empty && synced && !quiet && !dragging
+  const offer = empty && synced && !quiet && !dragging && !drawing
   const [cardShown, setCardShown] = React.useState(false)
   React.useEffect(() => {
     const t = setTimeout(() => setCardShown(offer), offer ? 250 : 160)
@@ -185,7 +190,8 @@ export function NotesToTasksDialog({
   /** What each one is called: a note, or a mind map's idea (miro-15's Make tasks from a branch). */
   what?: "note" | "idea"
 }) {
-  const projects = useFetch<ProjectInfoListRawInterface>(open ? GetEndpointUrl.projectListByAdminUID : "")
+  // The projects you may add tasks to, a member's as well as an admin's (UX-PROJECTS-H2).
+  const { projects, status: projectsStatus, retry: retryProjects } = useProjectsForNewTask(open)
   const { revalidateTaskKeys } = useTaskUpdate()
   const { toast } = useToast()
   const [project, setProject] = React.useState("")
@@ -242,7 +248,7 @@ export function NotesToTasksDialog({
       onOpenChange(false)
     } else {
       toast({
-        title: `Made ${made.size} of ${chosen.length} tasks`,
+        title: `Made ${made.size} of ${plural(chosen.length, "task")}`,
         description: "The rest could not be created. Try again to make only those.",
         variant: "destructive",
       })
@@ -271,18 +277,15 @@ export function NotesToTasksDialog({
             </li>
           ))}
         </ul>
-        {!projects.isLoading && (projects.data?.data ?? []).length === 0 ? (
-          <p className="rounded-xl bg-sunken p-3 text-ui-sm text-ink-2">
-            Tasks are made in projects you manage, and you don&apos;t manage one yet. Create a project, or ask a
-            project&apos;s admin to make you one of its admins.
-          </p>
+        {projectsStatus !== "loading" && !projects?.length ? (
+          <ProjectsForNewTaskNote status={projectsStatus} none retry={retryProjects} className="rounded-xl bg-sunken p-3" />
         ) : (
         <Select value={project} onValueChange={setProject}>
           <SelectTrigger aria-label="Project">
-            <SelectValue placeholder={projects.isLoading ? "Loading projects…" : "Choose a project"} />
+            <SelectValue placeholder={projects ? "Choose a project" : "Loading projects…"} />
           </SelectTrigger>
           <SelectContent>
-            {(projects.data?.data ?? []).map((p) => (
+            {(projects ?? []).map((p) => (
               <SelectItem key={p.project_uuid} value={p.project_uuid}>
                 {p.project_name}
               </SelectItem>

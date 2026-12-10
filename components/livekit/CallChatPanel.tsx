@@ -262,7 +262,7 @@ export default function CallChatPanel({
                 type="submit"
                 aria-label="Send"
                 disabled={!text.trim() || sending}
-                className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-brand text-white transition-opacity disabled:bg-white/[0.08] disabled:text-ink-3 [@media(pointer:coarse)]:size-11 [&_svg]:size-4"
+                className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-brand text-brand-foreground transition-opacity disabled:bg-white/[0.08] disabled:text-ink-3 [@media(pointer:coarse)]:size-11 [&_svg]:size-4"
               >
                 <ArrowUp aria-hidden />
               </button>

@@ -82,6 +82,20 @@ describe("the grid's moves before the live cells land, then after", () => {
     expect(document.querySelectorAll("col")[1].style.width).toBe(was)
   })
 
+  // V-1152 (CODE-REVIEWER-498 LOW): the grid holds Tab from every cell until
+  // the live cells land, so once a load has failed a Tab goes on as the
+  // browser's own: the focus can always leave the grid by keyboard.
+  it("lets Tab and Shift+Tab go as the browser's own once a load has failed", async () => {
+    gate.fail = true
+    render(<DataTableGrid tableId="t" fields={fields} rows={rows} canManage onChange={() => {}} />)
+    cell("0:0").focus()
+    expect(key("ArrowDown")).toBe(false)
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "error", title: "Couldn't move between cells: try again" })))
+    expect(key("Tab")).toBe(true)
+    expect(key("Tab", { shiftKey: true })).toBe(true)
+    expect(toast).toHaveBeenCalledTimes(1)
+  })
+
   // A tap selects a cell at rest on a touch screen: its box holds the focus, shut, and its text box ignores taps until then.
   it("holds the keys from a cell selected but shut: the arrows, and Enter or F2, which open it", () => {
     render(<DataTableGrid tableId="t" fields={fields} rows={rows} canManage onChange={() => {}} />)

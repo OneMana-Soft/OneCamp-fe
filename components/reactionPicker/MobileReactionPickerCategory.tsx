@@ -3,14 +3,15 @@
 import {getReactionCategoryLabel, StandardReaction, SyncCustomReaction} from "@/types/reaction";
 import {MobileReactionPickerProps} from "@/components/drawers/emojiPickerDrawer";
 import {isStandardReaction} from "@/lib/utils/reaction/checker";
-import Image from 'next/image'
-import React from 'react'
+import React, {type ReactNode} from 'react'
 
 
 interface MobileReactionPickerCategoryProps {
     id: string
     reactions: (StandardReaction | SyncCustomReaction)[]
     onReactionSelect: MobileReactionPickerProps['onReactionSelect']
+    /** Under the grid: the Custom group's link to add one (chat B25b). */
+    foot?: ReactNode
 }
 
 /**
@@ -21,7 +22,7 @@ interface MobileReactionPickerCategoryProps {
  * (content-visibility) until it nears, so the ~1,900 cells cost nothing up
  * front.
  */
-export const MobileReactionPickerCategory = React.memo(function MobileReactionPickerCategory({ id, reactions, onReactionSelect }: MobileReactionPickerCategoryProps) {
+export const MobileReactionPickerCategory = React.memo(function MobileReactionPickerCategory({ id, reactions, onReactionSelect, foot }: MobileReactionPickerCategoryProps) {
     const label = getReactionCategoryLabel(id)
     return (
         <section data-emoji-group={id} aria-label={label} className="[contain-intrinsic-size:auto_360px] [content-visibility:auto]">
@@ -39,7 +40,9 @@ export const MobileReactionPickerCategory = React.memo(function MobileReactionPi
                                 {reaction.native}
                             </span>
                         ) : (reaction as SyncCustomReaction).file_url ? (
-                            <Image
+                            // A workspace's own emoji (chat B25b), from this workspace's server behind the member's session.
+                            // eslint-disable-next-line @next/next/no-img-element -- the image optimiser has no session
+                            <img
                                 className="size-7 object-contain"
                                 src={(reaction as SyncCustomReaction).file_url!}
                                 alt={(reaction as SyncCustomReaction).name}
@@ -51,6 +54,7 @@ export const MobileReactionPickerCategory = React.memo(function MobileReactionPi
                     </button>
                 ))}
             </div>
+            {foot}
         </section>
     )
 })

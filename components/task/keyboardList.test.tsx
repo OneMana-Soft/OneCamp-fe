@@ -1,7 +1,7 @@
 import { SelectionProbe, expectJBurstDrawsNoRow } from "@/lib/testing/keysBurst"
 import type { SelectionStore } from "@/lib/listSelection"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Provider } from "react-redux"
 import { SWRConfig, type Cache } from "swr"
 import { configureStore } from "@reduxjs/toolkit"
@@ -14,10 +14,34 @@ import { offeredSurfaces, type PaletteEntry } from "@/lib/ui/paletteEntries"
 import { projectTagsKey } from "@/hooks/useProjectTags"
 import { ProjectsGet } from "@/services/endpoints/projects"
 import { milestonesPath } from "@/lib/work/milestones"
+import { setSplitOn } from "@/store/slice/splitActions"
+import { PALETTE_OPEN_EVENT } from "@/lib/ui/palette"
 // Status names are translated, as in the app (ClientProviders loads this once).
 import "@/lib/utils/i18n"
 
 const bulk = vi.fn(async (tasks: TaskInfoInterface[]) => ({ changed: tasks.length, failed: 0, unchanged: 0, done: tasks }))
+// A selection's relations (components/task/bulkRelate): each relate refreshes through the refresh it's handed, as
+// useTaskDependencies' does; the project's lists' refresh (useTaskUpdate) is counted.
+// A relation with a task in fails is refused: the relate says so in its own toast and answers false, as
+// useTaskDependencies' does, and still refreshes.
+const relating = vi.hoisted(() => ({ relates: [] as string[][], refreshes: [] as unknown[], fails: new Set<string>() }))
+vi.mock("@/components/task/bulkRelate", async (original) => ({
+  ...(await original<object>()),
+  relateTasks: async (project: string, refresh: (p?: string) => void, task: string, blocker: string) => {
+    relating.relates.push([task, blocker])
+    const failed = relating.fails.has(task) || relating.fails.has(blocker)
+    if (failed) toasts.push({ title: "The dependency wasn't saved" })
+    refresh(project)
+    return !failed
+  },
+}))
+vi.mock("@/hooks/useTaskUpdate", async (original) => {
+  const real = await original<typeof import("@/hooks/useTaskUpdate")>()
+  return {
+    ...real,
+    useTaskUpdate: (o?: { live?: boolean }) => ({ ...real.useTaskUpdate(o), revalidateTaskKeys: (p?: string) => void relating.refreshes.push(p) }),
+  }
+})
 const toasts: Array<{ title?: string; action?: unknown }> = []
 vi.mock("@/hooks/use-toast", () => ({ toast: (t: { title?: string }) => (toasts.push(t), { id: "t", dismiss: () => {}, update: () => {} }), useToast: () => ({ toasts: [] }) }))
 vi.mock("@/hooks/useBulkTaskUpdate", () => ({ useBulkTaskUpdate: () => bulk }))
@@ -49,6 +73,9 @@ const { KeyboardList, TaskTableRow, HOVER_INTENT_MS, KEY_REST_MS } = await impor
 // The tests still wait for the bar to arrive through the dynamic import.
 beforeAll(async () => {
   await import("@/components/task/BulkTaskBar")
+  // The Work Commands' keys and words load apart (lib/work/workCode): here first, so a key's press is answered at once.
+  const { loadListCommands, loadWorkWords } = await import("@/lib/work/workCode")
+  await Promise.all([loadListCommands(), loadWorkWords()])
 })
 
 /** A card as a board draws one, reduced to what the keys need: the keys paint its highlight (hooks/useListKeyboard). */
@@ -60,7 +87,9 @@ function Card({ t }: { t: TaskInfoInterface }) {
   )
 }
 
-const task = (id: string, name: string) => ({ task_uuid: id, task_name: name, task_status: "todo", task_priority: "low", task_label: "" }) as TaskInfoInterface
+// The reader may change and delete them, as the server says (task_access): Delete follows lib/work/canDelete.
+const MAY_ALL = { edit: true, delete: true, comment: true, log_time: true }
+const task = (id: string, name: string) => ({ task_uuid: id, task_name: name, task_status: "todo", task_priority: "low", task_label: "", task_access: MAY_ALL }) as TaskInfoInterface
 const TASKS = [task("t1", "Write the copy"), task("t2", "Pick the hero"), task("t3", "Book the retro")]
 
 function renderList(canEdit: (t: TaskInfoInterface) => boolean = () => true, cache?: Map<string, unknown>, tasks: TaskInfoInterface[] = TASKS) {
@@ -166,6 +195,40 @@ describe("a task list from the keyboard", () => {
     expect(screen.queryByRole("toolbar")).toBeNull()
   })
 
+  // A selection's Delete is one task's rule, task by task (lib/work/canDelete), never the edit rule (MAIN, 8 Dec).
+  it("offers Delete for, and deletes, only the selected tasks the reader may delete", async () => {
+    const project = { project_uuid: "p1", project_name: "Website", project_access: { role: "member", view: true, comment: true, create_tasks: true, edit_tasks: "all", delete_tasks: "own", log_time: true, post_updates: true, add_files: true, manage: false, manage_people: false, archive: false } }
+    const mine = (t: TaskInfoInterface, by: string) => ({ ...t, task_access: undefined, task_created_by: { user_uuid: by } }) as TaskInfoInterface
+    const tasks = [mine(TASKS[0], "me"), mine(TASKS[1], "maya"), mine(TASKS[2], "maya")]
+    const cache = new Map<string, unknown>([
+      ["/project/info/p1", { data: { data: project } }],
+      ["/user/profile", { data: { data: { user_uuid: "me" } } }],
+    ])
+    renderList(() => true, cache, tasks)
+    press("j")
+    press("x")
+    press("j")
+    press("x")
+    const del = await screen.findByRole("button", { name: "Delete the 1 task you may delete" })
+    fireEvent.click(del)
+    await act(async () => {})
+    const [deleted] = bulk.mock.calls[0] as unknown as [TaskInfoInterface[]]
+    expect(deleted.map((t) => t.task_uuid)).toEqual(["t1"])
+  })
+
+  it("offers no Delete when the reader may delete none, and says so on its key", async () => {
+    const viewer = TASKS.map((t) => ({ ...t, task_access: { ...MAY_ALL, delete: false } }))
+    renderList(() => true, undefined, viewer)
+    press("j")
+    press("x")
+    await screen.findByRole("toolbar", { name: "1 task selected" })
+    expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull()
+    press("Backspace", { ctrlKey: true })
+    await act(async () => {})
+    expect(bulk).not.toHaveBeenCalled()
+    expect(toasts.map((t) => t.title)).toContain("You can't delete this task")
+  })
+
   it("opens the highlighted task with Enter", () => {
     const store = renderList()
     press("j")
@@ -258,6 +321,23 @@ describe("a task list from the keyboard", () => {
     armGo(Date.now())
     press("t")
     expect(screen.queryByRole("toolbar")).toBeNull()
+  })
+
+  // Space is the key that ticks a checkbox (and works a button): on a row's own controls it stays theirs, and only
+  // a Space on the row itself peeks (CODE-REVIEWER-849 item 1).
+  it("leaves Space on a row's Select box to the box, and peeks only on the row itself (linear-27)", () => {
+    const store = renderList()
+    const box = screen.getAllByRole("checkbox", { name: "Select task" })[1]
+    box.focus()
+    let kept = true
+    act(() => void (kept = fireEvent.keyDown(box, { key: " " })))
+    expect(kept, "the box's Space isn't prevented").toBe(true)
+    expect(store.getState().split.panes.some((p) => p.kind === "task"), "no peek").toBe(false)
+    expect(store.getState().rightPanel.rightPanelState.isOpen, "nor the panel").toBe(false)
+    row("Pick the hero").focus()
+    act(() => void (kept = fireEvent.keyDown(row("Pick the hero"), { key: " " })))
+    expect(kept).toBe(false)
+    expect(store.getState().split.panes, "the row's task beside the list").toContainEqual(expect.objectContaining({ kind: "task", id: "t2" }))
   })
 
   it("picks with Ctrl/⌘-click instead of opening", () => {
@@ -396,6 +476,8 @@ describe("the selection in the palette (linear-28)", () => {
     const s = selectionSurface()!
     return s.entries(await s.load!())
   }
+  const FIELD_IDS = ["status", "assignee", "tags", "priority", "due", "cycle", "milestone"]
+  const fieldsOf = (entries: PaletteEntry[]) => entries.filter((e) => FIELD_IDS.includes(e.id))
   const pick = async (entries: PaletteEntry[], id: string, value: string) => {
     await act(async () => void entries.find((e) => e.id === id)!.apply!(value))
   }
@@ -407,13 +489,68 @@ describe("the selection in the palette (linear-28)", () => {
     expect(await screen.findByRole("toolbar", { name: "2 tasks selected" })).toBeInTheDocument()
   }
 
-  it("offers the bar's fields while tasks are selected, first, under how many; takes them back when the selection clears", async () => {
+  // CODE-REVIEWER-849 N7: M then B on a selection refreshed the project's lists once for each selected task.
+  it("relates each selected task, and refreshes the project's lists once (linear-27)", async () => {
+    relating.relates.length = 0
+    relating.refreshes.length = 0
     renderList()
-    expect(selectionSurface()).toBeUndefined()
+    press("j")
+    press("x")
+    press("j")
+    press("x")
+    expect(await screen.findByRole("toolbar", { name: "2 tasks selected" })).toBeInTheDocument()
+    const blockedBy = (await selectionEntries()).find((e) => e.id === "blocked-by")!
+    await act(async () => void blockedBy.apply!("t3"))
+    await waitFor(() => expect(relating.relates).toEqual([["t1", "t3"], ["t2", "t3"]]))
+    await waitFor(() => expect(relating.refreshes).toEqual(["p1"]))
+    // Nothing more trails in after.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(relating.refreshes).toEqual(["p1"])
+    expect(toasts.map((t) => t.title)).toContain("2 tasks now blocked by “Book the retro”")
+  })
+
+  it("counts only the relations that saved, and says nothing saved when none did (linear-27)", async () => {
+    relating.relates.length = 0
+    relating.refreshes.length = 0
+    relating.fails = new Set(["t2"])
+    try {
+      renderList()
+      press("j")
+      press("x")
+      press("j")
+      press("x")
+      expect(await screen.findByRole("toolbar", { name: "2 tasks selected" })).toBeInTheDocument()
+      const blockedBy = (await selectionEntries()).find((e) => e.id === "blocked-by")!
+      await act(async () => void blockedBy.apply!("t3"))
+      await waitFor(() => expect(relating.refreshes).toEqual(["p1"]))
+      expect(toasts.map((t) => t.title)).toEqual(["The dependency wasn't saved", "1 task now blocked by “Book the retro”"])
+      // The other way round, the same count.
+      toasts.length = 0
+      relating.fails = new Set(["t1"])
+      const blocking = (await selectionEntries()).find((e) => e.id === "blocking")!
+      await act(async () => void blocking.apply!("t3"))
+      await waitFor(() => expect(relating.refreshes).toEqual(["p1", "p1"]))
+      expect(toasts.map((t) => t.title)).toEqual(["The dependency wasn't saved", "1 task now blocking “Book the retro”"])
+      // Neither saves: the two failures speak, and no toast says a task is blocked.
+      toasts.length = 0
+      relating.fails = new Set(["t1", "t2"])
+      await act(async () => void blockedBy.apply!("t3"))
+      await waitFor(() => expect(relating.refreshes).toEqual(["p1", "p1", "p1"]))
+      expect(toasts.map((t) => t.title)).toEqual(["The dependency wasn't saved", "The dependency wasn't saved"])
+    } finally {
+      relating.fails = new Set()
+    }
+  })
+
+  it("offers the bar's fields while tasks are selected, first, under how many; with none, the task the keys are on (linear-27)", async () => {
+    renderList()
+    // Nothing selected and no task under the keys: nothing offered.
+    expect(await selectionEntries()).toEqual([])
     await selectTwo()
     const s = selectionSurface()!
     expect([s.group, s.lead]).toEqual(["2 tasks selected", true])
-    // One project's list: its milestones (Shift+M), and no cycles off its backlog.
+    // One project's list: its milestones (Shift+M), and no cycles off its backlog; then the selection's other Work
+    // Commands, each with its key (lib/work/workKeys).
     expect((await selectionEntries()).map((e) => [e.id, e.keys])).toEqual([
       ["status", "S"],
       ["assignee", "A"],
@@ -421,10 +558,25 @@ describe("the selection in the palette (linear-28)", () => {
       ["priority", "P"],
       ["due", "D"],
       ["milestone", "⇧ M"],
+      ["take", "I"],
+      ["blocked-by", "M B"],
+      ["blocking", "M X"],
+      ["remind", "H"],
+      ["copy-link", "Ctrl ⇧ ,"],
+      ["copy-branch", "Ctrl ⇧ ."],
+      ["delete", "Ctrl ⌫"],
     ])
+    // The selection cleared, the palette acts on the task the keys are on: the second.
     press("Escape")
     expect(screen.queryByRole("toolbar")).toBeNull()
-    expect(selectionSurface()).toBeUndefined()
+    expect(selectionSurface()!.group).toBe("This task")
+    const relatable = (await selectionEntries()).find((e) => e.id === "blocked-by")!
+    expect((await relatable.choices!()).map((c) => c.value)).not.toContain("t2")
+    await pick(await selectionEntries(), "priority", "high")
+    expect((bulk.mock.calls.at(-1) as unknown as [TaskInfoInterface[]])[0].map((t) => t.task_uuid)).toEqual(["t2"])
+    // Esc again lets go of it: nothing to act on.
+    press("Escape")
+    expect(await selectionEntries()).toEqual([])
   })
 
   // Assigning asks for the tasks of one project, as the bar's A does ("Pick
@@ -453,12 +605,14 @@ describe("the selection in the palette (linear-28)", () => {
       </Provider>,
     )
     await selectTwo()
-    expect((await selectionEntries()).map((e) => [e.id, e.keys])).toEqual([
+    expect(fieldsOf(await selectionEntries()).map((e) => [e.id, e.keys])).toEqual([
       ["status", "S"],
       ["tags", "T"],
       ["priority", "P"],
       ["due", "D"],
     ])
+    // A relation and I join one project's tasks: neither is offered either.
+    expect((await selectionEntries()).filter((e) => ["take", "blocked-by", "blocking"].includes(e.id))).toEqual([])
   })
 
   it("changes the selection as the bar does: its request, its toast", async () => {
@@ -472,7 +626,28 @@ describe("the selection in the palette (linear-28)", () => {
     expect(toasts.map((t) => t.title)).toContain("Moved 2 tasks to Done")
   })
 
-  it("changes only the tasks this person may change, and offers nothing when they may change none", async () => {
+  // The palette's Delete is the bar's: only the selected tasks the reader may
+  // delete, by one task's rule (lib/work/canDelete), never the whole selection
+  // (CODE-REVIEWER-889, mutant W7).
+  it("deletes only the selected tasks the reader may delete", async () => {
+    const project = { project_uuid: "p1", project_name: "Website", project_access: { role: "member", view: true, comment: true, create_tasks: true, edit_tasks: "all", delete_tasks: "own", log_time: true, post_updates: true, add_files: true, manage: false, manage_people: false, archive: false } }
+    const madeBy = (t: TaskInfoInterface, by: string) => ({ ...t, task_access: undefined, task_created_by: { user_uuid: by } }) as TaskInfoInterface
+    const cache = new Map<string, unknown>([
+      ["/project/info/p1", { data: { data: project } }],
+      ["/user/profile", { data: { data: { user_uuid: "me" } } }],
+    ])
+    renderList(() => true, cache, [madeBy(TASKS[0], "me"), madeBy(TASKS[1], "maya"), madeBy(TASKS[2], "maya")])
+    await selectTwo()
+    const del = (await selectionEntries()).find((e) => e.id === "delete")
+    expect(del, "Delete is offered: one of the two is the reader's").toBeTruthy()
+    await act(async () => void del!.run!())
+    expect(bulk).toHaveBeenCalledOnce()
+    const [deleted, change] = bulk.mock.calls[0] as unknown as [TaskInfoInterface[], { field: string }]
+    expect(change).toEqual({ field: "delete" })
+    expect(deleted.map((t) => t.task_uuid)).toEqual(["t1"])
+  })
+
+  it("changes only the tasks this person may change, and offers only a reminder and the copies when they may change none", async () => {
     renderList((t) => t.task_uuid !== "t2")
     await selectTwo()
     const entries = await selectionEntries()
@@ -489,11 +664,12 @@ describe("the selection in the palette (linear-28)", () => {
     expect(change).toEqual({ field: "due", value: tomorrow.toISOString() })
     cleanup()
 
-    renderList(() => false)
+    // A viewer: they may neither change nor delete them.
+    renderList(() => false, undefined, TASKS.map((t) => ({ ...t, task_access: { ...MAY_ALL, edit: false, delete: false } })))
     press("j")
     press("x")
     expect(await screen.findByRole("toolbar", { name: "1 task selected" })).toBeInTheDocument()
-    expect(await selectionEntries()).toEqual([])
+    expect((await selectionEntries()).map((e) => e.id)).toEqual(["remind", "copy-link", "copy-branch"])
   })
 
   it("reads the project's people, tags and milestones as their pages open, and assigns, tags and moves them", async () => {
@@ -550,3 +726,44 @@ describe("the J key path on the table", () => {
     expectJBurstDrawsNoRow({ container, store: () => into.store, rows: ["TaskTableRow"], presses: 2 })
   })
 })
+
+// linear-27: Space peeks at the task beside the list, in a side view (split view), J and K move the peek along, and
+// Space or Esc closes it; M then B or X opens the relation's page in the palette, for the selection (or the task
+// under the keys); a sequence's second key is never a list key of its own (X after M marks, it doesn't select).
+describe("the peek and the relation keys (linear-27)", () => {
+  const panes = (store: ReturnType<typeof renderList>) => (store.getState() as { split: { panes: { kind: string; id: string }[] } }).split.panes
+
+  it("Space opens the task beside the list, J moves the peek, Space closes it; Esc closes it too", () => {
+    const store = renderList()
+    store.dispatch(setSplitOn(true))
+    press("j")
+    press(" ")
+    expect(panes(store)).toEqual([{ kind: "task", id: "t1" }])
+    press("j")
+    expect(panes(store)).toEqual([{ kind: "task", id: "t2" }])
+    press(" ")
+    expect(panes(store)).toEqual([])
+    press(" ")
+    expect(panes(store)).toEqual([{ kind: "task", id: "t2" }])
+    press("Escape")
+    expect(panes(store)).toEqual([])
+  })
+
+  it("M then B or X opens the relation's page in the palette, for the task under the keys, and X after M selects nothing", () => {
+    renderList()
+    const asked: string[] = []
+    const listen = (e: Event) => asked.push(String((e as CustomEvent<{ entry?: string }>).detail.entry))
+    window.addEventListener(PALETTE_OPEN_EVENT, listen)
+    press("j")
+    press("m")
+    press("b")
+    press("m")
+    press("x")
+    window.removeEventListener(PALETTE_OPEN_EVENT, listen)
+    return waitFor(() => expect(asked).toEqual(["tasks:blocked-by", "tasks:blocking"])).then(() => {
+      // The key's task was selected for it (as S selects it), once; X after M didn't toggle it off.
+      expect(screen.getByRole("toolbar", { name: "1 task selected" })).toBeInTheDocument()
+    })
+  })
+})
+

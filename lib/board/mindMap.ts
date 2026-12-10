@@ -136,12 +136,16 @@ export function outlineHtml(nodes: readonly MindNode[], wordsOf: (id: string) =>
   return `<ul>${item(id, 0)}</ul>`
 }
 
-/** A connector from a parent's side to its child's facing side. */
-export function edgeBetween(from: { x: number; y: number; w: number; h: number }, to: { x: number; y: number; w: number; h: number }, side: Side) {
-  const x = side === "r" ? from.x + from.w : from.x
-  const y = from.y + from.h / 2
-  const dx = (side === "r" ? to.x : to.x + to.w) - x
-  const dy = to.y + to.h / 2 - y
+/** The side a connector leaves its box by: a mind map's left or right, or (a kept AI step's) top or bottom. */
+export type Facing = Side | "t" | "b"
+
+/** A connector from the middle of a box's side to the middle of the other box's facing side: both ends on borders. */
+export function edgeBetween(from: { x: number; y: number; w: number; h: number }, to: { x: number; y: number; w: number; h: number }, side: Facing) {
+  const across = side === "t" || side === "b"
+  const x = across ? from.x + from.w / 2 : side === "r" ? from.x + from.w : from.x
+  const y = !across ? from.y + from.h / 2 : side === "b" ? from.y + from.h : from.y
+  const dx = (across ? to.x + to.w / 2 : side === "r" ? to.x : to.x + to.w) - x
+  const dy = (!across ? to.y + to.h / 2 : side === "b" ? to.y : to.y + to.h) - y
   return { x, y, width: Math.abs(dx), height: Math.abs(dy), points: [[0, 0], [dx, dy]] as [number, number][] }
 }
 
@@ -186,9 +190,12 @@ export function relayout<T extends El>(elements: readonly T[], map: string): T[]
   return out
 }
 
-/** A generated mind map's root: the node nothing leads to, else its first (the server puts the root first). */
-function generatedRoot<N extends { id: string }>(graph: { nodes: readonly N[]; edges: readonly { to: string }[] }): N | undefined {
-  const fed = new Set(graph.edges.map((e) => e.to))
+/**
+ * A generated mind map's root: the node nothing leads to, else its first (the server puts the root first). A map with
+ * only its centre has no edges, which a server before 24 Nov 2026 sends as null (V-1511).
+ */
+function generatedRoot<N extends { id: string }>(graph: { nodes: readonly N[]; edges: readonly { to: string }[] | null }): N | undefined {
+  const fed = new Set((graph.edges ?? []).map((e) => e.to))
   return graph.nodes.find((n) => !fed.has(n.id)) ?? graph.nodes[0]
 }
 
@@ -196,9 +203,9 @@ function generatedRoot<N extends { id: string }>(graph: { nodes: readonly N[]; e
  * AI expand's new children: the words of the root's branches in a generated mind map, 3 to 6, else null. Never the
  * expanded node's `own` words.
  */
-export function expandLabels(graph: { nodes: readonly { id: string; label: string }[]; edges: readonly { from: string; to: string }[] }, own = ""): string[] | null {
+export function expandLabels(graph: { nodes: readonly { id: string; label: string }[]; edges: readonly { from: string; to: string }[] | null }, own = ""): string[] | null {
   const root = generatedRoot(graph)?.id
-  const near = new Set(graph.edges.flatMap((e) => (e.from === root && e.to !== root ? [e.to] : [])))
+  const near = new Set((graph.edges ?? []).flatMap((e) => (e.from === root && e.to !== root ? [e.to] : [])))
   const self = own.trim().toLowerCase()
   const words: string[] = []
   for (const n of graph.nodes) {
@@ -271,7 +278,7 @@ export function edgeSkeleton(o: { id: string; map: string; parent: string; child
   }
 }
 
-type Generated = { nodes: readonly { id: string; label: string; x: number; y: number }[]; edges: readonly { from: string; to: string }[] }
+type Generated = { nodes: readonly { id: string; label: string; x: number; y: number }[]; edges: readonly { from: string; to: string }[] | null }
 
 /**
  * A generated mind map (the board AI's, Cluster's summary) as a real map: its tree read from the edges (the node
@@ -283,7 +290,7 @@ export function mindMapOf(graph: Generated, o: { id: (nodeId: string) => string;
   const root = generatedRoot(graph)
   if (!root) return []
   const parent = new Map<string, string>()
-  for (const e of graph.edges) if (e.to !== root.id && e.from !== e.to && ids.has(e.from) && ids.has(e.to) && !parent.has(e.to)) parent.set(e.to, e.from)
+  for (const e of graph.edges ?? []) if (e.to !== root.id && e.from !== e.to && ids.has(e.from) && ids.has(e.to) && !parent.has(e.to)) parent.set(e.to, e.from)
   for (const n of graph.nodes) if (n.id !== root.id && !parent.has(n.id)) parent.set(n.id, root.id)
   const first = graph.nodes.filter((n) => parent.get(n.id) === root.id).map((n) => n.id)
   const branch = (id: string) => {

@@ -12,7 +12,7 @@ const starter = () => import("@/components/docEditor/EmptyDocStarter")
 registerSlot({ slot: "emptyStarter", id: "templates", edition: "both", order: 10, load: () => starter().then((m) => ({ default: m.StarterTemplates })) })
 registerSlot({ slot: "emptyStarter", id: "import", edition: "both", order: 15, load: () => starter().then((m) => ({ default: m.StarterImport })) })
 
-registerDialog({ id: "doc.saveAsTemplate", edition: "both", load: () => import("@/components/docTemplates/SaveAsTemplateDialog") })
+registerDialog({ id: "doc.saveAsTemplate", what: "Save as template", edition: "both", load: () => import("@/components/docTemplates/SaveAsTemplateDialog") })
 registerAction({
   id: "doc.saveAsTemplate",
   label: "Save as template",

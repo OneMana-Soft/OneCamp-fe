@@ -1,5 +1,3 @@
-import { isClosedStatus } from "@/lib/taskStatus"
-
 /**
  * Each board column's total, from the board's answer (PROJ-BUG-8). The server
  * counts every column over the same filters as its cards: a category's own
@@ -13,21 +11,4 @@ export function columnTotals(
   closed: { done?: number; canceled?: number },
 ): Record<string, number | undefined> {
   return counts ?? { done: closed.done, canceled: closed.canceled }
-}
-
-/**
- * The open tasks the server counted: every column whose status is open, by the
- * project's statuses. Undefined until every column's status is known (a custom
- * one before the statuses load), rather than a guess.
- */
-export function openTotal(counts: Record<string, number> | undefined, options: { value: string; category?: string }[]): number | undefined {
-  if (!counts) return undefined
-  const category = new Map(options.map((o) => [o.value, o.category ?? o.value]))
-  let n = 0
-  for (const [key, c] of Object.entries(counts)) {
-    const cat = category.get(key)
-    if (cat === undefined) return undefined
-    if (!isClosedStatus(cat)) n += c
-  }
-  return n
 }

@@ -108,7 +108,7 @@ type Server = ReturnType<typeof templatesServer>
 async function stub(page: Page, testInfo: TestInfo, server: Server) {
   await stubBackend(page, testInfo, {
     "/user/profile": { msg: "ok", data: ADMIN },
-    "/project/projectListByAdminUID": { msg: "ok", data: [project] },
+    "/project/forNewTask": { msg: "ok", data: [project] },
     [`/project/taskList/${P}`]: { msg: "ok", data: { ...project, project_task_count: 0, project_tasks: [] }, pageCount: 1 },
     [`/project/info/${P}`]: { msg: "ok", data: project },
     [`/project/membersInfo/${P}`]: { msg: "ok", data: project },

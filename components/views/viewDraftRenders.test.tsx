@@ -40,8 +40,8 @@ const { updateChannelInputText } = await import("@/store/slice/channelSlice")
 const { createOrUpdateChatBody } = await import("@/store/slice/chatSlice")
 const { createOrUpdateGroupChatBody } = await import("@/store/slice/groupChatSlice")
 const { ChannelConversation: ChannelView } = await import("@/components/conversation/ChannelConversation")
-const { ChatView } = await import("./ChatView")
-const { GroupChatView } = await import("./GroupChatView")
+const { DmConversation } = await import("@/components/conversation/DmConversation")
+const { GroupConversation } = await import("@/components/conversation/GroupConversation")
 
 afterEach(() => {
   cleanup()
@@ -52,8 +52,8 @@ const html = (n: number) => `<p>${"a".repeat(n)}</p>`
 
 describe.each([
   ["a channel", () => <ChannelView channelId="c1" />, (n: number) => updateChannelInputText({ channelId: "c1", inputTextHTML: html(n) })],
-  ["a DM", () => <ChatView chatId="maya" />, (n: number) => createOrUpdateChatBody({ chatUUID: "maya", body: html(n) })],
-  ["a group", () => <GroupChatView grpId="g1" />, (n: number) => createOrUpdateGroupChatBody({ grpID: "g1", body: html(n) })],
+  ["a DM", () => <DmConversation chatId="maya" />, (n: number) => createOrUpdateChatBody({ chatUUID: "maya", body: html(n) })],
+  ["a group", () => <GroupConversation grpId="g1" />, (n: number) => createOrUpdateGroupChatBody({ grpID: "g1", body: html(n) })],
 ] as const)("typing in %s", (_, view, typed) => {
   it("does not re-draw the page around the message box", () => {
     render(<Provider store={store}>{view()}</Provider>)

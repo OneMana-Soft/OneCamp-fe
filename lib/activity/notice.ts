@@ -72,7 +72,7 @@ export function mentionVerb(inComment?: boolean): string {
 
 /** A notice in words. */
 export function noticeWords(n: NoticeItem): NoticeWords {
-  const place = n.can_open && n.title ? n.title : n.can_open ? "Untitled" : UNOPENED_PLACE
+  const place = n.can_open ? n.title || "Untitled" : UNOPENED_PLACE
   // An agent's work is the agent's sentence; the person who asked it shows in its badge.
   const actor = n.agent ?? n.actor
   switch (n.kind) {
@@ -97,7 +97,14 @@ export function noticeWords(n: NoticeItem): NoticeWords {
       }
     case "doc.comment.created":
     case "task.commented":
+    // A new comment on a row its reader follows (business/TableComments).
+    case "table_row.commented":
       return { actor, verb: "commented on", place, preview: "" }
+    // A change to rows its reader follows (business/TableComments follows.go).
+    case "table_row.changed":
+      return { actor, ...rowChangeWords(n), preview: "" }
+    case "task.urgent":
+      return { actor, verb: "set Urgent on", place: n.can_open ? place : "a task you can't open", preview: "" }
     case "doc.shared":
       return { actor, verb: "shared", place, preview: `With you. ${LEVEL_LINE[n.data?.level ?? ""] ?? LEVEL_LINE.view}` }
     case "doc.proposal.created":
@@ -108,14 +115,15 @@ export function noticeWords(n: NoticeItem): NoticeWords {
       return { actor, verb: "resolved a thread on", place, preview: "" }
     case "thread.reopened":
       return { actor, verb: "reopened a thread on", place, preview: "" }
-    // Someone outside the workspace booked, or cancelled, a time on one of the
-    // reader's booking pages (CAL-BUG-5): it reached them only by email.
+    // Someone outside the workspace booked or cancelled on a booking page of
+    // the reader's (CAL-BUG-5), or its owner asked them to host it (gcal-7 H4).
     case "booking.created":
-    case "booking.cancelled": {
-      const guest = n.data?.guest_name ? ({ user_uuid: "", user_name: n.data.guest_name } as UserProfileDataInterface) : undefined
+    case "booking.cancelled":
+    case "booking.host_invited": {
+      const who = n.data?.guest_name || n.data?.owner_name
       return {
-        actor: guest,
-        verb: n.kind === "booking.created" ? "booked" : "cancelled",
+        actor: who ? ({ user_uuid: "", user_name: who } as UserProfileDataInterface) : undefined,
+        verb: n.kind === "booking.created" ? "booked" : n.kind === "booking.cancelled" ? "cancelled" : "asked you to host",
         place: n.data?.page_title || "your booking page",
         preview: bookingWhen(n.data?.starts_at, n.data?.ends_at),
       }
@@ -138,6 +146,9 @@ export function noticeWords(n: NoticeItem): NoticeWords {
         place: messagePlace(n),
         preview: n.can_open ? n.data?.text ?? "" : "",
       }
+    // A call that rang them and ended before they came (business/Huddle/missed.go).
+    case "call.missed":
+      return { actor, verb: "rang you in", place: messagePlace(n), preview: "You didn't join the call." }
     // A project's rule told its reader about a task (package 9). A rule has
     // no face: the sentence is the rule's, the task its place.
     case "work.rule":
@@ -148,6 +159,15 @@ export function noticeWords(n: NoticeItem): NoticeWords {
     case "work.approval.decided": {
       const said: Record<string, string> = { approved: "approved", changes: "asked for changes to", rejected: "rejected" }
       return { actor, verb: said[n.data?.state ?? ""] ?? "answered", place, preview: "" }
+    }
+    // How triage decided a request, to whoever asked (business/Triage
+    // tellRequester), in its push's words. One who can't open the task now
+    // hears only that it was taken up or closed, and by whom: no name.
+    case "work.triage.decided": {
+      const d = n.data?.decision ?? ""
+      if (!n.can_open) return { actor, verb: d === "decline" || d === "duplicate" ? "closed your request" : "took up your request", place: "", preview: "" }
+      const said: Record<string, string> = { decline: "declined your request", duplicate: "marked your request a duplicate:" }
+      return { actor, verb: said[d] ?? "accepted your request", place, preview: "" }
     }
     case "work.rule.paused":
       return { actor: undefined, ownSubject: true, verb: "Your rule stopped itself:", place, preview: "It ran too often. Check it, then turn it back on." }
@@ -217,6 +237,40 @@ export function noticeWords(n: NoticeItem): NoticeWords {
   return { actor, verb: "changed", place, preview: "" }
 }
 
+/** What a change set did to a row, as the server says it (business/TableComments follows.go changeVerb); any other change "changed" it. */
+const ROW_CHANGE_VERB: Record<string, string> = {
+  create: "added",
+  delete: "deleted",
+  restore: "brought back",
+  put_back: "brought back",
+  move: "moved",
+}
+
+/** How many of a change set's rows its reader follows: 0 when its followers' rows differ, and the notice names none. */
+function followedRows(n: NoticeItem): number {
+  return Number(n.data?.rows) || 0
+}
+
+/**
+ * A change to rows its reader follows, in words. One row is named where it
+ * is ("Acme in Deals"), however many of its cells changed. Several are counted
+ * in their table ("3 rows you follow in Deals"), and followers of different
+ * rows hear of "rows you follow". A deleted row opens to nobody, so it is said
+ * without its name, and never as a page they can't open: only those who could
+ * open it before the trash are told (business/DataTable RowReadersOfManyAsWere).
+ * The server titles a row notice "<row> in <table>" (business/TableComments
+ * notify.go place): the table is what follows its last "in".
+ */
+function rowChangeWords(n: NoticeItem): { verb: string; place: string } {
+  const verb = ROW_CHANGE_VERB[n.data?.change ?? ""] ?? "changed"
+  const rows = followedRows(n)
+  const which = rows === 1 ? "a row you follow" : rows > 1 ? `${count(rows, "row", "rows")} you follow` : "rows you follow"
+  if (n.data?.change === "delete") return { verb, place: which }
+  if (!n.can_open) return { verb, place: UNOPENED_PLACE }
+  const title = n.title || "Untitled"
+  return rows === 1 ? { verb, place: title } : { verb: `${verb} ${which} in`, place: title.split(" in ").pop() || title }
+}
+
 /** Where a message was, or an agent was asked: its channel, or the conversation, while its reader can open it. */
 function messagePlace(n: NoticeItem): string {
   if (!n.can_open) return "a conversation you can't open"
@@ -233,14 +287,18 @@ export function noticeBadge(n: NoticeItem | undefined): KindBadgeKind {
     case "message.mentioned":
     case "table_row.mentioned":
     case "table_row.mention.unshared":
+    case "agent.blocked":
       return "mention"
     case "doc.shared":
     case "booking.created":
+    case "booking.host_invited":
     case "calendar.invited":
     case "doc.access_requested":
     case "doc.access_answered":
     case "member.seat_refused":
       return "invite"
+    case "call.missed":
+      return "call"
     case "doc.proposal.accepted":
     case "doc.proposal.declined":
     case "doc.proposal.withdrawn":
@@ -250,12 +308,12 @@ export function noticeBadge(n: NoticeItem | undefined): KindBadgeKind {
     case "calendar.rsvp":
     case "agent.replied":
       return "reply"
-    case "agent.blocked":
-      return "mention"
     // A rule's own notices: no one wrote them, so they lead with the rule's mark.
     case "work.rule":
     case "work.rule.paused":
       return "rule"
+    case "task.urgent":
+      return "due"
   }
   return "comment"
 }
@@ -271,6 +329,7 @@ export function noticeHref(n: NoticeItem | undefined, viewer?: string): string |
   if (n?.resource_kind === "channel" || n?.resource_kind === "conversation") return messageNoticeHref(n, viewer)
   if (n?.resource_kind === "departed_member") return n.can_open ? "/app/admin?tab=docs#docs-departed" : null
   if (n?.resource_kind === "seat_refused") return n.can_open ? "/app/admin?tab=plan" : null
+  if (n?.resource_kind === "booking_page") return "/app/calendar/booking"
   if (n?.resource_kind === "event") {
     if (n.kind === "booking.created") return calendarRoute({ event: n.resource_uuid })
     // An event its guest or organiser can still open opens: the instance a
@@ -294,6 +353,8 @@ export function noticeHref(n: NoticeItem | undefined, viewer?: string): string |
   if (n?.resource_kind === "table_row") {
     const table = n.data?.table_id
     if (!n.can_open || !table || !n.resource_uuid) return null
+    // A change to several rows they follow, or to rows that differ between its followers, opens their table.
+    if (n.kind === "table_row.changed" && followedRows(n) !== 1) return tablePath(table)
     return tablePath(table, { row: n.resource_uuid, thread: n.data?.thread_id || undefined })
   }
   if (!n?.can_open || n.resource_kind !== "doc" || !n.resource_uuid) return null

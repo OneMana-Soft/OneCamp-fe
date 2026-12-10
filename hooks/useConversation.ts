@@ -22,15 +22,17 @@
  * A group's latest page waits for its people, as its list did.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useSearchParams } from 'next/navigation'
+import { useSWRConfig } from 'swr'
 import { useFetch, useFetchOnlyOnce } from '@/hooks/useFetch'
 import { useLeaveLink, useLinkSearchParams, useLinkedPage } from '@/hooks/useLinkTarget'
 import { useMessageResync } from '@/hooks/useMessageResync'
 import { useMessageCatchUp } from '@/hooks/useMessageCatchUp'
 import { useOlderPages } from '@/hooks/useOlderPages'
 import { useStableCallback } from '@/hooks/useStableCallback'
+import { askedAheadAt, holdingAhead, readAhead, takeAheadOf } from '@/lib/http/readAhead'
 import { dataToSeed } from '@/lib/swrMutate'
 import { GetEndpointUrl } from '@/services/endPoints'
 import { adapterOf, type ConversationAdapter } from '@/lib/conversation/adapters'
@@ -44,6 +46,31 @@ const NO_ROWS: never[] = []
 /** How a list's links are named in the address: a channel's post, a DM's or group's message. */
 export const linkParamOf = (ref: ConversationRef): 'postId' | 'messageId' => (ref.kind === 'channel' ? 'postId' : 'messageId')
 
+/**
+ * The page a conversation opens on (the latest, or a link's), asked for as its
+ * view opens (fluid-03): beside the read the view waits on before it draws the
+ * list (a channel's info, the other person, a group's people), so the list
+ * draws one round trip after the click, not two. The list's own read takes the
+ * answer (lib/http/readAhead); nothing draws it before then, so a conversation
+ * you can't read shows its refusal as ever. Only a page neither in the cache nor
+ * being read, and dropped when the view goes. id: a channel's or group's id, a
+ * DM's other person.
+ */
+export function useOpeningPageAhead(kind: ConversationRef['kind'], id: string): void {
+  const params = useLinkSearchParams(useSearchParams())
+  const { cache } = useSWRConfig()
+  // A DM's pages are named by the other person (adapters' segment).
+  const ref: ConversationRef = kind === 'dm' ? { kind, id: '', other: id } : { kind, id }
+  const anchor = params?.get(linkParamOf(ref))
+  const key = !id ? '' : anchor ? adapterOf(ref).aroundKey(ref, anchor) : adapterOf(ref).latestKey(ref)
+  useLayoutEffect(() => {
+    const kept = key ? cache.get(key) : undefined
+    // The list mounted with its view (the read it waits on was cached) asks itself, a layout effect before this.
+    // Nor one read before the open (lib/conversation/warmNext): the list takes that answer (takeAheadOf).
+    return key && kept?.data === undefined && !kept?.isValidating && !holdingAhead(key) ? readAhead(key) : undefined
+  }, [cache, key])
+}
+
 export function useConversation<Row>(of: ConversationRef, link?: string): ConversationState<Row> {
   const key = keyOf(of)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one ref per conversation, by its key: a caller's new object for the same one leaves the effects alone
@@ -55,11 +82,15 @@ export function useConversation<Row>(of: ConversationRef, link?: string): Conver
   const params = useLinkSearchParams(useSearchParams())
   const anchor = link || params?.get(linkParam) || undefined
 
-  const people = useFetchOnlyOnce<RawUserDMInterface>(ref.kind === 'group' ? `${GetEndpointUrl.GetDmGroupParticipants}/${ref.id}` : '')
+  const peopleKey = ref.kind === 'group' ? `${GetEndpointUrl.GetDmGroupParticipants}/${ref.id}` : ''
+  const people = useFetchOnlyOnce<RawUserDMInterface>(peopleKey, undefined, undefined, takeAheadOf(peopleKey))
   const waitingForPeople = ref.kind === 'group' && !people.data?.data
   const latestKey = anchor || waitingForPeople ? '' : adapter.latestKey(ref)
-  const latest = useFetch<unknown>(latestKey)
-  const around = useFetch<unknown>(anchor ? adapter.aroundKey(ref, anchor) : '')
+  // The first read of each takes the answer read ahead, if there is one: before the open (lib/conversation/warmNext) or as
+  // its view opened (useOpeningPageAhead).
+  const latest = useFetch<unknown>(latestKey, undefined, undefined, takeAheadOf(latestKey))
+  const aroundKey = anchor ? adapter.aroundKey(ref, anchor) : ''
+  const around = useFetch<unknown>(aroundKey, undefined, undefined, takeAheadOf(aroundKey))
   // The linked page as the list shows it, one array per answer (useLinkedPage shows each once).
   const aroundRows = useMemo(() => (around.data === undefined ? undefined : adapter.rowsOf(around.data, 'around')), [adapter, around.data])
 
@@ -108,7 +139,8 @@ export function useConversation<Row>(of: ConversationRef, link?: string): Conver
     // reaction or a reply count snapped back, and a first reaction looped.
     const answer = dataToSeed(latestKey, latest.data)
     if (answer && adapter.hasPage(answer)) {
-      dispatch(mergeLatest(ref, adapter.rowsOf(answer, 'latest'), { authoritativeThrough: latest.lastRequestStartedAt }))
+      // An answer read ahead covers the time from when it was asked, not from when the list took it.
+      dispatch(mergeLatest(ref, adapter.rowsOf(answer, 'latest'), { authoritativeThrough: askedAheadAt(latest.data) ?? latest.lastRequestStartedAt }))
     }
   }, [adapter, ref, anchor, held, stored, aroundRows, latest, latestKey, dispatch])
 

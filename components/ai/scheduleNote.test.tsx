@@ -12,6 +12,8 @@ vi.mock("@/lib/utils/timeZone", () => ({ browserTZ: () => "America/New_York" }))
 // One toast function, as the real hook gives: the dialog asks again whenever it changes.
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }))
 vi.mock("@/components/common/withFeature", () => ({ withAI: <P extends object>(C: React.ComponentType<P>) => C }))
+// A slot asks before it moves or invites (scheduleConfirm.test.tsx); here every ask is answered yes.
+vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => (o: { onConfirm: () => unknown }) => o.onConfirm() }))
 
 import AiScheduleDialog from "./AiScheduleDialog"
 import RescheduleDialog from "./RescheduleDialog"

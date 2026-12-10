@@ -39,10 +39,13 @@ describe("parentPath", () => {
   })
 })
 
-function fakeWindow() {
+/** A tab's window; `navigation`: with the Navigation API, which says where each screen sits in the tab's history. */
+function fakeWindow({ navigation = false } = {}) {
   const listeners: Array<() => void> = []
+  const entry = { index: 0 }
   const win = {
     history: { length: 1 } as History,
+    ...(navigation ? { navigation: { currentEntry: entry } } : {}),
     addEventListener: (type: string, f: () => void) => {
       if (type === "popstate") listeners.push(f)
     },
@@ -51,10 +54,13 @@ function fakeWindow() {
     win: win as unknown as Window,
     push: () => {
       ;(win.history as { length: number }).length++
+      entry.index++
       noteRouteChange(win as unknown as Window)
     },
     replace: () => noteRouteChange(win as unknown as Window),
-    pop: () => {
+    /** Back (-1) or forward (1) through the tab's history, or several screens back at once (-3). */
+    pop: (by = -1) => {
+      entry.index += by
       listeners.forEach((f) => f())
       noteRouteChange(win as unknown as Window)
     },
@@ -76,6 +82,36 @@ describe("the app's own history", () => {
     expect(inAppDepth()).toBe(1)
     pop()
     pop() // never below none
+    expect(inAppDepth()).toBe(0)
+  })
+
+  it("tells a forward step from a back one where the Navigation API says which way it went, and reads it low without", () => {
+    for (const navigation of [true, false]) {
+      resetHistoryForTest()
+      const { win, push, pop } = fakeWindow({ navigation })
+      followHistory(win)
+      noteRouteChange(win)
+      push()
+      pop(-1)
+      expect(inAppDepth()).toBe(0)
+      // Forward (Ctrl/⌘+]): the screen left is ahead again, and back goes to it.
+      pop(1)
+      expect(inAppDepth(), `navigation ${navigation}`).toBe(navigation ? 1 : 0)
+      pop(-1)
+      expect(inAppDepth()).toBe(0)
+    }
+  })
+
+  it("counts each screen of a jump several screens back, where the Navigation API says how far", () => {
+    const { win, push, pop } = fakeWindow({ navigation: true })
+    followHistory(win)
+    noteRouteChange(win)
+    push()
+    push()
+    push()
+    expect(inAppDepth()).toBe(3)
+    // The browser's long-press Back list: three screens back in one step, to the landing page, so Back never leaves the app.
+    pop(-3)
     expect(inAppDepth()).toBe(0)
   })
 

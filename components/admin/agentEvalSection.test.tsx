@@ -92,4 +92,17 @@ describe("an agent's saved tests", () => {
     expect(rows[1].querySelector(".ai-check-fail")).toBeTruthy()
     expect(rows[0].closest("[data-settings-card]")).toBeTruthy()
   })
+
+  // BH1-C1 P2 (V-1485): "Run all" on a page that still lists a test someone
+  // turned off elsewhere runs none, and a server before 24 Nov 2026 answers
+  // scenarios: null. That is a suite with no result, not a failed run.
+  it("takes a suite run that answers scenarios: null as no result, not a failure", async () => {
+    vi.mocked(listEvalScenarios).mockResolvedValue([scenario] as never)
+    vi.mocked(runEvalSuite).mockResolvedValue({ agent_id: "a1", passed: 0, scored: 0, total: 0, scenarios: null } as never)
+    render(<AgentEvalSection agentId="a1" />)
+    await screen.findByText(scenario.name)
+    fireEvent.click(screen.getByRole("button", { name: "Run all" }))
+    await screen.findByText("No result yet")
+    expect(toastSpy).not.toHaveBeenCalled()
+  })
 })

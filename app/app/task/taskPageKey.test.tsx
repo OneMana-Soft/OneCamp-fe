@@ -8,7 +8,13 @@ import { cleanup, render, screen } from "@testing-library/react"
 let param = "Q4-12"
 const resolveTask = vi.fn()
 vi.mock("next/navigation", () => ({ useParams: () => ({ "task-id": param }) }))
-vi.mock("@/components/rightPanel/taskInfoPanel", () => ({ default: ({ taskUUID }: { taskUUID: string }) => <p data-testid="panel">{taskUUID}</p> }))
+// The page renders the panel module's TaskRoute (components/task/taskRoute.tsx with the panel handed in, FLUID-POOL-1):
+// the stand-in panel goes in the same way.
+vi.mock("@/components/rightPanel/taskInfoPanel", async () => {
+  const { default: PanelRoute } = await import("@/components/task/taskRoute")
+  const Panel = ({ taskUUID }: { taskUUID: string }) => <p data-testid="panel">{taskUUID}</p>
+  return { default: Panel, TaskRoute: () => <PanelRoute Panel={Panel} /> }
+})
 vi.mock("@/lib/work/keysApi", async (orig) => ({ ...(await orig<typeof import("@/lib/work/keysApi")>()), resolveTask: (k: string) => resolveTask(k) }))
 vi.mock("@/components/ui/load-failure-state", () => ({ LoadFailureState: ({ goneDetail, back }: { goneDetail: string; back: { label: string } }) => <p data-testid="failure">{goneDetail} {back.label}</p> }))
 

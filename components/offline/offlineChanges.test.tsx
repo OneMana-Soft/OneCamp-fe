@@ -91,4 +91,13 @@ describe("the changes that need the member", () => {
     expect(mine).toMatch(/^1[12] Mar 2025$/)
     expect([theirs, noPriority, urgent]).toEqual(["No date", "No priority", "Urgent"])
   })
+
+  // A description is kept offline too (CODE-REVIEWER-889, 7): its conflict
+  // names it and says its words, never its markup.
+  it("names a description and says its words, without its markup", () => {
+    const mine = '<p>Read <a href="https://example.com/brief">the brief</a></p><p>Then &amp; only then</p>'
+    render(<OfflineChanges {...none} conflicts={[op(1, { field: "task_description", value: mine, theirs: "<p></p>" })]} />)
+    expect(document.querySelector("[data-offline-conflict]")?.textContent).toContain("Description was changed by someone else")
+    expect(values()).toEqual(["Read the brief Then & only then", "None"])
+  })
 })

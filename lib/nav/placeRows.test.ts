@@ -32,6 +32,11 @@ describe("a place's sidebar row", () => {
     expect(placeRows([star("doc", "b1", "Notes")], ["", "app", "board", "b1"])[0].variant).toBe("ghost")
   })
 
+  it("lists a starred task view opening its list through it, and leaves out one with no link (linear-30)", () => {
+    const rows = placeRows([star("task_view", "v1", "Launch board", { href: "/app/project/p1?view=v1" }), star("task_view", "v2", "Gone")], [])
+    expect(rows.map((r) => [r.title, r.path])).toEqual([["Launch board", "/app/project/p1?view=v1"]])
+  })
+
   it("opens a place the server sent no link for at its own page, and names an untitled one", () => {
     const rows = placeRows([star("board", "b9", ""), star("doc", "d9", "")], [])
     expect(rows.map((r) => [r.title, r.path])).toEqual([

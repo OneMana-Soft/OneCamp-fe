@@ -11,7 +11,7 @@ import { History, Undo2 } from "@/lib/icons"
 import { relativeTime } from "@/lib/utils/relativeTime"
 import { useToast } from "@/hooks/use-toast"
 import { apiErrorMessage } from "@/lib/utils/apiError"
-import { useRuleRuns } from "@/hooks/useProjectRules"
+import type { useRuleRuns } from "@/hooks/useRuleRuns"
 import type { RuleRun } from "@/lib/rules/types"
 
 const TONE: Record<RuleRun["status"], [StateTone, string]> = {
@@ -39,13 +39,26 @@ export function undoable(run: RuleRun): boolean {
   return (run.status === "ok" || run.status === "failed") && run.steps.some((s) => s.status === "ok" && (s.field || s.type === "add_subtask"))
 }
 
+/** Where a task a run was about opens. */
+const taskHref = (id: string) => `/app/task/${id}`
+
 /**
- * A project's run history (or one rule's), newest first: what each run did
- * to which task, and Undo for those that changed something. Undo puts back
- * what the task still holds of the rule's change, as the person undoing.
+ * A place's run history (or one rule's), newest first: what each run did to
+ * which task or row, and Undo for those that changed something. Undo puts
+ * back what the task still holds of the rule's change, as the person undoing.
+ * url is the place's rules (useRuleRuns); subjectHref where a run's subject
+ * opens: a task's page, or a table's row.
  */
-export function RuleRuns({ projectId, ruleId, ruleName, canUndo }: { projectId: string; ruleId?: string; ruleName: (id: string) => string; canUndo: boolean }) {
-  const { runs, error, isLoading, undo, refresh } = useRuleRuns(projectId, ruleId)
+export function RuleRuns({ useRuns, url, ruleId, ruleName, canUndo, subjectHref = taskHref }: {
+  /** The runs hook (hooks/useRuleRuns), handed in by the place's dialog: a project's through useProjectRules. */
+  useRuns: typeof useRuleRuns
+  url: string | undefined
+  ruleId?: string
+  ruleName: (id: string) => string
+  canUndo: boolean
+  subjectHref?: (id: string) => string
+}) {
+  const { runs, error, isLoading, undo, refresh } = useRuns(url, ruleId)
   const [busy, setBusy] = useState<string | null>(null)
   const { toast } = useToast()
   if (error) return <ErrorState compact subject="the rules' history" onRetry={() => void refresh()} />
@@ -85,7 +98,7 @@ export function RuleRuns({ projectId, ruleId, ruleName, canUndo }: { projectId: 
               </div>
               {run.subject && (
                 run.subject_id ? (
-                  <Link href={`/app/task/${run.subject_id}`} className="mt-0.5 block truncate text-sm text-ink hover:underline">{run.subject}</Link>
+                  <Link href={subjectHref(run.subject_id)} className="mt-0.5 block truncate text-sm text-ink hover:underline">{run.subject}</Link>
                 ) : (
                   <p className="mt-0.5 truncate text-sm text-ink">{run.subject}</p>
                 )

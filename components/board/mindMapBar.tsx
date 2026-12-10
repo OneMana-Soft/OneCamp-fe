@@ -12,7 +12,7 @@
 import * as React from "react"
 import type * as Y from "yjs"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
-import axiosInstance from "@/lib/axiosInstance"
+import axiosInstance, { OWN_ERRORS } from "@/lib/axiosInstance"
 import { useToast } from "@/hooks/use-toast"
 import { useBoardView } from "@/hooks/useBoardView"
 import { useSceneElements } from "@/hooks/useSceneElements"
@@ -20,13 +20,15 @@ import { Button } from "@/components/ui/button"
 import type { BoardKit } from "@/components/board/boardKit"
 import { loadConvert, selectAndEdit, stampLaidOut, viewMiddle, type SceneElement } from "@/components/board/boardOps"
 import { isAppOffline } from "@/lib/connectivity"
-import { apiErrorMessage } from "@/lib/utils/apiError"
+import { saidHere } from "@/lib/http/saidHere"
 import type { MindMapNodeOffer } from "@/lib/addOns/core"
 import { useMindMapNodeAddOn } from "@/lib/addOns/mindMap"
 import { CAPTURE, bumped } from "@/lib/board/binding"
 import { newElementId } from "@/lib/board/ids"
+import { joinExisting } from "@/lib/board/joinArrow"
 import type { SelectedNote } from "@/lib/board/notes"
 import { outwardScene } from "@/lib/board/sceneOut"
+import type { OwnPresence } from "@/lib/board/presenceFields"
 import { boxInView, sceneToLocal } from "@/lib/board/viewport"
 import { isFoldedNode, mindNodeOf, mindTag, withAttached, type MindState, type MindTag } from "@/lib/board/mindMapTree"
 import { PostEndpointUrl } from "@/services/endPoints"
@@ -123,9 +125,8 @@ function placed(all: readonly El[], convert: Convert, fromId: string, as: "child
     convert([nodeSkeleton({ id, tag: { map: tag.map, parent: parent.id, side }, text, x, y, ink, font }), edge] as never, { regenerateIds: false }) as unknown as El[],
   )
   // The parent is already on the board, so its end is bound here, as Excalidraw binds the child's.
-  const joined = made.map((e) => (e.id === edgeId ? ({ ...e, startBinding: { ...(e.endBinding ?? { focus: 0, gap: 4 }), elementId: parent.id } } as El) : e))
-  const withJoin = all.map((e) => (e.id === parent.id ? bumped(e, { boundElements: [...(e.boundElements ?? []), { id: edgeId, type: "arrow" }] }) : e))
-  return { all: [...withJoin, ...joined], map: tag.map, id }
+  const joined = joinExisting(all, made, edgeId, "start", parent.id)
+  return { all: [...joined.all, ...joined.made], map: tag.map, id }
 }
 
 /** A node's branch: its nodes, their words, the connectors into them and those connectors' words (withAttached). */
@@ -264,7 +265,22 @@ function useRefusal() {
  * More with an edition's add-ons, Make tasks, Make a doc and Delete branch (a drawer with them in its pinned footer on a
  * phone). `kit`: the board's bar parts, icons and doc writes (components/board/boardKit).
  */
-export function MindMapActions({ api, node, boardId, onTasks, kit }: { api: Api; node: string; boardId: string; onTasks: (notes: SelectedNote[]) => void; kit: BoardKit }) {
+export function MindMapActions({
+  api,
+  node,
+  boardId,
+  onTasks,
+  kit,
+  presence,
+}: {
+  api: Api
+  node: string
+  boardId: string
+  onTasks: (notes: SelectedNote[]) => void
+  kit: BoardKit
+  /** This tab's presence on the board, handed to the bar's add-ons: one that puts ideas down shows everyone where they landed (miro-20 4). */
+  presence?: OwnPresence | null
+}) {
   const { FloatingBarButton, FloatingBarDivider, BarPicker, createDoc, deleteDoc } = kit
   const { ChevronDown, Ellipsis, Plus } = kit.icons
   const { toast } = useToast()
@@ -291,8 +307,9 @@ export function MindMapActions({ api, node, boardId, onTasks, kit }: { api: Api;
       if (!labels) return null
       const made = await addNodes(api, node, "child", labels)
       setMore(false)
-      return made.length
+      return scene(api).filter((e) => made.includes(e.id))
     },
+    presence,
     working: (on) => setBusy(on ? "addOn" : null),
   }
   const addOns = useMindMapNodeAddOn(offer)
@@ -318,15 +335,18 @@ export function MindMapActions({ api, node, boardId, onTasks, kit }: { api: Api;
     let made: string | null = null
     try {
       const out = await outwardScene<El>(api)
-      const page = await createDoc({ doc_title: wordsIn(out, node).trim() || "Mind map", doc_private: true })
+      // Every step asks with ownErrors and only reports here: the refusal below is the one place Make a doc's failure
+      // is said, so no shared write toast can race it (V-1455, mindMapMakeDoc.test.tsx).
+      const page = await createDoc({ doc_title: wordsIn(out, node).trim() || "Mind map", doc_private: true }, { ownErrors: true })
       made = page.doc_uuid
-      await axiosInstance.post(PostEndpointUrl.UpdateDoc, { doc_uuid: made, doc_body: outlineHtml(nodes, (id) => wordsIn(out, id), node) })
+      await axiosInstance.post(PostEndpointUrl.UpdateDoc, { doc_uuid: made, doc_body: outlineHtml(nodes, (id) => wordsIn(out, id), node) }, OWN_ERRORS)
       setMore(false)
       toast({ title: "Made a doc", description: <a className="underline" href={`/app/doc/${made}`}>Open the outline</a> })
     } catch (e) {
-      // A doc without its outline is no use: it goes to the trash, and nothing else changed.
-      if (made) void deleteDoc(made).catch(() => {})
-      refuse("Make a doc", apiErrorMessage(e, "The doc couldn't be made. Try again in a moment."))
+      // A doc without its outline is no use: it goes to the trash, and nothing else changed. The trash's own failure
+      // (the same store down) is the same failure, said here once, in the server's words.
+      if (made) void deleteDoc(made, { ownErrors: true }).catch(() => {})
+      refuse("Make a doc", saidHere(e, "The doc couldn't be made. Try again in a moment."))
     } finally {
       setBusy(null)
     }
@@ -366,7 +386,7 @@ export function MindMapActions({ api, node, boardId, onTasks, kit }: { api: Api;
             <Button variant="secondary" disabled={busy !== null} onClick={() => void doc()}>
               {busy === "doc" ? "Making the doc…" : "Make a doc"}
             </Button>
-            <Button variant="ghost" className="text-danger" disabled={busy !== null} onClick={() => (setMore(false), deleteBranch(api, node), backToBoard())}>
+            <Button variant="ghost" className="text-danger-ink" disabled={busy !== null} onClick={() => (setMore(false), deleteBranch(api, node), backToBoard())}>
               Delete branch
             </Button>
           </div>
@@ -405,7 +425,7 @@ export function MindMapFolds({ api, doc }: { api: Api; doc: Y.Doc }) {
           <span
             key={e.id}
             data-mind-map-folded=""
-            className="absolute flex items-center justify-center rounded-full bg-pop px-1.5 text-ui-xs font-semibold text-ink-2 shadow-e1 ring-1 ring-line"
+            className="absolute flex items-center justify-center rounded-full bg-pop px-1.5 text-micro font-semibold text-ink-2 shadow-e1 ring-1 ring-line"
             style={{ height: BADGE, minWidth: BADGE, top: at.top + height / 2 - BADGE / 2, left: right ? at.left + width + 4 : at.left - BADGE - 4 }}
           >
             +{n}

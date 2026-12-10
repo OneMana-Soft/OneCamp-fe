@@ -21,7 +21,8 @@ import { FEATURE_AI, useFeature } from "@/hooks/useClientConfig";
 import type { Knock } from "@/lib/calls/lobby";
 import type { InBreakout } from "@/lib/calls/breakouts";
 import { panelPeople } from "@/lib/calls/breakoutRooms";
-import { CallConnecting, CallReconnecting, CallStatusRow, CAPTIONS_BOTTOM, CaptionsOverlay, CaptionsPill, LockedPill, PlacePill, RecordingPill, TOP_ROW_END } from "./CallStage";
+import { CallConnecting, CallReconnecting, CallStatusRow, CaptionsPill, LockedPill, PlacePill, RecordingPill, TOP_ROW_END } from "./CallStage";
+import { CAPTIONS_BOTTOM, CaptionsOverlay, captionHeard, type HeardCaptions } from "./callCaptions";
 import { CaptionsNotice } from "./CallNotice";
 import { captionsOffLabel, captionsOffSaid, captionsRefusal } from "./captionsOff";
 import { StageTile } from "./StageTile";
@@ -85,6 +86,7 @@ import { useInCallAgent } from "./useInCallAgent";
 import { hearingOf } from "./inCallHearing";
 import { cn } from "@/lib/utils/helpers/cn"
 import { readCaption } from "@/lib/calls/signals"
+import { useCaptionsAddOn } from "@/lib/addOns/captions"
 import { boardControls, heldFor, partOf, personActions, runsCall, type PersonAction } from "@/lib/calls/control"
 import { joinHeldNotice, mayPublish } from "./callHolds"
 import { useConfirm } from "@/hooks/useConfirm"
@@ -826,14 +828,13 @@ function MyVideoConference({
       .map((l) => `${l.name}: ${l.text}`)
       .join("\n");
   }, []);
-  // State for active transcripts: map participantIdentity -> { accumulated, lastFinalId, name, lastUpdate }
-  const [activeTranscripts, setActiveTranscripts] = useState<Record<string, {
-      accumulated: string,
-      lastFinalId: string,
-      name: string,
-      id: string, // Keep tracking latest ID for staleness
-      lastUpdate: number
-  }>>({});
+  // Each speaker on screen: their final lines in order, by id (callCaptions HeardCaptions).
+  const [activeTranscripts, setActiveTranscripts] = useState<HeardCaptions>({});
+  // What each speaker said as the overlay reads it, and the lines on screen for the captions add-on
+  // (lib/addOns/captions: the AI edition translates them for a member who picks a language, meet-06).
+  const captionEntries = useMemo(() => Object.entries(activeTranscripts).map(([identity, heard]) => ({ identity, name: heard.name, text: heard.lines.map((l) => l.text).join(" "), lines: heard.lines })), [activeTranscripts]);
+  const captionLines = useMemo(() => (showCaptions ? captionEntries.flatMap((e) => e.lines) : []), [showCaptions, captionEntries]);
+  const captionsAddOn = useCaptionsAddOn(captionLines, guest);
 
   // Cleanup stale transcripts
   const transcriptTimestamps = useRef<Record<string, number>>({});
@@ -847,7 +848,7 @@ function MyVideoConference({
             Object.keys(next).forEach(pIdentity => {
                 const entry = next[pIdentity];
                 // Remove if stale (> 10s) - Keep history longer since we only update on finals
-                if (now - (transcriptTimestamps.current[entry.id] || 0) > 10000) {
+                if (now - (transcriptTimestamps.current[entry.id] || entry.lastUpdate) > 10000) {
                     delete next[pIdentity];
                     hasChanges = true;
                 }
@@ -883,40 +884,9 @@ function MyVideoConference({
             }
         }
 
-        setActiveTranscripts(prev => {
-            const current = prev[pIdentity];
-
-            // Deduplication: If we already added this ID, ignore.
-            if (current && current.lastFinalId === data.id) {
-                return prev;
-            }
-
-            // Valid text check
-            if (!data.text || data.text.trim() === "") {
-                return prev;
-            }
-
-            // Update timestamp
-            transcriptTimestamps.current[data.id] = Date.now();
-
-            // Append logic
-            let newAccumulated = current?.accumulated || "";
-            const newSentence = data.text.trim();
-            if (newSentence.length > 0) {
-                newAccumulated = newAccumulated ? `${newAccumulated} ${newSentence}` : newSentence;
-            }
-
-            return {
-                ...prev,
-                [pIdentity]: {
-                    accumulated: newAccumulated,
-                    lastFinalId: data.id,
-                    name: pName,
-                    id: data.id,
-                    lastUpdate: Date.now()
-                }
-            };
-        });
+        // Only a final line is kept, once (callCaptions captionHeard): what live captions translate.
+        if (data.id) transcriptTimestamps.current[data.id] = Date.now();
+        setActiveTranscripts(prev => captionHeard(prev, data, Date.now()));
     };
 
     useEffect(() => {
@@ -1351,6 +1321,7 @@ function MyVideoConference({
                     captioningMe={captioningMe}
                     onToggleMe={toggleMe}
                     onTurnOff={guest ? undefined : turnCaptionsOff}
+                    more={captionsAddOn.control}
                 />
             )}
         </CallStatusRow>
@@ -1394,7 +1365,8 @@ function MyVideoConference({
                     lift={barRoom}
                     boxRef={captionsBox}
                     idleMessage={captionMessage(captionState, { notMe, browser: browserCaptions, guest })}
-                    entries={Object.entries(activeTranscripts).map(([identity, data]) => ({ identity, name: data.name, text: data.accumulated || "" }))}
+                    entries={captionEntries}
+                    translated={captionsAddOn.translated}
                 />
             )}
 

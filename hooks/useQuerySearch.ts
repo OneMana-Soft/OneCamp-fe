@@ -3,9 +3,12 @@
 import { useCallback, useMemo, useState } from "react"
 import { useAppRouter } from "@/lib/navigation/appRouter"
 import useSWR from "swr"
-import { useDebounce } from "@/hooks/useDebounce"
+import { busyWaitMs, drawnAsTyped, useSupersededAbort, useTypedQuery } from "@/hooks/useTypedQuery"
+import { isAbortedRequest } from "@/lib/http/aborted"
+import { narrowHits } from "@/lib/search/narrow"
+import { getTitle } from "@/lib/utils/helpers/search"
 import { useSearchResultActions } from "@/hooks/useSearchResultActions"
-import { querySearch, querySearchRequest, queryNotes, scopeTotals, shownCounts, type QuerySearchAnswer, type QuerySort } from "@/lib/search/queryApi"
+import { querySearch, querySearchKey, querySearchRequest, queryNotes, scopeTotals, shownCounts, type QuerySearchAnswer, type QuerySort } from "@/lib/search/queryApi"
 import { searchWithinHref, type SearchWithin } from "@/lib/search/within"
 import type { SearchScope } from "@/lib/search/scopes"
 import type { SearchResult } from "@/services/searchService"
@@ -16,7 +19,6 @@ interface UseQuerySearchProps {
     initialQuery?: string
     /** The chip the page opens on (its address's in=). */
     initialScope?: SearchScope
-    debounceMs?: number
     /** One conversation to search in (QA F-15); everything when unset. */
     within?: SearchWithin | null
 }
@@ -32,11 +34,46 @@ interface UseQuerySearchProps {
  * while the next is on its way, never for a query whose search failed, and
  * the pages Show more fetched belong to the search they were fetched for.
  */
-export function useQuerySearch({ initialQuery = "", initialScope = "all", debounceMs = 150, within = null }: UseQuerySearchProps = {}) {
+export function useQuerySearch({ initialQuery = "", initialScope = "all", within = null }: UseQuerySearchProps = {}) {
+    const field = useQuerySearchField({ initialQuery, within })
+    return { ...field, ...useQuerySearchAnswer(field.inputValue, { initialScope, within }) }
+}
+
+/**
+ * The search page's field, apart from its answer (fluid-13): what is typed,
+ * what Enter does with it, and what opening a hit does. The page keeps this
+ * and draws useQuerySearchAnswer in a part of its own, so an answer that
+ * lands renders that part, not the page around the field.
+ */
+export function useQuerySearchField({ initialQuery = "", within = null }: Pick<UseQuerySearchProps, "initialQuery" | "within"> = {}) {
     const [inputValue, setInputValue] = useState(initialQuery)
-    const debouncedValue = useDebounce(inputValue, debounceMs)
     const router = useAppRouter()
-    const q = debouncedValue.trim()
+    const { handleResultClick, handlePreview } = useSearchResultActions()
+
+    const handleSearchSubmit = useCallback((query?: string) => {
+        const text = (query || inputValue).trim()
+        if (text.length >= 2) router.push(within ? searchWithinHref(within, text) : `/app/search?query=${encodeURIComponent(text)}`)
+    }, [inputValue, router, within])
+
+    return { inputValue, setInputValue, handleResultClick, handlePreview, handleSearchSubmit }
+}
+
+/**
+ * The search's answer to what is typed (as hooks/useSearch.ts's
+ * useSearchAnswer is the palette's): sent while typed, the chip on show and
+ * the order, the counts, the notes, and the pages Show more fetched.
+ */
+export function useQuerySearchAnswer(
+    inputValue: string,
+    { initialScope = "all", within = null, view = null }: Pick<UseQuerySearchProps, "initialScope" | "within"> & {
+        /** A saved search opened: run as the reader while its text is searched. */
+        view?: { id: string; text: string } | null
+    } = {},
+) {
+    // Searched while typed (fluid-13): hooks/useTypedQuery.
+    const [landed, setLanded] = useState<{ text: string; failure?: unknown } | null>(null)
+    const sentValue = useTypedQuery(inputValue, landed?.text ?? null, { failure: landed?.failure, resend: () => void mutate() })
+    const q = sentValue
     const searching = q.length >= 2
 
     // A new query starts on All: a chip picked for the last words may hold nothing now.
@@ -45,23 +82,50 @@ export function useQuerySearch({ initialQuery = "", initialScope = "all", deboun
     const setScope = useCallback((s: SearchScope) => setScopeState({ q, scope: s }), [q])
     const [sort, setSort] = useState<QuerySort>("best")
 
-    const request = useMemo(() => (searching ? querySearchRequest(q, scope, sort, within) : null), [searching, q, scope, sort, within])
-    const key = request ? `query-search ${JSON.stringify(request)}` : ""
-    const { data, error, isLoading, mutate } = useSWR<QuerySearchAnswer>(key || null, () => querySearch(request!), {
+    const viewId = view && view.text === q ? view.id : undefined
+    const request = useMemo(() => (searching ? querySearchRequest(q, scope, sort, within, undefined, viewId) : null), [searching, q, scope, sort, within, viewId])
+    const key = request ? querySearchKey(request) : ""
+    // The search the next key supersedes is aborted (hooks/useTypedQuery); kept in SWR's cache, it is no failure.
+    const signal = useSupersededAbort(key)
+    const typed = inputValue.trim()
+    const { data, error: readError, isLoading, mutate } = useSWR<QuerySearchAnswer>(key || null, () => querySearch(request!, signal), {
         revalidateOnFocus: false,
         shouldRetryOnError: false,
+        // An answer that lands while the keys still come draws with the next key (hooks/useTypedQuery).
+        use: [drawnAsTyped(q, typed)],
     })
-    const failed = searching && Boolean(error) && data === undefined
+    const error = isAbortedRequest(readError) ? undefined : readError
+    // A 429 isn't a failure to show: the last answer stays while the box
+    // waits it out (queryApi asks with no toast).
+    const busy = busyWaitMs(error) !== undefined
+    const failed = searching && Boolean(error) && !busy && data === undefined
+    // Only a 429 is the box's to hold on (by its identity, as SWR keeps it).
+    const failure = busy && data === undefined ? error : undefined
+    if (searching && (data !== undefined || error) && (landed?.text !== q || landed.failure !== failure)) setLanded({ text: q, failure })
 
-    // The last answer, with the search it answered, stays up while the next
-    // is on its way (kept while rendering, as hooks/useSearch.ts does).
+    // The page draws an answer's rows only for the text in the field (fluid-13,
+    // MAIN's ruling 5 Dec): one for a text the keys have gone past leaves the
+    // rows on show, narrowed to what is typed where they still match, until
+    // the settled text's answer lands. Each result set drawn while the keys
+    // came cost the phone ~12 commits at 4x (app/app/search/searchTypingCommits.test).
+    // Its landing still counts for what is sent next (setLanded above); the
+    // palette (hooks/useSearch.ts) draws such answers as they come.
+    const drawn = q === typed ? data : undefined
+    // The last answer drawn, with the search it answered, stays up while the
+    // next is on its way (kept while rendering, as hooks/useSearch.ts does).
     const [last, setLast] = useState<{ key: string; q: string; data: QuerySearchAnswer } | null>(null)
-    if (searching && data !== undefined && (last?.key !== key || last.data !== data)) {
-        setLast({ key, q, data })
+    if (searching && drawn !== undefined && (last?.key !== key || last.data !== drawn)) {
+        setLast({ key, q, data: drawn })
     }
-    const answer = data !== undefined ? { key, q, data } : searching && !failed ? last : null
+    const answer = drawn !== undefined ? { key, q, data: drawn } : searching && !failed ? last : null
     const current = searching && answer?.key === key
-    const firstPage = (searching && answer?.data.page) || NO_RESULTS
+    const answerData = answer?.data
+    const answerQ = answer?.q
+    const narrowed = useMemo(
+        () => (answerQ !== undefined && typed !== answerQ ? narrowHits<SearchResult>(answerData?.page ?? NO_RESULTS, answerQ, typed, getTitle) : null),
+        [answerData, answerQ, typed],
+    )
+    const firstPage = (searching && (narrowed ?? answer?.data.page)) || NO_RESULTS
 
     // The pages Show more fetched after the first, for the search they were
     // fetched for; the newest page's counts are the ones shown (each page's
@@ -102,22 +166,19 @@ export function useQuerySearch({ initialQuery = "", initialScope = "all", deboun
     const notes = useMemo(() => (current ? queryNotes(shownAnswer) : []), [current, shownAnswer])
 
     // Typing ahead of the search: no answer is due yet, so nothing is "not found".
-    const pending = inputValue.trim().length >= 2 && inputValue.trim() !== q
-    const asking = searching && isLoading && !failed
-    const isSearching = (asking || pending) && results.length === 0
-    const isRefreshing = (asking || pending) && results.length > 0
-
-    const { handleResultClick, handlePreview } = useSearchResultActions()
-
-    const handleSearchSubmit = useCallback((query?: string) => {
-        const text = (query || inputValue).trim()
-        if (text.length >= 2) router.push(within ? searchWithinHref(within, text) : `/app/search?query=${encodeURIComponent(text)}`)
-    }, [inputValue, router, within])
+    const pending = typed.length >= 2 && typed !== q
+    const asking = searching && (isLoading || busy) && !failed
+    // Nothing is coming for a text that goes on from an empty answer to the
+    // same search (as hooks/useSearch.ts): the page doesn't wait on it.
+    const nothingComing = narrowed !== null && !answerData?.page?.length && !!answer && answer.key === querySearchKey(querySearchRequest(answer.q, scope, sort, within, undefined, view && view.text === answer.q ? view.id : undefined))
+    const isSearching = (asking || pending) && results.length === 0 && !nothingComing
+    // As hooks/useSearch.ts: an answer is due, waited on or not.
+    const answerDue = (asking || pending) && results.length === 0
+    // Narrowed rows all match what's typed, so they don't dim.
+    const isRefreshing = (asking || pending) && results.length > 0 && !narrowed
 
     return {
-        inputValue,
-        setInputValue,
-        debouncedValue,
+        sentValue,
         results,
         // The query the results answer: the one typed, or while its answer is on its way, the one before.
         resultsFor: answer?.q ?? "",
@@ -132,12 +193,10 @@ export function useQuerySearch({ initialQuery = "", initialScope = "all", deboun
         notes,
         isLoading: isSearching,
         isRefreshing,
+        answerDue,
         isError: failed,
         isRetrying: failed && isLoading,
         retry: () => void mutate(),
-        handleResultClick,
-        handlePreview,
-        handleSearchSubmit,
         hasMore,
         loadMore,
         isLoadingMore,

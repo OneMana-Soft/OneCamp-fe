@@ -27,6 +27,8 @@ type SubtasksSectionProps = {
     projectMembers: UserProfileDataInterface[]
     onToggleStatus: (task_uuid: string, newStatus: "done" | "todo") => void
     onRename: (task_uuid: string, name: string) => void
+    /** Escape on a subtask's name: its rename waiting is dropped, and the name as saved comes back. */
+    onDropRename: (task_uuid: string) => void
     onUpdateStart: (task_uuid: string, date?: Date) => void
     onUpdateDue: (task_uuid: string, date?: Date) => void
     onUpdateAssignee: (task_uuid: string, userInfo?: UserProfileDataInterface) => void
@@ -56,7 +58,7 @@ const EMPTY_DRAFT: NewSubTaskDraft = { task_name: "", task_assignee_uuid: "", ta
  * for the next. An epic's (J-H) are its tasks, "Tasks in this epic", each
  * with its status in the box's place.
  */
-export function SubtasksSection({ isAdmin, restricted = false, subtasks, projectMembers, onToggleStatus, onRename, onUpdateAssignee, onOpen, onCreateSubtask, canAdd = isAdmin, epic }: SubtasksSectionProps) {
+export function SubtasksSection({ isAdmin, restricted = false, subtasks, projectMembers, onToggleStatus, onRename, onDropRename, onUpdateAssignee, onOpen, onCreateSubtask, canAdd = isAdmin, epic }: SubtasksSectionProps) {
     const [adding, setAdding] = useState(false)
     const [draft, setDraft] = useState("")
     const [draftKey, setDraftKey] = useState(0)
@@ -122,6 +124,7 @@ export function SubtasksSection({ isAdmin, restricted = false, subtasks, project
                         justDone={justDone.has(subtask.task_uuid)}
                         onToggle={toggle}
                         onRename={onRename}
+                        onDropRename={onDropRename}
                         onUpdateAssignee={onUpdateAssignee}
                         onOpen={onOpen}
                     />
@@ -198,11 +201,12 @@ type SubtaskItemProps = {
     justDone: boolean
     onToggle: (task: TaskInfoInterface) => void
     onRename: (task_uuid: string, name: string) => void
+    onDropRename: (task_uuid: string) => void
     onUpdateAssignee: (task_uuid: string, userInfo?: UserProfileDataInterface) => void
     onOpen: (task_uuid: string) => void
 }
 
-const SubtaskItem = React.memo(function SubtaskItem({ subtask, isAdmin, locked, projectMembers, status, justDone, onToggle, onRename, onUpdateAssignee, onOpen }: SubtaskItemProps) {
+const SubtaskItem = React.memo(function SubtaskItem({ subtask, isAdmin, locked, projectMembers, status, justDone, onToggle, onRename, onDropRename, onUpdateAssignee, onOpen }: SubtaskItemProps) {
     const isCompleted = subtask.task_status === "done"
     return (
         <li className="group/sub -ml-1 flex h-[30px] items-center gap-2 rounded-md px-1 transition-colors hover:bg-hover" data-subtask={subtask.task_uuid}>
@@ -212,12 +216,16 @@ const SubtaskItem = React.memo(function SubtaskItem({ subtask, isAdmin, locked, 
             <div className="min-w-0 flex-1 text-sm font-[450]">
                 {isAdmin && !isCompleted ? (
                     <ResizeableTextInput
-                        delay={500}
                         content={subtask.task_name}
                         textUpdate={(s: string) => onRename(subtask.task_uuid, s)}
                         textUpdateOnEnter={(s: string) => onRename(subtask.task_uuid, s)}
+                        // The name as saved: the list's, which a save waiting hasn't changed yet.
+                        restore={() => {
+                            onDropRename(subtask.task_uuid)
+                            return subtask.task_name
+                        }}
                         placeholder="Subtask name"
-                        className="!min-h-0 !border-0 !bg-transparent !px-0 !py-0 !text-sm truncate !shadow-none"
+                        className="!min-h-0 !border-0 !bg-transparent !px-0 !py-0 text-sm truncate !shadow-none"
                     />
                 ) : (
                     <TaskTitle done={isCompleted} justDone={justDone} className="block">

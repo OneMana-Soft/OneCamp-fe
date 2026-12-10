@@ -19,13 +19,18 @@ interface CommentsListProps {
     empty?: React.ReactNode
     /** Whether the reader may react to these, as the server says; true when not given. */
     canReact?: boolean
+    /**
+     * The channel a channel thread's replies are in (the thread's, as the panel holds it): Save to memory records
+     * a reply by its channel. Replies had none, so a reply in a channel's thread offered no Save to memory (CR-899).
+     */
+    channelUUID?: string
 }
 
 // The panel around this list re-renders on every keystroke in its composer and
 // recreates these handlers each time. The outer shell hands the list stable
 // wrappers that call the latest handler, so the replies re-render only when
 // they change.
-export const CommentsList = ({ comments, addOrUpdateReaction, removeReaction, removeComment, updateComment, getMediaURL, empty, canReact }: CommentsListProps) => {
+export const CommentsList = ({ comments, addOrUpdateReaction, removeReaction, removeComment, updateComment, getMediaURL, empty, canReact, channelUUID }: CommentsListProps) => {
     return (
         <CommentsListInner
             empty={empty}
@@ -36,12 +41,13 @@ export const CommentsList = ({ comments, addOrUpdateReaction, removeReaction, re
             updateComment={useStableCallback(updateComment)}
             getMediaURL={getMediaURL}
             canReact={canReact}
+            channelUUID={channelUUID}
         />
     )
 }
 
 // A doc's comments are thread cards of their own (components/docComments/ThreadCard).
-const CommentsListInner = memo(function CommentsListInner({ comments, addOrUpdateReaction, removeReaction, removeComment, updateComment, getMediaURL, empty, canReact = true }: CommentsListProps) {
+const CommentsListInner = memo(function CommentsListInner({ comments, addOrUpdateReaction, removeReaction, removeComment, updateComment, getMediaURL, empty, canReact = true, channelUUID }: CommentsListProps) {
     // Replies by the same person within five minutes read as one turn.
     const continued = useMemo(
         () => continuedFlags(comments ?? [], (c) => ({ author: c.comment_by?.user_uuid, at: c.comment_created_at, isBot: !!c.comment_by?.is_bot })),
@@ -73,6 +79,7 @@ const CommentsListInner = memo(function CommentsListInner({ comments, addOrUpdat
                         deleteMessage={(commentUUID)=>{removeComment(commentUUID, idx)}}
                         updateMessage={(commentUUID, body) => updateComment(commentUUID, body, idx)}
                         commentUUID={comment.comment_uuid}
+                        channelUUID={channelUUID}
                         getMediaUrl={getMediaURL}
                         attachments={comment.comment_attachments}
                         continued={continued[idx]}

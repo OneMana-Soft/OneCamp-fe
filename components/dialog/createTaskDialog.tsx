@@ -11,7 +11,8 @@ import {
 import { PostEndpointUrl } from "@/services/endPoints";
 import { usePost } from "@/hooks/usePost";
 import TaskCreateForm from "@/components/task/taskCreateForm";
-import { taskMadeReply, type TaskDraft, type TaskSource } from "@/lib/task/messageToTask";
+import { taskMadeReply, triageMessageOf } from "@/lib/task/madeFromMessage";
+import type { TaskDraft, TaskSource } from "@/lib/task/messageToTask";
 import { useTaskAddress } from "@/hooks/useTaskAddress";
 import { useSelector } from "react-redux";
 import type { RootState } from "@/store/store";
@@ -60,7 +61,7 @@ const CreateTaskDialog: React.FC<createTaskDialogProps> = ({
   // who made it, so the thread shows the ask was picked up. The comment goes
   // through the ordinary reply endpoint, with its access checks; if it fails,
   // the task still stands and the toast has already confirmed it.
-  const replyUnderMessage = ({ taskUUID, name }: { taskUUID: string; name: string }) => {
+  const replyUnderMessage = ({ taskUUID, name, triage }: { taskUUID: string; name: string; triage?: boolean }) => {
     const source = fromMessage?.source;
     if (!source) return;
     if (source.threadID) {
@@ -74,7 +75,7 @@ const CreateTaskDialog: React.FC<createTaskDialogProps> = ({
         );
       return;
     }
-    const body = taskMadeReply(window.location.origin, taskUUID, name);
+    const body = taskMadeReply(window.location.origin, taskUUID, name, triage);
     if (source.postUUID) {
       void post
         .makeRequest({ apiEndpoint: PostEndpointUrl.CreatePostComment, payload: { post_id: source.postUUID, comment_text_html: body, comment_attachments: [] } })
@@ -105,6 +106,7 @@ const CreateTaskDialog: React.FC<createTaskDialogProps> = ({
           pickTemplate={pickTemplate}
           renderNameHint={renderNameHint}
           onCreated={fromMessage ? replyUnderMessage : undefined}
+          sendToTriage={triageMessageOf(fromMessage?.source)}
           onSuccess={() => setOpenState(false)}
         />
       </DialogContent>

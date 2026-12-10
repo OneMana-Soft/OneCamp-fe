@@ -53,7 +53,7 @@ describe('the doc registry', () => {
   it('keeps AI panels and dialogs out of the AI-free build', () => {
     const load = async () => ({ default: () => null })
     registerPanel({ kind: 't-ai', title: 'Ask AI', edition: 'ai', load })
-    registerDialog({ id: 't-ai-dialog', edition: 'ai', load })
+    registerDialog({ id: 't-ai-dialog', what: 'the test dialog', edition: 'ai', load })
     expect(panelFor('t-ai', both)).toBeUndefined()
     expect(panelFor('t-ai', ai)?.kind).toBe('t-ai')
     expect(dialogFor('t-ai-dialog', both)).toBeUndefined()

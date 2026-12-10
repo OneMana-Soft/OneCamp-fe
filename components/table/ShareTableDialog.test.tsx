@@ -29,3 +29,24 @@ describe("a table's Share dialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
+
+// gsheets-collab-05: a table's edit rules are its managers' to read and set
+// (GET and PUT /tables/{id}/edit-rules answer no one else), so the dialog
+// shows them only where it shows who edits: the bundle tells only managers.
+describe("a table's Share dialog and its edit rules", () => {
+  afterEach(cleanup)
+  const fields = [{ id: "item", table_id: "t1", name: "Item", type: "text" as const, config: "{}", position: 0 }]
+  it("shows its managers the edit rules under who edits its rows", () => {
+    render(<ShareTableDialog tableId="t1" tableName="Vendors" canShare editing={{ general: "edit", people: [] }} fields={fields} onClose={vi.fn()} />)
+    const who = document.querySelector("[data-who-can-edit]")!
+    const rules = document.querySelector("[data-edit-rules]")!
+    expect(rules).not.toBeNull()
+    expect(who.compareDocumentPosition(rules) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("shows anyone else no edit rules, and no control the server would refuse", () => {
+    render(<ShareTableDialog tableId="t1" tableName="Vendors" canShare={false} fields={fields} onClose={vi.fn()} />)
+    expect(document.querySelector("[data-edit-rules]")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Lock a column/ })).toBeNull()
+  })
+})

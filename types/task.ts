@@ -48,6 +48,8 @@ export interface TaskInfoInterface {
     /** A date a task that repeats on a schedule comes due next, drawn on the calendar before it exists (calendar head 9). */
     task_ahead?: boolean;
     task_created_at: string
+    /** Its place in the project's one order (business/TaskRank), on a board's read; none until it is first moved. */
+    task_rank?: number
     /** When it entered its status, for "time in status" on a board. */
     task_status_since?: string
     task_sub_task_count: number
@@ -75,6 +77,8 @@ export interface TaskInfoInterface {
     task_estimate_points?: number;
     /** Its values of the project's custom fields, by field id; see lib/tasks/fields. */
     task_fields?: FieldValues;
+    /** The milestone it is in, on a project list's rows (for grouping by milestone). */
+    task_milestone?: { id: string; name: string };
     /** "Q4-12" */
     task_key?: string;
     /** None for a plain Task. */
@@ -136,6 +140,8 @@ export interface CreateTaskInterface {
     task_start_date?: string;
     task_attachments?: AttachmentMediaReq[];
     task_github_issue_url?: string;
+    /** The message the task is sent to its project's triage from (the chat door); absent, it is made as ever. */
+    task_send_to_triage?: { kind: "post" | "chat"; id: string };
 }
 
 export interface CreateTaskCommentInterface {

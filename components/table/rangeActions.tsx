@@ -12,7 +12,8 @@
  *
  * Who may write a table's rows may paste, fill and clear them: the server
  * checks every cell as the viewer (Batch), and someone who can only view the
- * table hears so in words (403).
+ * table hears so in words (403). So does a member a table's edit rule refuses
+ * a cell to, in the rule's own words (403 with locked; gsheets-collab-05).
  *
  * Each write goes through the grid's one edit path (cellsWrite on the
  * grid's record), so its cells show at once, as they will read, and a paste's
@@ -72,8 +73,11 @@ export interface RangeKit {
   say: (t: RangeToast) => void
   /** One batch of the table's rows, its refusal said here (the ledger's batchRows, its own errors). */
   batch: (input: BatchInput) => Promise<BatchResult>
-  /** A failed request: its status, and the server's words for it (or `fallback`). */
-  failure: (e: unknown, fallback: string) => { status?: number; message: string }
+  /**
+   * A failed request: a refusal's own words (tableEdit refusalWords: an edit rule's, or that its writer may only view
+   * the table), and the server's words for anything else (or `fallback`).
+   */
+  failure: (e: unknown, fallback: string) => { words?: string | null; message: string }
   /** Whether people write a field's cells (the field kinds' stored). */
   writable: Writable
   /** A pasted cell's text as its field's kind reads it (the kind's parse), for the cell to show until the server answers; the text, when the kind reads none. */
@@ -210,7 +214,10 @@ async function write(w: RangeWrites, verb: Verb, plan: Pick<PlannedWrite, "input
   return answer
 }
 
-/** A write the server refused: its cells and why, with the rest to send; someone who can only view the table, in words; anything else, as the server says it. */
+/**
+ * A write the server refused: its cells and why, with the rest to send; a cell an edit rule locks, or someone who can
+ * only view the table, in the words the kit reads for it (tableEdit refusalWords); anything else, as the server says it.
+ */
 function refused(w: RangeWrites, verb: Verb, input: BatchInput, e: unknown) {
   const cells = refusedCells(e)
   if (cells) {
@@ -223,8 +230,8 @@ function refused(w: RangeWrites, verb: Verb, input: BatchInput, e: unknown) {
     })
     return
   }
-  const { status, message } = w.failure(e, "Try again in a moment.")
-  if (status === 403) return void w.say({ tone: "error", title: "You can view this table, not change it" })
+  const { words, message } = w.failure(e, "Try again in a moment.")
+  if (words) return void w.say({ tone: "error", title: words })
   w.say({ tone: "error", title: `Couldn't ${verb} those cells`, description: message })
 }
 

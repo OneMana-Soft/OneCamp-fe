@@ -10,11 +10,15 @@
 
 import * as React from "react"
 import { BurndownPart } from "@/components/charts/BurndownPart"
+import { warmSvgChart } from "@/components/charts/svgChartPart"
 import { SkeletonRows } from "@/components/ui/skeletonRows"
 import type { CycleState } from "@/lib/tasks/cycles"
 import { localDay } from "@/lib/utils/timeZone"
 import { releaseBurndownPath, type Release, type ReleaseBurndown as Read, type ReleaseCalls } from "@/lib/work/releases"
 import { useKeptRead } from "./releaseParts"
+
+/** Awaited by this view's loader (components/charts/svgChartCode's withSvgChart): the burndown draws at once. */
+export const ready = warmSvgChart
 
 /** Where a release stands, in a burndown's terms: out is completed, past its target day ended. */
 export function releaseStage(r: Pick<Release, "state" | "target_date">, now: Date = new Date()): CycleState {

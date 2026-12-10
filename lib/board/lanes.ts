@@ -31,7 +31,10 @@ const SEP = "␟"
 
 export const cellKey = (lane: string, column: string) => `${lane}${SEP}${column}`
 
-export function splitCell(key: string): { lane: string; column: string } {
+/** One list of a board: a column, in a lane ("" without lanes). */
+export type Cell = { lane: string; column: string }
+
+export function splitCell(key: string): Cell {
   const i = key.indexOf(SEP)
   return i < 0 ? { lane: "", column: key } : { lane: key.slice(0, i), column: key.slice(i + SEP.length) }
 }

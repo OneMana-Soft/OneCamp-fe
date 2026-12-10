@@ -156,7 +156,7 @@ test.describe("a board's exports", () => {
     await (await chooser).setFiles(path)
     await expect.poll(() => elements().length, { timeout: 10_000 }).toBe(10)
     // The toast and its announcement for screen readers both say it.
-    await expect(page.getByText("5 things from Kickoff.excalidraw laid on the board").first()).toBeVisible()
+    await expect(toast(page, "5 things from Kickoff.excalidraw laid on the board").first()).toBeVisible()
     // Its notes are copies, so they're the opener's: the board keeps Sam as their maker.
     await expect.poll(() => Object.values(makers()).map((m) => m.name), { timeout: 5_000 }).toEqual([SAM, SAM])
     await context.close()

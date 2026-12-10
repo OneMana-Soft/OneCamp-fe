@@ -26,7 +26,7 @@ import { HubRow, HubRowSkeleton, HubSectionHeader, HubToolButton } from "@/compo
 import { ArrowUpRight, Check, Loader2, Send } from "@/lib/icons"
 import { celebrateOnce } from "@/lib/celebrateSoon"
 import { useResolve } from "@/lib/hub/motion"
-import { listKey } from "@/lib/listKeys"
+import { rowListKey } from "@/lib/rowListKey"
 import { NeedsGoneContext, useNeedsGoneState } from "@/components/home/needsGone"
 import { toastDuration, useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils/helpers/cn"
@@ -295,15 +295,7 @@ export function NeedsMeSection({
     else if (k === "r" && item.kind === "reply" && item.postUuid && onReply) setReplying(item.id)
     else if (k === "a" && item.kind === "agent") run(item, "approve", onApprove, "Approved")
     else if (k === "d" && item.kind === "agent") dismiss(item)
-    else {
-      const go = listKey(e)
-      const row = e.currentTarget
-      if (go?.type === "move") {
-        const rows = rowEls()
-        rows[rows.indexOf(row) + go.by]?.focus()
-      } else if (go?.type === "open") row.querySelector<HTMLAnchorElement>("a[href]")?.click()
-      else return
-    }
+    else if (!rowListKey(e, rowEls())) return
     e.preventDefault()
   }
 

@@ -39,7 +39,7 @@ import {
 import { runTableQueryPlan, type QueryPlanSpec } from "@/services/tableService";
 import { runDataSourceQueryPlan, type DataSourceQueryPlan } from "@/services/dataSourceService";
 import type { NormalizedChart } from "@/lib/utils/chartSpec";
-import SvgChart from "@/components/charts/SvgChart";
+import { SvgChartPart } from "@/components/charts/svgChartPart";
 import { saidHere } from "@/lib/http/saidHere";
 
 // RenderablePlan is the common shape both re-run endpoints return (native tables
@@ -453,7 +453,7 @@ function PlanResultView({
                 </div>
             )}
 
-            {chart && <SvgChart chart={chart} className="mt-2" />}
+            {chart && <SvgChartPart chart={chart} className="mt-2" />}
         </div>
     );
 }

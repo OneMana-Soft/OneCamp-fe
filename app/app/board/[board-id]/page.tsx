@@ -17,6 +17,13 @@ import { useCollaborationProvider } from "@/hooks/useCollaborationProvider";
 import { warmCollabToken } from "@/lib/collabToken";
 import { focusHandOff } from "@/lib/ui/focusHandOff";
 import { usePost } from "@/hooks/usePost";
+import { useRecordView } from "@/hooks/useRecordView";
+import { useAIAvailable } from "@/hooks/useClientConfig";
+import { toast } from "@/hooks/use-toast";
+import { authedStreamFetch } from "@/lib/utils/streamFetch";
+import { once } from "@/lib/lazy/once";
+import type { AiModelClient } from "@/components/ai/AiModelPicker";
+import type { BoardAIHands } from "@/components/board/boardUIStudio";
 import { generateColorFromUUID } from "@/lib/utils/generateColorFromUUID";
 import { Loader2, Share2, Ellipsis, Trash, MessageCircle, History, Eye, WifiOff, Sparkles, LayoutGrid, Search, HelpCircle, Download, Upload, Library, Layers, Plus, LayoutTemplate, Filter, ListTodo, Code, ShieldCheck, Network, Star } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
@@ -43,13 +50,17 @@ import { openUI } from "@/store/slice/uiSlice";
 import { app_board_path } from "@/types/paths";
 import BoardCanvas from "@/components/board/boardCanvas";
 import { useBoardTheme } from "@/components/board/useBoardTheme";
-import BoardAIPanel from "@/components/board/boardAIPanel";
 import { BoardTitleCluster, ChromeCluster, ClusterButton, ClusterDivider, boardSaveState, useDrawingFade } from "@/components/board/boardChrome";
+import { BoardCameraItems } from "@/components/board/boardCameraItems";
 import { useBoardGrid, useBoardSnap, useBoardStyle } from "@/components/board/boardStyle";
+import { setCursorsHidden, useCursorsHidden } from "@/lib/board/cursorsHidden";
 import type { BoardCommand } from "@/components/board/boardWorkbench";
 import type BoardFacilitationPart from "@/components/board/boardFacilitation";
 import { lazyPart } from "@/lib/lazy/lazyPart";
 import { lazyPiece } from "@/lib/lazy/lazyPiece";
+import { lazyDialog } from "@/lib/lazy/lazyDialog";
+import type { BoardAIPanelProps } from "@/components/board/boardAIPanel";
+import { apiErrorStatus, refusalReason } from "@/lib/utils/apiError";
 import { FacilitationFailed } from "@/components/board/facilitationDock";
 import { MemberBoardComments } from "@/components/board/boardCommentWrites";
 import { boardRoles } from "@/lib/board/boardRoles";
@@ -74,6 +85,8 @@ const TOOLS = [
 // Hocuspocus server routes board vs doc documents to the right backend.
 const BOARD_DOC_PREFIX = "board:";
 
+const recentBoards = () => void appMutate(recentPlacesKey("board"));
+
 // The board's tools (templates, the sticky tool, the notes bar, frames), in a
 // chunk loaded after the canvas paints: the route's first load stays the
 // canvas and its chrome.
@@ -93,10 +106,30 @@ const BoardReact = lazyPiece(() => import("@/components/board/boardReact"));
 const BoardLabel = lazyPiece(() => import("@/components/labels/boardLabel")); // miro-44 L
 // The calls that showed the board (miro-27), a chunk of their own.
 const BoardCall = lazyPiece(() => import("@/components/board/boardCall"));
+// Ask AI's panel (AI generation, edit access only), a chunk of its own (V-1254): fetched from its opener's pointer or
+// focus, drawn from its first open on (so what was typed stays), and a toast when its code can't come.
+const BoardAIPanel = lazyDialog<BoardAIPanelProps & Required<Pick<BoardAIPanelProps, "open" | "onOpenChange">>>(
+  () => import("@/components/board/boardAIPanel").then((m) => m.default),
+  "the AI panel",
+);
+
+// What Ask AI's panel asks the server with beyond the page's own (V-1254): the panel is a chunk that reaches no shared
+// core, so the page hands it its post, the toast and the stream, which its first load holds (the stream keeps
+// backendFetch here, where the board's other chunks find it), and the member's model choice, whose client (the AI
+// settings' whole service) is fetched with the picker's first read.
+const appModels = once(() => import("@/components/ai/aiModelClient").then((m) => m.aiModelClient));
+const AI_MODELS: AiModelClient = {
+  models: () => appModels().then((c) => c.models()),
+  choose: (id) => appModels().then((c) => c.choose(id)),
+  failed: (error) => void appModels().then((c) => c.failed(error)),
+};
 
 // Ask AI wears the agent's colour, open or not: brand is for actions.
 const AI_BUTTON = (open: boolean) =>
   open ? "bg-agent-muted text-agent-ink hover:bg-agent-muted hover:text-agent-ink" : "text-agent hover:text-agent";
+
+// How the AI panel reads a refusal: the app's one reading (its chunk reaches no shared core, so the page hands it).
+const AI_REFUSAL = { status: apiErrorStatus, reason: refusalReason };
 
 export default function BoardPage() {
   const params = useParams();
@@ -124,7 +157,19 @@ export default function BoardPage() {
   const boardInfo = boardInfoHelper?.data;
   const { makeRequest: updateBoard } = usePost();
   const { makeRequest: deleteBoardRequest } = usePost();
-  const { makeRequest: recordBoardView } = usePost();
+  const aiPost = usePost();
+  // Draft tasks opens the shared approve list (ExtractTasksDialog, mounted by UnifiedUIManager) on the themes' words.
+  const aiHands = React.useMemo<BoardAIHands>(
+    () => ({
+      post: aiPost,
+      toast,
+      stream: authedStreamFetch,
+      models: AI_MODELS,
+      draftTasks: (text: string) => dispatch(openUI({ key: "extractTasks", data: { sourceType: "board", sourceId: boardId, text, owners: true } })),
+      refusal: AI_REFUSAL,
+    }),
+    [aiPost, dispatch, boardId],
+  );
 
   // Its owner deletes it; editors draw; a commenter comments (miro-32).
   const { owner: isOwner, edit: hasEditAccess, comment: canComment } = boardRoles(boardInfo, userProfile.data?.data?.user_uuid);
@@ -158,11 +203,15 @@ export default function BoardPage() {
   // One opener for both clusters: isMobile picks the cluster (the layout); BoardAIPanel's
   // useSheetMode alone decides whether the composer is a sheet.
   const toggleAi = React.useCallback(() => setAiOpen((o) => !o), []);
+  // Ask AI's openers show where AI is on (V-1341): the model picker's own gate (withAI), so no click can only fail.
+  const aiOn = useAIAvailable();
   // The grid is the board's, for everyone (miro-02 1); those who can edit set it.
   const [gridOn, setGrid] = useBoardGrid(excalApi, provider ?? null, synced, hasEditAccess);
   // Snapping to shapes and equal gaps is each person's, on until they turn it off (miro-02 3).
   const [snapOn, setSnap] = useBoardSnap(excalApi);
   const [showResolved, setShowResolved] = React.useState(false);
+  // Everyone else's cursor, on this screen only (miro-20 1); Alt+P too, on a computer (components/board/boardLive).
+  const cursorsHidden = useCursorsHidden();
   // The wrapper as state, not a ref: the page draws its loading state first,
   // so the wrapper comes after the first render, and what watches it (the
   // footer's place, the drawing fade) starts once it's there.
@@ -216,22 +265,7 @@ export default function BoardPage() {
     if (boardInfo?.board_title) setTitle(boardInfo.board_title);
   }, [boardInfo?.board_title]);
 
-  // Record a view once per board open, after access is confirmed. The backend
-  // dedupes/throttles, so this is safe even if the effect re-runs; the ref
-  // guards against double-firing within a single mount.
-  const viewRecordedRef = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (!boardId || !boardInfo) return;
-    if (viewRecordedRef.current === boardId) return;
-    viewRecordedRef.current = boardId;
-    recordBoardView({
-      apiEndpoint: BoardsPost.RecordBoardView,
-      payload: { board_uuid: boardId },
-      showErrorToast: false,
-    }).then(() => appMutate(recentPlacesKey("board"))).catch(() => {
-      // View tracking is best-effort; never surface an error.
-    });
-  }, [boardId, boardInfo, recordBoardView]);
+  useRecordView(BoardsPost.RecordBoardView, "board_uuid", boardId, !!boardInfo, recentBoards);
 
   const saveTitle = React.useCallback(
     (newTitle: string) => {
@@ -332,6 +366,14 @@ export default function BoardPage() {
         </DropdownMenuItem>
         {excalApi && (
           <>
+            {/* Fit board, Fit selection, Back (miro-01 2, 3): a computer has them in the zoom cluster, which Excalidraw
+                doesn't draw on a phone or a docked board. */}
+            {(isMobile || docked) && (
+              <>
+                <DropdownMenuSeparator />
+                <BoardCameraItems api={excalApi} host={wrap} />
+              </>
+            )}
             <DropdownMenuSeparator />
             {/* PDF of the frames, the notes as CSV, a board file or a picture (miro-36). */}
             <DropdownMenuItem onClick={handOff.to(() => run("export"))}>
@@ -367,6 +409,9 @@ export default function BoardPage() {
             ) : null}
             <DropdownMenuCheckboxItem checked={showResolved} onCheckedChange={setShowResolved}>
               Show resolved comments
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={cursorsHidden} onCheckedChange={setCursorsHidden} aria-keyshortcuts={isMobile ? undefined : "Alt+P"}>
+              Hide cursors
             </DropdownMenuCheckboxItem>
             {hasEditAccess && boardStyle ? (
               <DropdownMenuCheckboxItem checked={boardStyle === "sketch"} onCheckedChange={(on) => setBoardStyle(on ? "sketch" : "clean")}>
@@ -458,7 +503,7 @@ export default function BoardPage() {
         )}
 
         {/* AI generation (edit access only), opened from the cluster. */}
-        <BoardAIPanel boardId={boardId} api={excalApi} disabled={!hasEditAccess} open={aiOpen} onOpenChange={setAiOpen} />
+        <BoardAIPanel boardId={boardId} api={excalApi} disabled={!hasEditAccess} open={aiOpen} onOpenChange={setAiOpen} hands={aiHands} presence={provider?.awareness} />
 
         {/* The board's tools: templates, the sticky tool, the notes and frame bars, frames. */}
         {provider && (
@@ -467,7 +512,7 @@ export default function BoardPage() {
 
         {/* Timer, dot voting and follow-the-presenter */}
         {provider && excalApi && me && (
-          <facilitation.Part provider={provider} api={excalApi} editable={hasEditAccess} user={me} hereKey={hereBus.key} board={boardId} frameNotes={WithFrameNotes} http={axiosInstance} topic={boardInfo.board_mqtt_topic} />
+          <facilitation.Part provider={provider} api={excalApi} editable={hasEditAccess} user={me} hereKey={hereBus.key} board={boardId} frameNotes={WithFrameNotes} http={axiosInstance} topic={boardInfo.board_mqtt_topic} exportDeck={{ open: () => run("deck"), icon: Download }} />
         )}
 
         {/* Pinned comments (everyone with access sees them; editors can add) */}
@@ -494,7 +539,7 @@ export default function BoardPage() {
           templates, AI, comments and Share on the right. The name gives way
           first, so the two never meet on a narrow board. */}
       {!isMobile && (
-        // Marked as a bar at the board's top: a slide is fitted clear of it (presentFrame's BOARD_BARS).
+        // Marked as a bar at the board's top: a slide is fitted clear of it (canvasRoom's BOARD_BARS).
         <div className="pointer-events-none absolute inset-x-3 top-3 z-30 flex items-start justify-between gap-2" data-board-top="">
           <div className={cn("flex min-w-0 gap-2", docked ? "items-center" : "flex-col items-start")}>
             <BoardTitleCluster
@@ -551,9 +596,11 @@ export default function BoardPage() {
                       <Icon />
                     </ClusterButton>
                   ))}
-                  <ClusterButton label="Ask AI" active={aiOpen} onClick={toggleAi} className={AI_BUTTON(aiOpen)}>
-                    <Sparkles />
-                  </ClusterButton>
+                  {aiOn && (
+                    <ClusterButton label="Ask AI" active={aiOpen} onClick={toggleAi} onPointerEnter={BoardAIPanel.warm} onFocus={BoardAIPanel.warm} className={AI_BUTTON(aiOpen)}>
+                      <Sparkles />
+                    </ClusterButton>
+                  )}
                 </>
               )}
               {canComment && (
@@ -593,9 +640,11 @@ export default function BoardPage() {
                 <ClusterButton label="Add a note" onClick={() => run("note")}>
                   <Plus />
                 </ClusterButton>
-                <ClusterButton label="Ask AI" active={aiOpen} onClick={toggleAi} className={AI_BUTTON(aiOpen)}>
-                  <Sparkles />
-                </ClusterButton>
+                {aiOn && (
+                  <ClusterButton label="Ask AI" active={aiOpen} onClick={toggleAi} onPointerEnter={BoardAIPanel.warm} onFocus={BoardAIPanel.warm} className={AI_BUTTON(aiOpen)}>
+                    <Sparkles />
+                  </ClusterButton>
+                )}
               </>
             )}
             {canComment && (

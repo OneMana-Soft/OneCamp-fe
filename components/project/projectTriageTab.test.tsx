@@ -28,7 +28,6 @@ vi.mock("@/components/project/ProjectAttachments", () => ({ ProjectAttachments: 
 vi.mock("@/components/entityLink/LinkedItemsSection", () => ({ LinkedItemsSection: () => null }))
 vi.mock("@/components/project/ProjectHeaderLine", () => ({ ProjectHeaderLine: () => <div data-testid="project-line" /> }))
 vi.mock("@/components/project/ProjectToolButtons", () => ({ ProjectActionsMenu: () => <button type="button">Project actions</button> }))
-vi.mock("@/components/Notification/notificationBell", () => ({ NotificationBell: () => null }))
 vi.mock("@/components/project/projectListTabContent", () => ({ ProjectListTabContent: () => null }))
 vi.mock("@/components/project/ProjectGlanceLine", () => ({ ProjectGlanceLine: () => null }))
 vi.mock("@/components/projectUpdates/ProjectHealthChip", () => ({ ProjectHealthChip: () => null }))

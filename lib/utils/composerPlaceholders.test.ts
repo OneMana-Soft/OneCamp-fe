@@ -28,14 +28,24 @@ describe("the DM, group and thread composers' placeholders", () => {
     ["components/groupChat/grpChatIdMobile.tsx", /placeholder=\{GROUP_COMPOSER_PLACEHOLDER\}/],
     // Every thread panel's reply box (a channel's, a DM's and a group's).
     ["components/conversation/ThreadReplyBox.tsx", /placeholder=\{THREAD_COMPOSER_PLACEHOLDER\}/],
-    ["components/textInput/mobileChannelPostTextInput.tsx", /placeholder=\{THREAD_COMPOSER_PLACEHOLDER\}/],
-    ["components/textInput/mobileChatMessageTextInput.tsx", /placeholder=\{THREAD_COMPOSER_PLACEHOLDER\}/],
-    ["components/textInput/mobileGroupChatMessageTextInput.tsx", /placeholder=\{THREAD_COMPOSER_PLACEHOLDER\}/],
+    // A phone thread's reply box (a channel's, a DM's and a group's page draws it, below).
+    ["components/conversation/PhoneThreadReplyBox.tsx", /placeholder=\{THREAD_COMPOSER_PLACEHOLDER\}/],
   ])("%s uses the shared placeholder, from the module every edition has", (file, pattern) => {
     const src = read(file)
     expect(src).toMatch(pattern)
     expect(src).not.toMatch(/Type a message/)
     expect(src).toMatch(/from "@\/lib\/utils\/composerPlaceholders"/)
     expect(src).not.toMatch(/from "@\/lib\/utils\/composerPlaceholder"/)
+  })
+
+  it.each([
+    "components/textInput/mobileChannelPostTextInput.tsx",
+    "components/textInput/mobileChatMessageTextInput.tsx",
+    "components/textInput/mobileGroupChatMessageTextInput.tsx",
+  ])("%s draws the phone thread's one reply box, with no words of its own", (file) => {
+    const src = read(file)
+    expect(src).toMatch(/<PhoneThreadReplyBox\b/)
+    expect(src).not.toMatch(/placeholder=/)
+    expect(src).not.toMatch(/Type a message/)
   })
 })

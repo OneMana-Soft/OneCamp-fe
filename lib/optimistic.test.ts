@@ -125,4 +125,33 @@ describe("optimistic", () => {
     await optimistic({ key: "task:t1:status", apply: () => {}, revert, commit: () => Promise.reject(new Error("500")) })
     expect(revert).toHaveBeenCalledTimes(1)
   })
+
+  // A list's ticks (hooks/useStatusTick): a second tick on a task while the
+  // first is saving is sent after it, never dropped and never ahead of it
+  // (UX review 7 Dec, A6).
+  it("sends writes made in turn one after another, each shown at once", async () => {
+    const first = request<string>()
+    const second = request<string>()
+    const sent: string[] = []
+    const shown: string[] = []
+    const one = optimistic({ key: "task:t9:status", inTurn: true, apply: () => shown.push("done"), revert: () => {}, commit: () => (sent.push("done"), first.promise) })
+    const two = optimistic({ key: "task:t9:status", inTurn: true, apply: () => shown.push("todo"), revert: () => {}, commit: () => (sent.push("todo"), second.promise) })
+    expect(shown).toEqual(["done", "todo"])
+    await Promise.resolve()
+    expect(sent).toEqual(["done"])
+    first.reject(new Error("500"))
+    await one
+    await vi.waitFor(() => expect(sent).toEqual(["done", "todo"]))
+    second.resolve("ok")
+    expect(await two).toEqual({ ok: true, value: "ok" })
+  })
+
+  it("keeps writes in turn to different things apart", async () => {
+    const sent: string[] = []
+    const held = request<string>()
+    void optimistic({ key: "task:a:status", inTurn: true, apply: () => {}, revert: () => {}, commit: () => (sent.push("a"), held.promise) })
+    void optimistic({ key: "task:b:status", inTurn: true, apply: () => {}, revert: () => {}, commit: () => (sent.push("b"), Promise.resolve("ok")) })
+    await vi.waitFor(() => expect(sent).toEqual(["a", "b"]))
+    held.resolve("ok")
+  })
 })

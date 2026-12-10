@@ -101,6 +101,9 @@ export function chipRoom(ctx: CellContext, multi: boolean): { max: number; wrap:
   return { max: tall ? 8 : multi ? 2 : 1, wrap: tall }
 }
 
+/** Whether a cell's own control is disabled, so takes no focus: a reader's checkbox (V-170). Its markup and the grid's Tab ask this. */
+export const controlDisabled = (type: TableField["type"] | undefined, readOnly?: boolean) => type === "checkbox" && !!readOnly
+
 /**
  * A checkbox cell's markup: CheckboxCell's, and the grid's at rest (live
  * absent: the grid brings it to life before a click reaches it). A label as
@@ -131,7 +134,7 @@ export function checkboxMarkup({
         data-cell={cellId}
         data-rest={live || readOnly ? undefined : ""}
         checked={checked}
-        disabled={readOnly}
+        disabled={controlDisabled("checkbox", readOnly)}
         readOnly={!live}
         onChange={live?.onChange}
         onAnimationEnd={live?.onAnimationEnd}

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils/helpers/cn"
 import type { HandedOn } from "@/lib/keys/escape"
 import { sheetEdge, useSheetMark } from "@/components/ui/sheetMark"
 import { TitledBy } from "@/components/ui/sheetTitle"
-import { useReturnFocus } from "@/components/ui/returnFocus"
+import { useOpenFocusRef, useReturnFocus } from "@/components/ui/returnFocus"
 
 /**
  * A SHEET OVER THE PAGE, on the shell's scrim: the tablet's channel list and
@@ -61,7 +61,7 @@ export function OverlaySheet({
   children: React.ReactNode
 } & Omit<React.HTMLAttributes<HTMLDivElement>, "children" | "className">) {
   const sheet = React.useRef<HTMLDivElement>(null)
-  const marks = useSheetMark(sheet)
+  const marks = useSheetMark(useOpenFocusRef(sheet))
   const back = useReturnFocus({ onFocusCapture })
   const [titledBy, setTitledBy] = React.useState<string | null>(null)
   return (

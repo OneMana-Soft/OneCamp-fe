@@ -96,17 +96,21 @@ export function ImportOutcomeBanner({ isAdmin }: { isAdmin?: boolean }) {
             )
           }
           onDismiss={() => void dismiss(outcome)}
+          // Verb in the never-shrinking action (V-1272 F1).
           action={
             outcome.status === "completed" && outcome.people_to_invite > 0 ? (
               <button type="button" className={noticeActionClass} onClick={() => setInviting(outcome)}>
                 Invite the {outcome.people_to_invite} {outcome.people_to_invite === 1 ? "person" : "people"} who came across
               </button>
-            ) : undefined
+            ) : (
+              <Link href="/app/admin?tab=import" className={noticeActionClass}>
+                {outcome.status === "failed" ? "Open imports" : "See imports"}
+              </Link>
+            )
           }
         >
           {outcomeText(outcome)}
-          {outcomes.length > 1 && <span className="text-ink-3"> And {outcomes.length - 1} more.</span>}{" "}
-          <Link href="/app/admin?tab=import">{outcome.status === "failed" ? "Open imports" : "See imports"}</Link>
+          {outcomes.length > 1 && <span className="text-ink-3"> And {outcomes.length - 1} more.</span>}
         </NoticeBar>
       )}
       {inviting && (

@@ -2,6 +2,7 @@ import { mapChatInfoToBaseMessage, mapPostsResToBaseMessage } from "@/components
 import { pageEdgeQuery } from "@/lib/chat/pageEdge"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { ChatGet } from "@/services/endpoints/chat"
+import { heldOfKind, type HeldState } from "@/lib/conversation/held"
 import type { ConversationRef, Cursor, Message } from "@/lib/conversation/types"
 import type { ChatInfo, CreateChatPaginationResRaw } from "@/types/chat"
 import type { CreatePostPaginationResRaw, PostsRes } from "@/types/post"
@@ -48,6 +49,8 @@ export interface ConversationAdapter<Row> {
   toMessage(row: Row): Message
   /** Where the conversation's files are fetched from: a file's url is this, then its id. */
   mediaUrl(ref: ConversationRef): string
+  /** What the kind holds, its own (lib/conversation/held): store/conversations reads every conversation through it. */
+  held: HeldState<Row>
 }
 
 /** Whole seconds stay in the path for a server from before the exact edge (lib/chat/pageEdge). */
@@ -55,7 +58,9 @@ const seconds = (at: string, round: (n: number) => number) => round(Date.parse(a
 /** The DM's segment: the other person; a channel's or group's: its id. */
 const segment = (ref: ConversationRef) => (ref.kind === "dm" ? ref.other : ref.id)
 
-function adapter<Row>(urls: { latest: string; older: string; newer: string; around: string; media: string }, page: (answer: unknown) => Row[] | undefined, cursorOf: (row: Row) => Cursor, toMessage: (row: Row) => Message): ConversationAdapter<Row> {
+// `held` is found when read (lib/conversation/held heldOfKind): each kind's is its own module, loaded by its own
+// kind's page, so this file, which every conversation page loads, carries none of them.
+function adapter<Row extends PostsRes | ChatInfo>(urls: { latest: string; older: string; newer: string; around: string; media: string }, page: (answer: unknown) => Row[] | undefined, cursorOf: (row: Row) => Cursor, toMessage: (row: Row) => Message, kind: ConversationRef["kind"]): ConversationAdapter<Row> {
   return {
     latestKey: (ref) => `${urls.latest}/${segment(ref)}`,
     olderKey: (ref, c) => `${urls.older}/${segment(ref)}/${seconds(c.at, Math.floor)}${pageEdgeQuery(c.at, c.id)}`,
@@ -71,6 +76,9 @@ function adapter<Row>(urls: { latest: string; older: string; newer: string; arou
     cursorOf,
     toMessage,
     mediaUrl: (ref) => `${urls.media}/${segment(ref)}`,
+    get held(): HeldState<Row> {
+      return heldOfKind<Row>(kind)
+    },
   }
 }
 
@@ -82,6 +90,7 @@ export const channelAdapter: ConversationAdapter<PostsRes> = adapter(
   postsOf,
   (p) => ({ at: p.post_created_at, id: p.post_uuid }),
   mapPostsResToBaseMessage,
+  "channel",
 )
 
 export const dmAdapter: ConversationAdapter<ChatInfo> = adapter(
@@ -89,6 +98,7 @@ export const dmAdapter: ConversationAdapter<ChatInfo> = adapter(
   chatsOf,
   (c) => ({ at: c.chat_created_at, id: c.chat_uuid }),
   mapChatInfoToBaseMessage,
+  "dm",
 )
 
 export const groupAdapter: ConversationAdapter<ChatInfo> = adapter(
@@ -96,6 +106,7 @@ export const groupAdapter: ConversationAdapter<ChatInfo> = adapter(
   chatsOf,
   (c) => ({ at: c.chat_created_at, id: c.chat_uuid }),
   mapChatInfoToBaseMessage,
+  "group",
 )
 
 /** A conversation's adapter. Pure. */

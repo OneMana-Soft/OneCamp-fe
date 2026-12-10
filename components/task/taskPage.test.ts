@@ -5,11 +5,14 @@ import { describe, expect, it } from "vitest"
 // right panel and replace the URL, so the panel's "Open the full page" led
 // back into the panel.
 describe("the full task page", () => {
-  const page = readFileSync("app/app/task/[task-id]/page.tsx", "utf8")
+  // The page's code is components/task/taskRoute.tsx, which the panel's module renders with its own panel
+  // (FLUID-POOL-1: the page is a server file whose client root is the panel's module, taskPageOneRoot.test).
+  const page = readFileSync("components/task/taskRoute.tsx", "utf8")
   const panel = readFileSync("components/rightPanel/taskInfoPanel.tsx", "utf8")
 
   it("is a page on every screen, not a bounce into the panel", () => {
-    expect(page).toMatch(/<TaskInfoPanel[^>]*\bonPage\b/)
+    expect(page).toMatch(/<Panel[^>]*\bonPage\b/)
+    expect(panel).toMatch(/<PanelRoute Panel=\{TaskInfoPanel\} \/>/)
     expect(page).not.toMatch(/openRightPanel|router\.replace/)
   })
 

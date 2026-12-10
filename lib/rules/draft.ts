@@ -1,4 +1,5 @@
 import type { Rule, RuleAction, RuleActionType, RuleCondition, ConditionField, ConditionOp, RuleDraft, RuleTemplate, RuleTrigger, RuleTriggerConfig } from "@/lib/rules/types"
+import { isCellField, rowStepProblem } from "@/lib/rules/rows"
 
 /** A new rule's starting point. */
 export const BLANK_DRAFT: RuleDraft = {
@@ -57,11 +58,10 @@ export const FIELD_LABEL: Record<ConditionField, string> = {
 // the door work came in by or decides it, which the server refuses on any other trigger (arrivalOnly).
 export const ARRIVES = "task_arrived" satisfies RuleTrigger
 /**
- * The doors a rule can test: business/Triage Sources less import, which runs as bulk work that rules
- * never hear (conditions.go refuses it). Their words are lib/work/triage sourceWord's; that file stays
- * as it is, for every byte of it is in the project page's first load (app/firstLoad.test).
+ * The doors a rule can test: business/Triage Sources less import, which rules never hear
+ * (conditions.go). Words: lib/work/triageSources. Every byte here is in /app's first load.
  */
-export const ARRIVAL_DOORS = ["form", "api", "agent", "github", "chat"]
+export const ARRIVAL_DOORS = ["form", "api", "agent", "github", "chat", "mail"]
 /** The longest reason a decline gives (business/Triage MaxReason). */
 export const MAX_REASON = 500
 /** What a rule does, in the order the builder offers it; ask_agent joins where the edition has agents. */
@@ -170,10 +170,17 @@ export function draftProblem(d: RuleDraft): string {
     return "Say how many days before the due date, 0 to 30."
   }
   for (const c of d.conditions.items ?? []) {
+    // A table rule's condition tests a cell, which the builder names by its field (lib/rules/rows).
+    if (isCellField(c.field)) {
+      if (needsValue(c.op) && !(c.value ?? "").trim()) return "Fill in each condition's value."
+      continue
+    }
     if (needsValue(c.op) && !(c.value ?? "").trim()) return `Fill in the ${FIELD_LABEL[c.field].toLowerCase()} condition.`
     if (c.field === "due" && c.op === "within_days" && !/^\d{1,3}$/.test(c.value ?? "")) return "Say the due date's days as a number."
   }
   for (const a of [...d.actions, ...d.else_actions]) {
+    const cells = rowStepProblem(a)
+    if (cells) return cells
     if (a.type === "add_comment" && !(a.text ?? "").trim()) return "Write the comment."
     if (a.type === "notify" && !(a.text ?? "").trim()) return "Write what the notice says."
     if (a.type === "notify" && a.notify === "people" && !(a.user_ids ?? []).length) return "Pick who to tell."

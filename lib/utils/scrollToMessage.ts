@@ -28,14 +28,33 @@ export function highlightMessage(uuid?: string): void {
   }, LIT_MS + FADE_MS)
 }
 
+// A list that holds messages it hasn't drawn (MessageListVirtua mounts the
+// rows that have come on screen, components/message/mountedRows): it goes to
+// one of them and lights it up, and says whether it had it.
+type MessageJumper = (uuid: string) => boolean
+const jumpers = new Set<MessageJumper>()
+
+/** A list's way to messages it holds but hasn't drawn; returns its removal. */
+export function registerMessageJumper(jump: MessageJumper): () => void {
+  jumpers.add(jump)
+  return () => {
+    jumpers.delete(jump)
+  }
+}
+
 // scrollToMessage scrolls the parent message into view and briefly highlights
 // it, when that message is currently rendered in the DOM. It degrades
 // gracefully: if the parent isn't loaded (e.g. older than the loaded window),
-// it's a no-op rather than an error. SSR-safe (guards document).
+// it's a no-op rather than an error. SSR-safe (guards document). A message
+// that is loaded but not drawn (6 Dec 2026: the list mounts the rows that
+// have come on screen) is gone to by the list that holds it.
 export function scrollToMessage(uuid?: string): void {
   if (!uuid || typeof document === "undefined") return
   const el = document.getElementById(messageDomId(uuid))
-  if (!el) return
+  if (!el) {
+    for (const jump of jumpers) if (jump(uuid)) return
+    return
+  }
   el.scrollIntoView({ behavior: "smooth", block: "center" })
   highlightMessage(uuid)
 }

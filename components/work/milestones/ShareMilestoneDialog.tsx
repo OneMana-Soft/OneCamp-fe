@@ -80,7 +80,7 @@ export function ShareMilestoneDialog({
             <p className="text-meta font-medium text-ink-3">Shared with</p>
             {others.map((p) => (
               <div key={p.project_uuid} className="flex min-h-9 items-center justify-between gap-2">
-                <span className="truncate text-ui-sm text-ink-1">{p.project_name}</span>
+                <span className="truncate text-ui-sm text-ink">{p.project_name}</span>
                 <Button variant="ghost" size="sm" className="text-danger-ink" onClick={() => onTakeOff(p.project_uuid)} {...busyWith(running, p.project_uuid)}>
                   Take off
                 </Button>

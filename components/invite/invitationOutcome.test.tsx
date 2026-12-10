@@ -15,7 +15,7 @@ vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: { data: [] }, muta
 
 const { MemberInviteDialog } = await import("./MemberInviteDialog")
 const { AddInvitationDialog } = await import("@/components/admin/AddInvitationDialog")
-const { describeInvitation } = await import("./InvitationOutcome")
+const { describeInvitation } = await import("./invitationWords")
 
 const LINK = "https://team.example.com/signup?token=abc"
 

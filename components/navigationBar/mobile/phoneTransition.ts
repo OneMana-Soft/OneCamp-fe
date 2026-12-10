@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react"
 import { parentPath } from "@/lib/navigation/back"
 
 /**
@@ -71,19 +71,26 @@ export function pageFrames(motion: PhoneMotion): { frames: Keyframe[]; options: 
   }
 }
 
-/** The top bar's title, which enters from x +16 (push) or -16 (pop) and fades; on a tab it only fades. */
+/**
+ * The top bar's title, which enters from x +16 (push) or -16 (pop) and fades; on a tab it only fades.
+ *
+ * The last keyframe leaves opacity out, so the fade ends on the opacity the page gives its title (an implicit
+ * keyframe): 1 where the bar shows it, 0 where a large title holds it back (Channels, DMs, Inbox; app/phone.css).
+ * Ending on 1, the motion outranked that hold: the held title faded in over the large one and went out on the
+ * motion's last frame, and came back only once the page was scrolled (PHONE-HEADER-1, 7 Dec).
+ */
 export function titleFrames(motion: PhoneMotion): { frames: Keyframe[]; options: KeyframeAnimationOptions } | null {
   if (motion === "push" || motion === "pop") {
     const x = motion === "push" ? 16 : -16
     return {
       frames: [
         { transform: `translateX(${x}px)`, opacity: 0 },
-        { transform: "translateX(0)", opacity: 1 },
+        { transform: "translateX(0)" },
       ],
       options: { duration: 240, easing: PUSH_CURVE },
     }
   }
-  if (motion === "tab") return { frames: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 120, easing: "linear" } }
+  if (motion === "tab") return { frames: [{ opacity: 0 }, {}], options: { duration: 120, easing: "linear" } }
   return null
 }
 
@@ -109,8 +116,13 @@ export function browserAnimated(
   return poppedAt - edgeTouchEndedAt >= -50 && poppedAt - edgeTouchEndedAt <= UA_SWIPE_MS
 }
 
+// Whether a route change came from a Back in the last second (performance.now() of its navigate event, or of its
+// popstate where there is no Navigation API; or none).
+const poppedJustNow = (poppedAt: number | null, now: number): boolean => poppedAt !== null && now - poppedAt < 1000
+
 interface NavigateEventLike extends Event {
   hasUAVisualTransition?: boolean
+  navigationType?: string
 }
 
 /**
@@ -141,17 +153,22 @@ export function usePhoneTransition(
       if (edgeStart) edgeTouchEnd.current = performance.now()
       edgeStart = false
     }
+    // A Back is known by its navigate event ("traverse"), which comes before the pop commits. Its popstate comes after
+    // (Next restores the route inside the popstate dispatch, and the route effect below has run by then), so popstate
+    // is read only where there is no Navigation API, in the capture phase.
     const nav = (window as unknown as { navigation?: EventTarget }).navigation
     const onNavigate = (e: Event) => {
-      const v = (e as NavigateEventLike).hasUAVisualTransition
+      const n = e as NavigateEventLike
+      if (n.navigationType === "traverse") popped.current = performance.now()
+      const v = n.hasUAVisualTransition
       uaVisual.current = typeof v === "boolean" ? v : undefined
     }
-    window.addEventListener("popstate", onPop)
+    if (!nav?.addEventListener) window.addEventListener("popstate", onPop, { capture: true })
     window.addEventListener("touchstart", onStart, { passive: true, capture: true })
     window.addEventListener("touchend", onEnd, { passive: true, capture: true })
     nav?.addEventListener?.("navigate", onNavigate)
     return () => {
-      window.removeEventListener("popstate", onPop)
+      window.removeEventListener("popstate", onPop, { capture: true })
       window.removeEventListener("touchstart", onStart, { capture: true })
       window.removeEventListener("touchend", onEnd, { capture: true })
       nav?.removeEventListener?.("navigate", onNavigate)
@@ -167,13 +184,33 @@ export function usePhoneTransition(
     return () => el.removeEventListener("scroll", save)
   }, [scrollerRef])
 
-  useEffect(() => {
+  // A page pushed on starts at the scroller's top, set as it commits: before it
+  // paints, and before the page's own jump to a #card (hooks/useJumpFlash).
+  // Next's scroll on navigate put the page's first element at the scroller's
+  // top, below what sits above the page in it (6px down on Your profile), and a
+  // push with no scroll of the router's kept the scroll of the page left. Only
+  // from a page scrolled down, by the scroll its events kept: the scroller is
+  // never read here. A pop is the effect below's: it lands where you left it.
+  useLayoutEffect(() => {
+    const el = scrollerRef.current
+    const from = prev.current
+    if (!el || from === pathname || window.location.hash) return
+    if (poppedJustNow(popped.current, performance.now())) return
+    if ((scrolls.current.get(from) ?? 0) > 0) el.scrollTop = 0
+  }, [pathname, scrollerRef])
+
+  // The motion starts as the page commits, before it paints, after the reset
+  // above (which reads `prev` first). From a passive effect, a navigation that
+  // committed just before a frame was painted once at full opacity, page and
+  // title, and only the next frame dropped them to the motion's start: a blink
+  // on a DM, a thread, My tasks, Settings (PHONE-HEADER-1, 7 Dec).
+  useLayoutEffect(() => {
     const from = prev.current
     if (from === pathname) return
     prev.current = pathname
     const now = performance.now()
     const poppedAt = popped.current
-    const wasPop = poppedAt !== null && now - poppedAt < 1000
+    const wasPop = poppedJustNow(poppedAt, now)
     popped.current = null
     const skip = wasPop && browserAnimated(uaVisual.current, edgeTouchEnd.current, poppedAt)
     uaVisual.current = undefined

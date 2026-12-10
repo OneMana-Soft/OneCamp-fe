@@ -46,6 +46,23 @@ describe("slices", () => {
     expect(slicesBy(all, "person").map(sliceName)).toEqual(["Nobody", "Ben", "Cy", "Ana"])
   })
 
+  it("keeps the server's rank first for any way it ranks, however busy; a way without ranks stays busiest-first (V-1180)", () => {
+    const ranked = (s: InsightSlice, rank: number): InsightSlice => ({ ...s, rank })
+    const sla = [
+      ranked(slice("sla", "met", "Met", 40), 4),
+      ranked(slice("sla", "", "", 30), 6),
+      ranked(slice("sla", "on_track", "On track", 2, 9), 3),
+      ranked(slice("sla", "breached", "Breached", 1), 1),
+      ranked(slice("sla", "at_risk", "At risk", 0, 3), 2),
+    ]
+    expect(slicesBy(sla, "sla").map(sliceName)).toEqual(["Breached", "At risk", "On track", "Met", "No SLA"])
+    // The client knows no way's order: whatever way carries ranks keeps them.
+    const priority = [ranked(slice("priority", "low", "low", 9), 3), ranked(slice("priority", "high", "high", 1), 1), ranked(slice("priority", "medium", "medium", 5), 2)]
+    expect(slicesBy(priority, "priority").map(sliceName)).toEqual(["High", "Medium", "Low"])
+    const unranked = [slice("priority", "low", "low", 9), slice("priority", "high", "high", 1), slice("priority", "medium", "medium", 5)]
+    expect(slicesBy(unranked, "priority").map(sliceName)).toEqual(["Low", "Medium", "High"])
+  })
+
   it("puts a done task in its slice by its project, person, priority and type, the empty ones too", () => {
     const p = point({ person_uuid: "maya", priority: "high" })
     expect(inSlice(p, { by: "project", key: "q4" })).toBe(true)

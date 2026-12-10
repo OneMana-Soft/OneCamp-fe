@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 let fetched: { data?: unknown; isLoading: boolean } = { isLoading: false }
-vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ ...fetched, mutate: vi.fn() }) }))
+// The pages the reader hosts come from their own key (gcal-7 H4w I).
+let hosting: { data?: unknown; isLoading: boolean; isError?: unknown } = { isLoading: false }
+const hostingMutate = vi.fn()
+vi.mock("@/hooks/useFetch", () => ({
+  useFetch: (key: string) => (key.endsWith("/hosting") ? { ...hosting, mutate: hostingMutate } : { ...fetched, mutate: vi.fn() }),
+}))
+vi.mock("@/hooks/useMyId", () => ({ useMyId: () => "me" }))
 const makeRequest = vi.fn()
 const toast = vi.fn()
 const confirm = vi.fn()
@@ -22,6 +28,8 @@ pinTestClock()
 afterEach(() => {
   cleanup()
   fetched = { isLoading: false }
+  hosting = { isLoading: false }
+  hostingMutate.mockReset()
   makeRequest.mockReset()
   toast.mockReset()
   confirm.mockReset()
@@ -198,5 +206,89 @@ describe("a booking page's own week and dates", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("2026-11-16 has gone by: take it off the page's dates.")
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Office hours")
     expect(makeRequest).toHaveBeenCalledWith(expect.objectContaining({ quiet: true }))
+  })
+})
+
+// gcal-7 H4w I: a member asked to host someone's page accepts or declines it
+// here, and leaves one they host. Only their own rows come; a left one isn't listed.
+describe("the pages a member hosts", () => {
+  const row = (page_id: string, title: string, state: string) => ({ page_id, owner_id: "o1", owner_name: "Sam Rivera", title, slug: page_id, state, invited_at: "2026-11-01T10:00:00Z" })
+  const rows = [row("p1", "Intro call", "invited"), row("p2", "Demo", "accepted"), row("p3", "Old one", "left")]
+  const section = () => document.querySelector("[data-booking-hosting]") as HTMLElement | null
+
+  it("lists them above the reader's own pages, with whose page each is and its state in words", () => {
+    hosting = { data: { data: rows }, isLoading: false }
+    fetched = { data: { data: [page] }, isLoading: false }
+    render(<BookingSettings />)
+    const s = section()!
+    expect(within(s).getByRole("heading", { name: "Pages you host" })).toBeTruthy()
+    expect(s.compareDocumentPosition(document.querySelector("[data-booking-list]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const items = within(s).getAllByRole("listitem")
+    expect(items.map((li) => li.textContent)).toEqual([expect.stringMatching(/Intro call.*Sam Rivera's page.*Invited/), expect.stringMatching(/Demo.*Sam Rivera's page.*Hosting/)])
+    expect(within(items[0]).getByRole("button", { name: "Accept" })).toBeTruthy()
+    expect(within(items[0]).getByRole("button", { name: "Decline" })).toBeTruthy()
+    expect(within(items[1]).getByRole("button", { name: "Leave" })).toBeTruthy()
+  })
+
+  // CR-531 F1: most members host nobody's page, so a heading and a skeleton
+  // drawn while the list loads would vanish again and pull their own list up.
+  it("shows nothing when there are none, nothing while loading, and the shared error when the list fails", () => {
+    hosting = { data: { data: [row("p3", "Old one", "left")] }, isLoading: false }
+    render(<BookingSettings />)
+    expect(section()).toBeNull()
+    cleanup()
+    hosting = { isLoading: true }
+    render(<BookingSettings />)
+    expect(section()).toBeNull()
+    expect(screen.queryByText("Pages you host")).toBeNull()
+    cleanup()
+    hosting = { isLoading: false, isError: new Error("500") }
+    render(<BookingSettings />)
+    expect(within(section()!).getByText("Couldn't load pages you host")).toBeTruthy()
+  })
+
+  it("accepts through the server, and only then shows the page as hosted", async () => {
+    hosting = { data: { data: rows }, isLoading: false }
+    makeRequest.mockResolvedValue({ ok: true })
+    render(<BookingSettings />)
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }))
+    await waitFor(() => expect(hostingMutate).toHaveBeenCalled())
+    expect(makeRequest).toHaveBeenCalledWith(expect.objectContaining({ apiEndpoint: "/event/bookingPages/hosting/accept", payload: { page_id: "p1" }, quiet: true }))
+    const update = hostingMutate.mock.calls[0][0] as (d: { data: typeof rows }) => { data: typeof rows }
+    expect(update({ data: rows }).data.map((r) => r.state)).toEqual(["accepted", "accepted", "left"])
+  })
+
+  it("says a refusal in place, in the server's words, and changes nothing", async () => {
+    hosting = { data: { data: rows }, isLoading: false }
+    makeRequest.mockRejectedValue({ response: { data: { msg: "That page is gone." } } })
+    render(<BookingSettings />)
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }))
+    expect(await within(section()!).findByText("That page is gone.")).toBeTruthy()
+    expect(makeRequest).toHaveBeenCalledWith(expect.objectContaining({ apiEndpoint: "/event/bookingPages/hosting/leave", payload: { page_id: "p1" } }))
+    expect(hostingMutate).not.toHaveBeenCalled()
+  })
+
+  it("asks before leaving a page, and says bookings made stay", async () => {
+    hosting = { data: { data: rows }, isLoading: false }
+    makeRequest.mockResolvedValue({ ok: true })
+    render(<BookingSettings />)
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }))
+    expect(makeRequest).not.toHaveBeenCalled()
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Leave the booking page “Demo”?", description: "Bookings already made with you stay yours.", destructive: true }))
+    await confirm.mock.calls[0][0].onConfirm()
+    expect(makeRequest).toHaveBeenCalledWith(expect.objectContaining({ apiEndpoint: "/event/bookingPages/hosting/leave", payload: { page_id: "p2" }, quiet: true }))
+    const update = hostingMutate.mock.calls[0][0] as (d: { data: typeof rows }) => { data: typeof rows }
+    expect(update({ data: rows }).data.map((r) => r.state)).toEqual(["invited", "left", "left"])
+  })
+})
+
+// UX review A27: a failed read of the pages said "No booking pages yet" to a host with pages.
+describe("a failed read of the booking pages", () => {
+  it("says it failed, with Try again, and never 'No booking pages yet'", () => {
+    fetched = { isLoading: false, isError: new Error("500") } as typeof fetched
+    render(<BookingSettings />)
+    expect(screen.getByText("Couldn't load your booking pages")).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy()
+    expect(screen.queryByText("No booking pages yet")).toBeNull()
   })
 })

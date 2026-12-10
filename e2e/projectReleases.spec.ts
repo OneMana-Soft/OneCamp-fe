@@ -2,6 +2,8 @@ import { expect, test, type Page, type Request, type TestInfo } from "@playwrigh
 
 import { SCHEMES, SCREENS, press, screenUse, type Screen } from "./screens"
 import { SAM, TASK_PANEL_READS, expectEveryCallAnswered, reviewShot, stubBackend, withStatus } from "./stubbedApp"
+import { finger } from "./finger"
+import { browserBack, pressHydrated } from "./inAppHistory"
 
 // A project's Releases tab (P10-1b web; jira-04, linear-36), on a computer
 // (the side sheet) and a phone (the drawer, its actions pinned in its
@@ -97,12 +99,12 @@ const releaseFilterOf = (filters: string | null) => (JSON.parse(filters || "[]")
 async function open(
   page: Page,
   testInfo: TestInfo,
-  { admin = true, empty = false, path, burndownFails = 0, shipRefused }: { admin?: boolean; empty?: boolean; path?: string; burndownFails?: number; shipRefused?: string } = {},
+  { admin = true, empty = false, path, burndownFails = 0, shipRefused, behind = false }: { admin?: boolean; empty?: boolean; path?: string; burndownFails?: number; shipRefused?: string; behind?: boolean } = {},
 ) {
   const state = { list: empty ? [] : releases(admin), posts: [] as string[], bodies: {} as Record<string, unknown>, reads: [] as (string | null)[], field: [R1], burndownReads: [] as string[] }
   const one = (id: string) => state.list.find((r) => r.id === id)
   await stubBackend(page, testInfo, {
-    "/project/projectListByAdminUID": { msg: "ok", data: [project(admin)] },
+    "/project/forNewTask": { msg: "ok", data: [project(admin)] },
     // The list: the project's tasks, or, filtered by release, the tasks in the releases named (here v2.4's).
     [`/project/taskList/${P}`]: (url: URL) => {
       const filters = url.searchParams.get("filters")
@@ -187,9 +189,15 @@ async function open(
     "/task/views": { msg: "ok", data: [] },
     "/user/dm-ai-targets": { msg: "ok", data: [] },
     "/notices": { msg: "ok", data: [] },
+    "/project/overview": { msg: "ok", data: { projects: [{ project_uuid: P, project_name: "Website relaunch", is_admin: admin ? 1 : 0, open: 3, done: 1, overdue: 0, due_soon: 0 }] } },
   })
   await page.addInitScript(() => localStorage.setItem("oc_keys_tip_seen", "1"))
-  await page.goto(path ?? `/app/project/${P}?tab=releases`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+  if (behind) {
+    // A page of the app's own behind the project, for Back to go to: the projects' list, the project from it, its Releases tab.
+    await page.goto("/app/project", { waitUntil: "domcontentloaded", timeout: 120_000 })
+    await pressHydrated(page, page.locator(`a[href="/app/project/${P}"]:visible`).first(), new RegExp(`/app/project/${P}(\\?|$)`))
+    await page.getByRole("tab", { name: "Releases" }).click({ timeout: 60_000 })
+  } else await page.goto(path ?? `/app/project/${P}?tab=releases`, { waitUntil: "domcontentloaded", timeout: 120_000 })
   return state
 }
 
@@ -433,6 +441,95 @@ for (const scheme of SCHEMES) {
         await footerPinned(page, screen, sheet.getByRole("button", { name: "Close" }).last())
         await reviewShot(page, "releases-member", scheme)
         await expectEveryCallAnswered(page)
+      })
+
+      // UX review A19: a release's notes, typed and not saved, went with the sheet. A close with edits asks first
+      // (Escape or the scrim on a computer; the scrim or a swipe down on a phone): Keep editing keeps the notes and
+      // the sheet, the confirm's tap closing nothing under it; Discard closes it, nothing sent.
+      test("notes not saved: a close asks, and Keep editing keeps them", async ({ page }, testInfo) => {
+        test.setTimeout(180_000)
+        await page.addInitScript((t) => localStorage.setItem("ui-theme", t), scheme)
+        const state = await open(page, testInfo)
+        const row = page.locator(`[data-release-row="${R1}"]`)
+        await expect(row).toBeVisible({ timeout: 60_000 })
+        await press(screen, row)
+        const sheet = sheetOf(page)
+        const notes = sheet.getByLabel("Notes")
+        await expect(notes).toBeVisible({ timeout: 30_000 })
+        await notes.fill("Pricing page, shipped.")
+        const ask = page.getByRole("alertdialog", { name: "Discard your unsaved changes to this release?" })
+        const swipeDown = async () => {
+          const box = (await sheet.boundingBox())!
+          const f = await finger(page)
+          const x = box.x + box.width / 2
+          await f.down(x, box.y + 12)
+          for (let i = 1; i <= 8; i++) await f.move(x, box.y + 12 + i * 45)
+          await f.up()
+        }
+        const closes: [string, () => Promise<unknown>][] = screen.hasTouch
+          ? [["the scrim", () => page.locator("[data-vaul-overlay][data-v3-scrim]").first().tap({ position: { x: 195, y: 40 } })], ["a swipe down", swipeDown]]
+          : [["Escape", () => page.keyboard.press("Escape")], ["the scrim", () => page.mouse.click(40, 450)]]
+        for (const [how, close] of closes) {
+          const top = (await sheet.boundingBox())!.y
+          await close()
+          await expect(ask, how).toBeVisible()
+          await expect(ask).toContainText("There's no other copy.")
+          if (how === closes[0][0]) await reviewShot(page, "releases-close-ask", scheme)
+          await press(screen, ask.getByRole("button", { name: "Keep editing" }))
+          await expect(ask).toHaveCount(0)
+          await expect(sheet, how).toBeVisible()
+          // Where it was, not where a swipe let go of it: a refused close left it 360px down,
+          // Notes and Save off the screen (CODE-REVIEWER-893).
+          await expect.poll(async () => Math.round((await sheet.boundingBox())!.y - top), { message: `${how}: the sheet back where it was`, timeout: 3000 }).toBe(0)
+          await expect(notes).toHaveValue("Pricing page, shipped.")
+        }
+        await closes[0][1]()
+        await press(screen, ask.getByRole("button", { name: "Discard", exact: true }))
+        await expect(sheet).toHaveCount(0)
+        expect(state.posts.filter((p) => p.endsWith("/edit"))).toEqual([])
+        await expectEveryCallAnswered(page)
+      })
+
+      // CR-893 / DR-4 (9 Dec): the browser's Back and a move made in code (the command palette's) dropped a release's
+      // notes with no word. Every way out asks now, in the house's words (components/ui/unsavedGuard): Keep
+      // editing keeps the page, its address, the sheet and the notes; Discard goes where the person was going.
+      test("notes not saved: Back and a move from the palette ask first; Keep editing stays, Discard goes", async ({ page }, testInfo) => {
+        test.setTimeout(240_000)
+        await page.addInitScript((t) => localStorage.setItem("ui-theme", t), scheme)
+        const state = await open(page, testInfo, { behind: true })
+        const row = page.locator(`[data-release-row="${R1}"]`)
+        await expect(row).toBeVisible({ timeout: 60_000 })
+        const here = page.url()
+        await press(screen, row)
+        const sheet = sheetOf(page)
+        const notes = sheet.getByLabel("Notes")
+        await expect(notes).toBeVisible({ timeout: 30_000 })
+        await notes.fill("Pricing page, shipped.")
+        const ask = page.getByRole("alertdialog", { name: "Discard your unsaved changes to this release?" })
+        const kept = async (how: string) => {
+          await expect(ask, how).toBeVisible()
+          await expect(ask).toContainText("There's no other copy.")
+          if (how === "Back") await reviewShot(page, "releases-back-ask", scheme)
+          await press(screen, ask.getByRole("button", { name: "Keep editing" }))
+          await expect(ask).toHaveCount(0)
+          await expect(page, how).toHaveURL(here)
+          await expect(sheet, how).toBeVisible()
+          await expect(notes, how).toHaveValue("Pricing page, shipped.")
+        }
+        await browserBack(page)
+        await kept("Back")
+        await page.keyboard.press("ControlOrMeta+k")
+        const palette = page.getByRole("dialog", { name: "Search, jump, or ask" })
+        await expect(palette).toBeVisible({ timeout: 30_000 })
+        await palette.locator("[cmdk-input]").fill("Home")
+        await press(screen, palette.locator("[cmdk-item]").filter({ hasText: /^Home/ }).first())
+        await kept("the palette's Home")
+        await browserBack(page)
+        await expect(ask).toBeVisible()
+        await press(screen, ask.getByRole("button", { name: "Discard", exact: true }))
+        await expect(page).toHaveURL(/\/app\/project$/)
+        await expect(sheet).toHaveCount(0)
+        expect(state.posts.filter((p) => p.endsWith("/edit"))).toEqual([])
       })
 
       test("no releases yet: what a release is, and New release", async ({ page }, testInfo) => {

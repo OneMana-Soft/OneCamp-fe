@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest"
 const ROOT = join(__dirname, "..", "..")
 const DIRS = ["components/table", "components/guest", "app/app/tables"]
 // What asks a table's AI for something.
-const ASKS_AI = /\b(fillTableAIColumn|generateTable)\s*\(/
+const ASKS_AI = /\b(fillTableAIColumn|generateTable|assistFormula)\s*\(/
 
 function sources(dir: string, acc: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -26,7 +26,8 @@ const askers = DIRS.flatMap((d) => sources(join(ROOT, d))).filter((f) => ASKS_AI
 
 describe("tables' AI entry points", () => {
   // The column menu's Fill with AI ships in both editions; the record's Fill
-  // again and the list's Generate in the AI edition.
+  // again, the list's Generate and the formula editor's Write and Fix
+  // (FormulaAssist) in the AI edition.
   it("are found, the column menu's among them", () => {
     // Its pages are a chunk of their own (columnMenu/ColumnMenuBody).
     expect(askers.map((f) => f.slice(ROOT.length + 1))).toContain("components/table/columnMenu/ColumnMenuBody.tsx")

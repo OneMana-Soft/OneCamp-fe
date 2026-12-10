@@ -5,7 +5,9 @@ import { useDispatch, useSelector } from "react-redux"
 import { DateRange } from "react-day-picker"
 import { subDays } from "date-fns"
 import { cn } from "@/lib/utils/helpers/cn"
-import { useFetch } from "@/hooks/useFetch"
+import { useFetch, useFetchOnlyOnce } from "@/hooks/useFetch"
+import { GetEndpointUrl } from "@/services/endPoints"
+import type { UserProfileInterface } from "@/types/user"
 import { useMedia } from "@/context/MediaQueryContext"
 import { openUI } from "@/store/slice/uiSlice"
 import type { RecordingPlayerInterface } from "@/types/recordingPlayer"
@@ -19,10 +21,12 @@ import { VirtualInfiniteScroll } from "@/components/list/virtualInfiniteScroll"
 import { RecordingListRecording } from "@/components/recording/recordingListRecording"
 import type { RecordingInfoInterface, RecordingPaginationResRaw } from "@/types/recording"
 import { recordingFileName } from "@/lib/calls/recordingFileName"
+import { shortDateTime } from "@/lib/utils/date/shortDate"
 import { playerUrls, refOfRecording } from "@/lib/calls/playerUrls"
 import type { ConversationCallRef } from "@/lib/calls/boardCall"
 import type { CallMoment } from "@/lib/calls/callMoment"
 import { MomentLink } from "@/components/recording/useMomentLink"
+import { mayChangeRecording } from "@/components/recording/recordingState"
 
 const PAGE_SIZE = 20
 
@@ -41,6 +45,8 @@ export interface RecordingsViewProps {
     subtitle: string
     /** Removes one on the server; offered only when given. */
     onDelete?: (egressId: string) => Promise<void>
+    /** Brings a deleted one back on the server, by the place's own restore route: a delete then offers Undo. */
+    onRestore?: (egressId: string) => Promise<unknown>
     currentUserId?: string
 }
 
@@ -83,7 +89,7 @@ function SpotRecording() {
  * green tile, a centred 45vw list, a generic skeleton and an empty state in
  * the middle of the screen.
  */
-export function RecordingsView({ listUrl, pick = fromData, call, subtitle, onDelete, currentUserId }: RecordingsViewProps) {
+export function RecordingsView({ listUrl, pick = fromData, call, subtitle, onDelete, onRestore, currentUserId }: RecordingsViewProps) {
     const [range, setRange] = useState<DateRange | undefined>({ from: subDays(new Date(), 30), to: new Date() })
     const [pageIndex, setPageIndex] = useState(0)
     const [all, setAll] = useState<RecordingInfoInterface[]>([])
@@ -115,6 +121,19 @@ export function RecordingsView({ listUrl, pick = fromData, call, subtitle, onDel
         if (!isLoading && hasMore) setPageIndex((p) => p + 1)
     }, [isLoading, hasMore])
 
+    // Delete, the Undo after it and a transcript line's pencil, as the server allows them (UXA6 item 4): in a
+    // direct conversation only to the person who started the recording or a workspace admin (recordingState).
+    // Read as the rows read it, not by hooks/useMyId: that module on these pages re-cut three lazy chunks of the
+    // build around it (size3, 8 Dec: +25 KB gz of date pickers copied into them).
+    const self = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile).data?.data
+    const admin = !!self?.user_is_admin
+    const selfId = currentUserId || self?.user_uuid || ""
+    const direct = call?.kind === "dm"
+    const mayChange = useCallback(
+        (rec?: RecordingInfoInterface) => !!onDelete && mayChangeRecording(rec, { direct, selfId, admin }),
+        [onDelete, direct, selfId, admin],
+    )
+
     const openedHere = useRef("")
     // The one way the player opens here: a row's click, and a call's moment from the page's address (zoom-13).
     const open = (egressId: string, { rec, startAtMs, media = true }: { rec?: RecordingInfoInterface; startAtMs?: number; media?: boolean } = {}) => {
@@ -134,7 +153,7 @@ export function RecordingsView({ listUrl, pick = fromData, call, subtitle, onDel
                     fileName: rec ? recordingFileName(rec.recording_stared_at) : "",
                     recordedAt: rec?.recording_stared_at ?? "",
                     status: media ? rec?.recording_status : "transcript_only",
-                    mayDelete: !!onDelete,
+                    mayDelete: mayChange(rec),
                     ...(startAtMs === undefined ? {} : { startAtMs }),
                 },
             }),
@@ -142,26 +161,49 @@ export function RecordingsView({ listUrl, pick = fromData, call, subtitle, onDel
     }
     // A link opens the player before the place's rights answer (a channel's admin flag): the player this page
     // opened takes the place's Delete as it comes, so its lines offer what that right gives (zoom-05).
-    const mayDelete = !!onDelete
+    // In a direct conversation the right is the recording's own, so it comes with its row.
     const playing = useSelector((s: { ui: { recordingPlayer?: { isOpen: boolean; data: RecordingPlayerInterface | null } } }) => s.ui.recordingPlayer)
     useEffect(() => {
         const shown = playing?.data
-        if (!playing?.isOpen || !shown || shown.egressId !== openedHere.current || !!shown.mayDelete === mayDelete) return
+        if (!playing?.isOpen || !shown || shown.egressId !== openedHere.current) return
+        const mayDelete = mayChange(all.find((r) => r.recording_egress_id === shown.egressId))
+        if (!!shown.mayDelete === mayDelete) return
         dispatch(openUI({ key: "recordingPlayer", data: { ...shown, mayDelete } }))
-    }, [playing, mayDelete, dispatch])
+    }, [playing, mayChange, all, dispatch])
 
     const openMoment = (m: CallMoment) => {
         open(m.recording, { rec: all.find((r) => r.recording_egress_id === m.recording), startAtMs: m.atMs, media: m.media })
     }
 
+    // A recording is a meeting everyone here can lose, deleted from a trash
+    // icon beside Play: the delete offers Undo, as the calendar's does (UX
+    // review A20), which brings it back where it was in the list. The Undo's
+    // code loads with the delete, so no recordings page ships it first.
     const remove = onDelete
         ? async (egressId: string) => {
+              const at = all.findIndex((r) => r.recording_egress_id === egressId)
+              const rec = all[at]
               try {
                   await onDelete(egressId)
                   setAll((prev) => prev.filter((r) => r.recording_egress_id !== egressId))
               } catch {
-                  // The request layer says why.
+                  return // The request layer says why.
               }
+              if (!onRestore || !rec) return
+              // The toast names it as its row does, by its own when
+              // (recordingListRecording), as the calendar's Undo names its
+              // row (eventInfoPanel): never the file's name, which no row
+              // shows (DESIGN-REVIEWER-2). A start that can't be read leaves
+              // it unnamed, as the row's when is then empty.
+              const started = new Date(rec.recording_stared_at)
+              const name = Number.isNaN(started.getTime()) ? "" : shortDateTime(started)
+              void import("@/services/restoreService").then(({ deletedTitle, offerUndo, restoreBy }) =>
+                  offerUndo(name ? deletedTitle(name, "recording") : "Deleted recording", () =>
+                      restoreBy(() => onRestore(egressId)).then(() =>
+                          setAll((prev) => (prev.some((r) => r.recording_egress_id === egressId) ? prev : [...prev.slice(0, at), rec, ...prev.slice(at)])),
+                      ),
+                  ),
+              )
           }
         : undefined
 
@@ -199,7 +241,7 @@ export function RecordingsView({ listUrl, pick = fromData, call, subtitle, onDel
                                             {group}
                                         </div>
                                     ) : null}
-                                    <RecordingListRecording recordingInfo={rec} currentUserId={currentUserId} onOpen={() => open(rec.recording_egress_id, { rec })} onDelete={remove} />
+                                    <RecordingListRecording recordingInfo={rec} currentUserId={currentUserId} onOpen={() => open(rec.recording_egress_id, { rec })} onDelete={mayChange(rec) ? remove : undefined} />
                                 </div>
                             )
                         }}

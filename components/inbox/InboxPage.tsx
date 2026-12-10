@@ -36,6 +36,8 @@ import { cn } from "@/lib/utils/helpers/cn"
 import { openUI } from "@/store/slice/uiSlice"
 import { startConnect } from "@/services/connectorService"
 import { taskFromEmail } from "@/lib/task/emailToTask"
+import { lazyPart } from "@/lib/lazy/lazyPart"
+import type { MailRequestProps } from "@/components/customers/MailRequestButton"
 import {
   getInbox,
   getInboxThread,
@@ -56,6 +58,10 @@ import { useModEnter } from "@/hooks/useModKey"
 import { onEscape } from "@/lib/keys/onEscape"
 import { foldedAtStart, inboxKeyAction, senderAddress, splitQuoted, threadByline } from "@/components/inbox/inboxParts"
 import { SaysLoadFailure } from "@/lib/http/loadFailure"
+
+// Add as a request (linear-25): a member's button, in a part of its own fetched once a conversation is open, so
+// Mail's first load carries none of it (components/customers/MailRequestButton).
+const requestButton = lazyPart<MailRequestProps>(() => import("@/components/customers/MailRequestButton").then((m) => m.default))
 
 function htmlText(html: string): string {
   if (typeof document === "undefined") return ""
@@ -174,6 +180,14 @@ export default function InboxPage() {
     }
   }, [handledAsConnection])
 
+  // A request's way back to its mail (/app/mail?thread=<id>): the conversation opens with the page.
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get("thread")
+    if (asked) void open(asked)
+    // Once, as the page opens: later moves are the page's own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const summarize = useCallback(async () => {
     if (!openId || !aiAvailable) return
     const seq = openSeq.current
@@ -195,6 +209,12 @@ export default function InboxPage() {
     const { draft, source } = taskFromEmail(thread.subject, last ? senderName(last.from) : "", text, thread.gmail_url)
     dispatch(openUI({ key: "createTask", data: { draft, source } }))
   }, [thread, summary, dispatch])
+
+  // Add as a request (linear-25): what a customer wrote, kept on a task; the mail's way back is its owner's alone.
+  const requestQuote = useCallback(() => {
+    const last = thread?.messages[thread.messages.length - 1]
+    return summary || (last ? htmlText(last.body) : "")
+  }, [thread, summary])
 
   const send = async () => {
     if (!openId || !reply.trim()) return
@@ -488,6 +508,7 @@ export default function InboxPage() {
               <Button variant="secondary" size="sm" onClick={makeTask} disabled={!thread} title="Make a task (T)">
                 <CircleCheck className="size-3.5" /> Make a task
               </Button>
+              {thread && <requestButton.Part thread={thread.id} quote={requestQuote} />}
               {thread && (
                 <Button asChild variant="ghost" size="icon-sm">
                   <a href={thread.gmail_url} target="_blank" rel="noopener noreferrer" aria-label="Open in Gmail" title="Open in Gmail (O)">

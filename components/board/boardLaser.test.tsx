@@ -46,7 +46,7 @@ function board() {
 
 const ANN = { id: "u-ann", name: "Ann Lee" }
 const laser = (x: number, y: number, button: "down" | "up" = "down"): PointerUpdate => ({ pointer: { x, y, tool: "laser" }, button })
-const API = { getAppState: () => ({ scrollX: 10, scrollY: 20, zoom: { value: 2 } }), onScrollChange: () => () => {} }
+const API = { getAppState: () => ({ scrollX: 10, scrollY: 20, zoom: { value: 2 } }), onScrollChange: () => () => {}, onChange: () => () => {}, getSceneElements: () => [] }
 
 let a: ReturnType<typeof board>["a"]
 let b: ReturnType<typeof board>["b"]

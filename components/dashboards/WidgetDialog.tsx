@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ErrorState } from "@/components/ui/error-state"
 import { useGoals } from "@/hooks/useGoals"
 import { useProjectsOverview } from "@/hooks/useProjectsOverview"
 import { useTaskViews } from "@/hooks/useTaskViews"
@@ -43,8 +44,10 @@ const ALL = "all"
 
 /** The goal picker: the goals the reader may see, open ones. */
 function GoalPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const { goals, isLoading } = useGoals()
+  const { goals, isLoading, isError, refresh } = useGoals()
   const open = (goals ?? []).filter((g) => g.status === "open" || g.id === value)
+  // A failed read of the goals, said with Try again: "No open goals" said there were none (UX review A27).
+  if (isError && !goals) return <ErrorState compact subject="goals" onRetry={() => void refresh()} />
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger id="widget-goal" aria-label="Goal">
@@ -84,8 +87,8 @@ function ProjectPick({ value, onChange }: { value: string; onChange: (v: string)
 /** The saved view picker: the reader's views of a list (My Tasks or a project's; a project's dashboard, that project's alone). */
 function ViewPick({ project, list, onList, value, onChange }: { project?: string; list: string; onList: (scope: string) => void; value: string; onChange: (id: string) => void }) {
   const { projects } = useProjectsOverview()
-  const { views, isLoading } = useTaskViews(project ? taskViewScope(project) : list, true)
-  const none = !isLoading && views.length === 0
+  const { views, isLoading, isError, refresh } = useTaskViews(project ? taskViewScope(project) : list, true)
+  const none = !isLoading && !isError && views.length === 0
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {!project && (
@@ -114,6 +117,10 @@ function ViewPick({ project, list, onList, value, onChange }: { project?: string
       )}
       <div className="grid gap-1.5">
         <Label htmlFor="widget-view">Saved view</Label>
+        {isError ? (
+          // A failed read of the list's views, said with Try again: "No saved views in this list yet." said there were none.
+          <ErrorState compact subject="the saved views" onRetry={() => void refresh()} />
+        ) : (
         <Select value={value} onValueChange={onChange} disabled={none}>
           <SelectTrigger id="widget-view" aria-label="Saved view">
             <SelectValue placeholder={isLoading ? "Loading views…" : none ? "None yet" : "Pick a view"} />
@@ -126,6 +133,7 @@ function ViewPick({ project, list, onList, value, onChange }: { project?: string
             ))}
           </SelectContent>
         </Select>
+        )}
         {none && <p className="text-xs text-ink-2">No saved views in this list yet. Save one from its Display menu.</p>}
       </div>
     </div>
@@ -410,7 +418,7 @@ export function WidgetDialog({
           </div>
         </form>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button type="submit" form="widget-form" disabled={!ready} busy={busy}>

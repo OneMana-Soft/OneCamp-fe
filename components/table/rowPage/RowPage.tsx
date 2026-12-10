@@ -10,7 +10,10 @@
  * - The record reads it with the row (GET /tables/{id}/rows/{rowId}/page):
  *   its doc and saved body, which show at once, before the live copy syncs.
  * - A row with no page offers one to someone who may write in it: "Write a
- *   page" makes it (POST) and puts the cursor in it. Anyone else sees nothing.
+ *   page" makes it (POST) and puts the cursor in it. Anyone else sees nothing:
+ *   a reader at "view" or "comment" (the server caps a row its table's edit
+ *   rules leave to others at comment, V-1518), and a row its record rests
+ *   (`rests`: the record knows a rule's lock before an older read does).
  * - The editor is a chunk of its own (RowPageEditor), loaded only for a row
  *   that has a page or is being given one, never with the grid or the record.
  */
@@ -37,9 +40,11 @@ export interface RowPageProps {
   rowId: string
   /** The page the row says it has (row.page); the record's read says it too. */
   page?: string
+  /** The record rests the row for its reader, as it rests its fields (RecordPanel): no page is offered, as the server would refuse one. */
+  rests?: boolean
 }
 
-export default function RowPage({ tableId, rowId, page }: RowPageProps) {
+export default function RowPage({ tableId, rowId, page, rests = false }: RowPageProps) {
   const { toast } = useToast()
   const read = useFetch<{ data?: RowPageInfo }>(rowPagePath(tableId, rowId), undefined, undefined, OWN_ERRORS)
   const info = read.data?.data
@@ -97,7 +102,7 @@ export default function RowPage({ tableId, rowId, page }: RowPageProps) {
       </section>
     )
   }
-  if (info.level !== "edit") return null
+  if (info.level !== "edit" || rests) return null
   return (
     <section aria-label="Page" className="mt-6" data-row-page="">
       <button

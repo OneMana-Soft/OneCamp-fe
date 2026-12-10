@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page, type TestInfo } from "@playwrigh
 
 import { animationsSettled } from "./settled"
 import { reviewShot, SAM, stubBackend, withStatus } from "./stubbedApp"
+import { toast } from "./toasts"
 
 // gcal-new-task-blocks (B1): time on the grid for a task. A block is drawn
 // with its task's glyph and in its project's hue; a task in the all-day lane
@@ -477,9 +478,9 @@ test.describe("the Tasks list's other cases at 1280", () => {
     await expect.poll(() => posted.length, { timeout: 15_000 }).toBe(1)
     const body = posted[0] as { kind: string; task_uuid: string; start: { at: string }; end: { at: string } }
     expect([body.kind, body.task_uuid, new Date(body.start.at).getHours(), (Date.parse(body.end.at) - Date.parse(body.start.at)) / 60000]).toEqual(["task_block", "t-plan", 11, 45])
-    await expect(page.getByText("Couldn't create the event")).toHaveCount(1)
+    await expect(toast(page, "Couldn't create the event")).toHaveCount(1)
     await page.waitForTimeout(1_500)
-    await expect(page.getByText("Couldn't create the event")).toHaveCount(1)
+    await expect(toast(page, "Couldn't create the event")).toHaveCount(1)
   })
 })
 

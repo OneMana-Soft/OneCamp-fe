@@ -1,6 +1,5 @@
-import { withinParam, type SearchWithin } from "@/lib/search/within";
+import type { SearchWithin } from "@/lib/search/within";
 import { PostEndpointUrl } from "@/services/endPoints";
-import { SearchGet } from "@/services/endpoints/search";
 import { usePost } from "@/hooks/usePost";
 import { useCallback } from "react";
 import axiosInstance from "@/lib/axiosInstance";
@@ -53,10 +52,40 @@ export interface SearchTranscriptHit {
     deleted_date?: number;
 }
 
+/**
+ * A table as search finds it (the backend's tables index, written from the
+ * tables' store; business/DataTable searchEntries.go): only one its reader may
+ * open.
+ */
+export interface SearchTableHit {
+    table_uuid: string;
+    table_name?: string;
+    table_description?: string;
+    table_icon?: string;
+    created_date?: number;
+    updated_date?: number;
+}
+
+/**
+ * A table's row as search finds it: its title is its table's naming field
+ * (the primary field) and its table's name as they are now, both named on
+ * each page by the server; only a row its reader may open.
+ */
+export interface SearchRowHit {
+    row_uuid: string;
+    row_table_id: string;
+    row_title?: string;
+    row_table_name?: string;
+    created_date?: number;
+    updated_date?: number;
+}
+
 export interface SearchResult {
-    type: "chat" | "post" | "comment" | "attachment" | "doc" | "board" | "task" | "user" | "project" | "channel" | "team" | "event" | "transcript";
+    type: "chat" | "post" | "comment" | "attachment" | "doc" | "board" | "task" | "user" | "project" | "channel" | "team" | "event" | "transcript" | "table" | "row";
     event?: SearchEventHit;
     transcript?: SearchTranscriptHit;
+    table?: SearchTableHit;
+    row?: SearchRowHit;
     chat?: any;
     post?: any;
     comment?: any;
@@ -94,24 +123,38 @@ export const useGlobalSearch = ({ quiet = false }: { quiet?: boolean } = {}) => 
     return { search, isSubmitting };
 };
 
+/** The search's one address: what is searched goes in the body (searchBody). */
+export const SEARCH_PATH = PostEndpointUrl.GlobalSearch;
+
 /**
- * The search request for a query. The query is a path segment, so it is
- * encoded: unencoded, "#engineering" was cut at the "#" and answered 404,
- * "a/b" was a route that doesn't exist, and "50%" failed before it was sent.
+ * A search as the server reads it (GlobalSearchInfo): the words, the page
+ * after a cursor, and at most one conversation (QA F-15), by its kind. In the
+ * body of a POST to the one address (fluid-13): the words in the address made
+ * each text a new URL, and a new URL cost the browser a CORS preflight before
+ * the search could leave. The one address's preflight is asked once and kept.
  */
-export const GlobalSearchGet = (searchText: string, within?: SearchWithin | null) => {
-    const path = `${SearchGet.GlobalSearch}${encodeURIComponent(searchText.trim())}`;
-    // In one conversation, when the search came from its header (QA F-15).
-    return within ? `${path}?${withinParam(within)}` : path;
+export const searchBody = (searchText: string, within?: SearchWithin | null, after?: string) => ({
+    global_search_text: searchText.trim(),
+    ...(after ? { after } : {}),
+    ...(within ? { [within.kind]: within.id } : {}),
+});
+
+/**
+ * The search as useFetch reads it: the POST of its body to the one address, and the key SWR keeps its answer under,
+ * the body in it (useFetch keys a read by its URL unless its caller names the key), so each text is its own answer.
+ */
+export const searchRead = (searchText: string, within?: SearchWithin | null) => {
+    const data = searchBody(searchText, within);
+    return { key: `${SEARCH_PATH} ${JSON.stringify(data)}`, config: { method: "post", data } as const };
 };
 
 /**
  * The page of a search after the cursor a page answered with (its next), for
  * "Show more": the server asks the index for the hits after that page's last.
+ * As the search page's (lib/search/queryApi): no toast, Show more stays.
  */
 export async function fetchSearchPage(searchText: string, after: string, within?: SearchWithin | null): Promise<SearchResponse> {
-    const scope = within ? `&${withinParam(within)}` : "";
-    const res = await axiosInstance.get(`${GlobalSearchGet(searchText)}?after=${encodeURIComponent(after)}${scope}`);
+    const res = await axiosInstance.post(SEARCH_PATH, searchBody(searchText, within, after), { suppressErrorToast: true });
     const data = res.data?.data ?? {};
     return { page: data.page ?? [], has_more: !!data.has_more, next: data.next };
 }

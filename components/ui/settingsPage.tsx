@@ -42,6 +42,13 @@ export function PageFrameHeader({
   breadcrumb?: { label: string; href?: string }[]
   className?: string
 }) {
+  // Opened from a menu row (leaveForPage), the page starts with focus on its
+  // heading, after the first paint: focus() recalculates style.
+  const h1 = React.useRef<HTMLHeadingElement>(null)
+  React.useEffect(() => {
+    const f = requestAnimationFrame(() => setTimeout(() => h1.current?.dispatchEvent(new Event("pagearrive"))))
+    return () => cancelAnimationFrame(f)
+  }, [])
   return (
     <header data-page-header="" className={cn("mb-8", className)}>
       {breadcrumb && breadcrumb.length > 0 && (
@@ -74,7 +81,7 @@ export function PageFrameHeader({
             the actions come after the line, which they answer. */}
         <div className="flex min-w-0 flex-1 flex-col">
           <div data-page-title-row="" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-sm:order-2 sm:min-h-9">
-            <h1 className="min-w-0 flex-1 text-title-1 text-foreground text-balance max-sm:sr-only">{title}</h1>
+            <h1 ref={h1} tabIndex={-1} className="min-w-0 flex-1 text-title-1 text-foreground text-balance outline-none max-sm:sr-only">{title}</h1>
             {actions && (
               <div data-page-actions="" className="flex shrink-0 flex-wrap items-center gap-2 max-sm:mt-3">
                 {actions}

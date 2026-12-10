@@ -1,5 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { act, cleanup, render, screen } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { normalizeChartSpec } from "@/lib/utils/chartSpec"
 
 // An answer's chart is a chunk of its own (MarkdownMessage's lazy parts, 17 Oct
 // 2026). Its code is fetched as soon as the answer opens a ```chart fence, so it
@@ -13,6 +15,14 @@ const OPENING = 'Open tickets by day.\n```chart\n{"type": "bar", "title": "Open'
 const WHOLE = `Open tickets by day.\n\`\`\`chart\n${SPEC}\n\`\`\`\nThey rose.`
 
 const FakeChart = ({ chart }: { chart: { title?: string } }) => <svg role="img" aria-label={chart.title} />
+// The chart's chunk reads the fence's spec too (V-1303): SvgChart's module hands
+// MarkdownMessage its SpecChart, here the real spec reader before a fake chart,
+// or the fallback when the spec is no chart.
+const FakeSpecChart = ({ spec, fallback }: { spec: unknown; fallback?: ReactNode }) => {
+  const chart = normalizeChartSpec(spec)
+  return chart ? <FakeChart chart={chart} /> : <>{fallback}</>
+}
+const chartModule = () => ({ default: FakeChart, SpecChart: FakeSpecChart })
 
 // Loaded once before any test's clock runs (lib/testing/inTestImportsGuard):
 // each test then runs a fresh copy of it, under its own mock of the chart.
@@ -37,7 +47,7 @@ describe("an answer's chart", () => {
     const fetched = vi.fn()
     vi.doMock("@/components/charts/SvgChart", () => {
       fetched()
-      return { default: FakeChart }
+      return chartModule()
     })
     const MarkdownMessage = await freshMarkdown()
     const view = render(<MarkdownMessage content={OPENING} />)
@@ -64,5 +74,17 @@ describe("an answer's chart", () => {
     expect(view.container.textContent).toContain("Open tickets by day.")
     expect(view.container.textContent).toContain("They rose.")
     expect(view.container.textContent).not.toContain("```")
+  })
+
+  it("whose spec isn't a chart draws as its plain code block once the chart's code is in", async () => {
+    vi.doMock("@/components/charts/SvgChart", chartModule)
+    const MarkdownMessage = await freshMarkdown()
+    const view = render(<MarkdownMessage content={"Open tickets by day.\n```chart\nnot a chart\n```\nThey rose."} />)
+    await act(async () => {})
+    expect(screen.queryByRole("img")).toBeNull()
+    expect(view.container.querySelector("[data-block-room]")).toBeNull()
+    expect(view.container.querySelector("[data-block-failed]")).toBeNull()
+    expect(view.container.textContent).toContain("not a chart")
+    expect(view.container.textContent).toContain("They rose.")
   })
 })

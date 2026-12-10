@@ -27,7 +27,7 @@ const nameOf = (t: unknown): string =>
   typeof t === "function" ? (t as Named).displayName || t.name || "?" : t && typeof t === "object" ? nameOf((t as Named).type || (t as Named).render) : "?"
 
 // `names`: every name counted since this file loaded; reset() leaves it.
-const seen = { fibers: 0, byName: {} as Record<string, number>, names: new Set<string>(), joined: 0, missed: undefined as unknown }
+const seen = { commits: 0, idle: 0, fibers: 0, byName: {} as Record<string, number>, names: new Set<string>(), joined: 0, missed: undefined as unknown }
 
 // A fiber new in this commit (no alternate) rendered; one kept rendered if it did work.
 function walk(next: Fiber, prev: Fiber | null) {
@@ -56,8 +56,11 @@ const renderers = new Map<number, unknown>()
   // React drops what its hook throws, so a commit the walk couldn't count is
   // kept and thrown by the count: a budget can't pass on a short count.
   onCommitFiberRoot(_id: number, root: { current: Fiber }) {
+    seen.commits++
+    const before = seen.fibers
     try {
       walk(root.current, root.current.alternate)
+      if (seen.fibers === before) seen.idle++
     } catch (e) {
       seen.missed ??= e
     }
@@ -70,6 +73,8 @@ const renderers = new Map<number, unknown>()
 export const renders = {
   /** Starts the count again from zero. */
   reset() {
+    seen.commits = 0
+    seen.idle = 0
     seen.fibers = 0
     seen.byName = {}
     seen.missed = undefined
@@ -79,6 +84,24 @@ export const renders = {
     if (!seen.joined) throw new Error("React DOM loaded before lib/testing/reactRenders: import it first")
     if (seen.missed !== undefined) throw new Error("lib/testing/reactRenders couldn't count a commit", { cause: seen.missed })
     return seen.fibers
+  },
+  /**
+   * React's commits since the last reset, as the harness counts them
+   * (scripts/fluidity/lib.mjs: every commit, one where no component did work
+   * included), checked as `count` is.
+   */
+  get commits(): number {
+    void renders.count
+    return seen.commits
+  },
+  /**
+   * Commits since the last reset where no component did work: a component
+   * woken and given nothing new, so it drew nothing, at the price of a commit
+   * (checked as `count` is).
+   */
+  get idle(): number {
+    void renders.count
+    return seen.idle
   },
   /**
    * How often components of this name rendered since the last reset (checked as

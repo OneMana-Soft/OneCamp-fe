@@ -6,6 +6,7 @@ import { TablesGet, TablesPost } from "@/services/endpoints/tables"
 import type { RowQueryAnswers, RowSpec } from "@/lib/tables/query"
 import type { GroupCount, QuerySummaries } from "@/lib/querySpec/types"
 import type { RelationTarget } from "@/lib/fieldTypes/types"
+import type { TableEditRules } from "@/lib/tables/editLocks"
 
 // Tables client: a first-class, Notion-style structured-data entity. A table
 // has fields (columns), rows, and saved views (grid/board/calendar). All
@@ -139,6 +140,8 @@ export interface TableRow {
   updated_by?: string | null
   /** How many comments the row's open threads hold (a member's read alone; none when there are none). */
   comments?: number
+  /** How many of those are on each cell, by field id (the grid's mark on a commented cell); the row's own threads are in comments alone. */
+  cell_comments?: Record<string, number>
   /** The row's page, the doc it hosts, once someone has written in it (a member's read alone). */
   page?: string
   /** A write's answer alone (a create, a patch, a link change): the change set it stored, null when it changed nothing (V-360); none from a server before it. */
@@ -149,12 +152,14 @@ export interface TableRow {
  * A row's page as its record reads it (GET /tables/{id}/rows/{rowId}/page):
  * the doc it hosts and its saved body, which the editor shows until its live
  * copy syncs (no doc_uuid while the row has none), and what the person may do
- * with it: read it, or write in it and make it.
+ * with it: read it; read it where a row rule leaves the row to others
+ * (comment, V-1518: its live session reads only, as the row's comments are
+ * its own); or write in it and make it.
  */
 export interface RowPage {
   doc_uuid?: string
   body?: string
-  level: "view" | "edit"
+  level: "view" | "comment" | "edit"
 }
 
 /** The address a row's page is read and made at. */
@@ -184,6 +189,8 @@ export interface DataTable {
   created_by: string
   created_at: string
   updated_at: string
+  /** Whether the reader manages it (moves, renames, deletes): sent by the tables list and a base's home only. */
+  can_manage?: boolean
 }
 
 /** A person chosen to edit a table's rows (V-170). */
@@ -213,6 +220,8 @@ export interface TableBundle {
   can_edit?: boolean
   /** Who edits the table's rows, for its managers only (V-170). */
   editing?: TableEditing
+  /** Its edit rules (none when unset). */
+  edit_rules?: TableEditRules
   mqtt_topic: string
   /** Who is on the table, and where (tables A7). */
   presence_topic?: string

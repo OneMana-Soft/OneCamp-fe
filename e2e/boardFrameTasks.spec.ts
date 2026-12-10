@@ -45,7 +45,7 @@ async function open(browser: Browser, device: keyof typeof DEVICES) {
     collab,
     fixtures: [
       ...boardFixtures([board], USERS.sam, USERS.sam),
-      [/\/project\/projectListByAdminUID$/, { msg: "ok", data: [PROJECT] }],
+      [/\/project\/forNewTask$/, { msg: "ok", data: [PROJECT] }],
       [
         /\/task\/createTasks$/,
         (_path: string, _url: URL, req: Request) => {

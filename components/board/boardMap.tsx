@@ -25,6 +25,7 @@ import { ZOOM_CLUSTER, useExcalidrawPart } from "@/components/board/excalidrawPa
 import { MapIcon } from "lucide-react"
 import { cn } from "@/lib/utils/helpers/cn"
 import { centreOn } from "@/lib/board/hereNow"
+import { jumpToCamera, moveCamera } from "@/lib/board/cameraJump"
 import { fromMap, mapFrame, shownBox, toMap, type MapFrame } from "@/lib/board/boardMap"
 import { drawnBox } from "@/lib/board/scene"
 
@@ -103,9 +104,12 @@ export function BoardMap({ api, host }: { api: ExcalidrawImperativeAPI; host: HT
     if (!open) painted.current = null
   }, [open])
 
-  const goTo = (mx: number, my: number, f: MapFrame) => {
+  // A press is a jump (lib/board/cameraJump: Back returns to where the board was); the drag after it is the same jump.
+  const goTo = (mx: number, my: number, f: MapFrame, press: boolean) => {
     const s = api.getAppState()
-    api.updateScene({ appState: centreOn({ width: s.width, height: s.height, zoom: s.zoom.value }, fromMap(f, mx, my)) })
+    const to = centreOn({ width: s.width, height: s.height, zoom: s.zoom.value }, fromMap(f, mx, my))
+    if (press) jumpToCamera(api, to)
+    else moveCamera(api, to)
   }
   const at = (e: React.PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -119,7 +123,8 @@ export function BoardMap({ api, host }: { api: ExcalidrawImperativeAPI; host: HT
     e.preventDefault()
     e.stopPropagation()
     const shown = shownBox(view)
-    api.updateScene({ appState: { scrollX: view.scrollX - (step[0] * shown.width) / 4, scrollY: view.scrollY - (step[1] * shown.height) / 4 } })
+    // A person's own pan, a quarter screen at a time: no jump.
+    moveCamera(api, { scrollX: view.scrollX - (step[0] * shown.width) / 4, scrollY: view.scrollY - (step[1] * shown.height) / 4 })
   }
 
   if (!cluster || !loaded) return null
@@ -151,12 +156,12 @@ export function BoardMap({ api, host }: { api: ExcalidrawImperativeAPI; host: HT
             e.currentTarget.setPointerCapture?.(e.pointerId)
             setHeld(frame)
             const { mx, my } = at(e)
-            goTo(mx, my, frame)
+            goTo(mx, my, frame, true)
           }}
           onPointerMove={(e) => {
             if (!held) return
             const { mx, my } = at(e)
-            goTo(mx, my, held)
+            goTo(mx, my, held, false)
           }}
           onPointerUp={() => setHeld(null)}
           onPointerCancel={() => setHeld(null)}

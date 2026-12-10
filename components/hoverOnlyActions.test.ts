@@ -22,7 +22,6 @@ const TOUCH = /\[@media\(hover:none\)\]:|\[@media\(hover:hover\)\]:(?:group-hove
 /** Hover-only on purpose: decoration beside a control that is always there. */
 const ALLOWED: Array<[file: string, snippet: string, why: string]> = [
   ["components/task/taskRowParts.tsx", "inline-block shrink-0 rounded-full border border-dashed border-line-3 opacity-0", "an empty assignee's ring, decoration; the panel assigns"],
-  ["components/ai/AiScheduleDialog.tsx", "shrink-0 text-2xs text-muted-foreground opacity-0", "a check glyph on a slot row, which is the button"],
   ["components/ai/RescheduleDialog.tsx", "shrink-0 opacity-0 pointer-events-none transition-opacity", "a check glyph on a slot row, which is the button"],
   ["components/message/continuedGutter.tsx", "absolute right-0 top-0 whitespace-nowrap", "the time of a continued message, also in the row's title and a screen reader's text; a phone shows it in the action sheet (C08)"],
   ["components/fileUpload/AudioPlayer.tsx", "w-20 hidden group-hover:block", "the volume slider; a phone's volume is its buttons"],

@@ -257,6 +257,9 @@ export function RealtimeEngine({ onValue, bindConversations }: RealtimeEnginePro
     // on every cold open (FLUIDITY-LEAD-8, 22 Oct 2026).
     const onSubscribed = () => {
         dispatch(triggerMessageCatchUp())
+        // The conversations read ahead are not open, so they missed the gap
+        // too: what they hold is let go (lib/conversation/warmNext, fluid-03).
+        window.dispatchEvent(new Event("onecamp:resubscribed"))
         // And the open boards and lists read the task changes they missed
         // (WCL-2, GET /work/changes), on every connection's subscriptions.
         messageHandler.catchUpWork()

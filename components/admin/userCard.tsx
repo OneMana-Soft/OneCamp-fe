@@ -57,9 +57,11 @@ const UserCard = () => {
   // Seats on a free licence; limit 0 (every paid licence) shows nothing.
   const plan = usePlan()
 
-  // Who is an admin, so the Role column can say so and Make admin is offered
-  // only to those who are not. The admin list is short; one page of 500.
-  const adminList = useFetch<AdminListResponseInterface>(`${AdminGet.GetAdminAdminList}?pageIndex=0&pageSize=500`)
+  // Who holds the admin role, so the Role column can say so and Make admin is
+  // offered only to those who don't. held=true includes a deactivated admin:
+  // they keep the role, and Reactivate brings it back. (An older server
+  // ignores the flag and lists every admin row.) Short; one page of 500.
+  const adminList = useFetch<AdminListResponseInterface>(`${AdminGet.GetAdminAdminList}?pageIndex=0&pageSize=500&held=true`)
   const [madeAdmin, setMadeAdmin] = useState<string[]>([])
   const adminIds = useMemo(
     () => new Set([...(adminList.data?.data ?? []).map((a) => a.user_uuid), ...madeAdmin]),
@@ -156,8 +158,17 @@ const UserCard = () => {
         showErrorToast: true,
         failureTitle: `Couldn't reactivate ${nameFor(email)}`,
       })
+      .then(() => {
+        // Restoring admin rights is never silent.
+        if (adminIds.has(userId)) {
+          toast({ title: "Reactivated as admin", description: `${nameFor(email)} is back, with the admin role they held.` })
+        }
+      })
       .catch(() => setAllUsers(previous))
-      .finally(() => void plan.mutate())
+      .finally(() => {
+        void plan.mutate()
+        void adminList.mutate()
+      })
   })
 
   /**

@@ -7,6 +7,11 @@ import { installPointerEvent } from "@/lib/testing/pointerEvent"
 
 import type { TaskInfoInterface } from "@/types/task"
 import { pinTestClock } from "@/lib/testing/testClock"
+import { loadMenuOnDemand } from "@/components/ui/menuOnDemandLazy"
+
+// The menus' code is in before the first press: a press made earlier is kept
+// and opens the menu when the code lands (components/ui/menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 // The tasks' dates (made, due) are read against a fixed today.
 pinTestClock()

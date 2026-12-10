@@ -3,7 +3,7 @@ import type { Dispatch } from "@reduxjs/toolkit"
 import type { Nudge } from "@/services/nudgeService"
 import { clearAllNudges, nudgesCleared, setOpenCount, upsertNudge } from "@/store/slice/nudgeSlice"
 import { inboxArrived } from "@/lib/activity/inboxArrived"
-import { recountInbox } from "@/services/unreadCache"
+import { recountInbox } from "@/lib/activity/inboxRecount"
 
 /** A OneCamp AI nudge event on the person's own topic (models/mqtt MqttNudge). */
 interface NudgeMessage {

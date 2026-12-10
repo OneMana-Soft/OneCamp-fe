@@ -167,7 +167,8 @@ export const AgentEvalSection: React.FC<{ agentId: string }> = ({ agentId }) => 
     try {
       const res = await runEvalSuite(agentId)
       const next: Record<string, EvalScore> = {}
-      res.scenarios.forEach((s) => (next[s.scenario_id] = s.result))
+      // A suite that ran none comes as scenarios: null from a server before 24 Nov 2026 (V-1485).
+      for (const s of res.scenarios || []) next[s.scenario_id] = s.result
       setResults(next)
       setSuite({ passed: res.passed, scored: res.scored, total: res.total })
     } catch (e) {

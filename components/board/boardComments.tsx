@@ -268,9 +268,11 @@ function BoardComments({ provider, api, user, writes, editable, commenter = fals
       ref={overlayRef}
       onClick={handleOverlayClick}
       // A layer a finger meets over the canvas: it steps behind a phone's style sheet (excalidrawTheme.css).
+      // It clips what it holds (V-1626): a pin scrolled off the canvas widened a 390 px page sideways,
+      // on the board's page and its guest's alike (both draw this one layer).
       data-canvas-layer=""
       className={cn(
-        "absolute inset-0 z-10",
+        "absolute inset-0 z-10 overflow-hidden",
         commentMode ? "pointer-events-auto cursor-crosshair" : "pointer-events-none",
       )}
     >
@@ -332,19 +334,10 @@ function BoardComments({ provider, api, user, writes, editable, commenter = fals
         if (sheet) return thread
         const pos = pinPos(open.x, open.y)
         if (!pos) return null
-        const cw = overlayRef.current?.clientWidth ?? 0
-        const ch = overlayRef.current?.clientHeight ?? 0
-        const PANEL_W = 320
-        const left = Math.min(Math.max(pos.left + 16, 8), Math.max(8, cw - PANEL_W - 8))
-        const top = Math.min(Math.max(pos.top - 8, 8), Math.max(8, ch - 200))
         return (
-          <div
-            className="content-float pointer-events-auto absolute w-80 rounded-xl bg-pop text-ink shadow-e3"
-            style={{ left, top }}
-            onClick={(e) => e.stopPropagation()}
-          >
+          <PinCard pin={pos} layer={overlayRef} kind="thread" className="rounded-xl bg-pop text-ink shadow-e3">
             {thread}
-          </div>
+          </PinCard>
         )
       })()}</React.Suspense>}
 
@@ -361,20 +354,81 @@ function BoardComments({ provider, api, user, writes, editable, commenter = fals
         if (sheet) return composer
         const pos = pinPos(draft.x, draft.y)
         if (!pos) return null
-        const cw = overlayRef.current?.clientWidth ?? 0
-        const PANEL_W = 320
-        const left = Math.min(Math.max(pos.left + 16, 8), Math.max(8, cw - PANEL_W - 8))
-        const top = Math.max(pos.top - 8, 8)
         return (
-          <div
-            className="content-float pointer-events-auto absolute w-80 rounded-xl bg-pop p-3 text-ink shadow-e3"
-            style={{ left, top }}
-            onClick={(e) => e.stopPropagation()}
-          >
+          <PinCard pin={pos} layer={overlayRef} kind="composer" className="rounded-xl bg-pop p-3 text-ink shadow-e3">
             {composer}
-          </div>
+          </PinCard>
         )
       })()}
+    </div>
+  )
+}
+
+/** A pin's card is 320px wide (w-80), 16px right of the pin, and keeps 8px from the layer's edges. */
+const CARD_W = 320
+const CARD_EDGE = 8
+
+/**
+ * Where a pin's card sits in the comments layer (UX review A28a): beside its
+ * pin, kept inside the layer on every side by its own measured height, so a
+ * pin near the bottom lifts its card rather than letting it run past the
+ * edge. The thread was kept by a guess of 200px and the composer not at all.
+ * A card taller than the layer starts at its top, as tall as the layer. Pure.
+ */
+export function cardPlacement(
+  pin: { left: number; top: number },
+  layer: { width: number; height: number },
+  cardHeight: number,
+): { left: number; top: number; maxHeight: number } {
+  const maxHeight = Math.max(0, layer.height - 2 * CARD_EDGE)
+  const left = Math.min(Math.max(pin.left + 16, CARD_EDGE), Math.max(CARD_EDGE, layer.width - CARD_W - CARD_EDGE))
+  const top = Math.min(Math.max(pin.top - CARD_EDGE, CARD_EDGE), Math.max(CARD_EDGE, layer.height - Math.min(cardHeight, maxHeight) - CARD_EDGE))
+  return { left, top, maxHeight }
+}
+
+/**
+ * The card a pin opens, the thread's or the new comment's, placed by
+ * cardPlacement from its own height as drawn (measured before paint, and
+ * again as it grows: a reply, an error). The thread scrolls its messages
+ * within the layer's height (--pin-card-max); the composer's mention list
+ * opens above its box, so neither card clips its own overflow.
+ */
+function PinCard({
+  pin,
+  layer,
+  kind,
+  className,
+  children,
+}: {
+  pin: { left: number; top: number }
+  layer: React.RefObject<HTMLDivElement | null>
+  kind: "thread" | "composer"
+  className?: string
+  children: React.ReactNode
+}) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  const [height, setHeight] = React.useState(0)
+  React.useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => setHeight(el.offsetHeight)
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  const box = layer.current
+  const { left, top, maxHeight } = cardPlacement(pin, { width: box?.clientWidth ?? 0, height: box?.clientHeight ?? 0 }, height)
+  return (
+    <div
+      ref={ref}
+      data-pin-card={kind}
+      className={cn("content-float pointer-events-auto absolute w-80", className)}
+      style={{ left, top, ["--pin-card-max" as string]: `${maxHeight}px` }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {children}
     </div>
   )
 }

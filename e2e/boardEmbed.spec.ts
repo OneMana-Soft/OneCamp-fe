@@ -144,10 +144,11 @@ test("the person sharing a board copies its embed code with a new link, and anot
     user: USERS.ann,
     docs: [],
     collab,
+    // The first fixture that matches answers: the link this test makes comes before boardFixtures' own /guest/links (none).
     fixtures: [
+      [/\/guest\/links$/, (_path: string, _url: URL, req: { method(): string }) => (req.method() === "POST" ? { msg: "ok", data: made } : { msg: "ok", data: [] })],
       ...boardFixtures([{ uuid: BOARD, title: "Roadmap", levels: LEVELS, update }], USERS.ann, USERS.ann),
       [/\/board\/getBoardPermissions$/, { msg: "ok", data: permissions }],
-      [/\/guest\/links$/, (_path: string, _url: URL, req: { method(): string }) => (req.method() === "POST" ? { msg: "ok", data: made } : { msg: "ok", data: [] })],
       linkFixture({ on: true }),
     ],
   })

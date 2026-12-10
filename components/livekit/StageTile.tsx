@@ -99,7 +99,6 @@ export function StageTile({
               <button
                 type="button"
                 aria-label={pinned ? "Unpin" : "Pin to the stage"}
-                aria-pressed={!!pinned}
                 onClick={(e) => {
                   e.stopPropagation()
                   onPin()

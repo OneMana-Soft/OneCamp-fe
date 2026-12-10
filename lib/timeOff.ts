@@ -1,6 +1,8 @@
 // Time off: events marked Away. The calendar makes them whole days; the
 // workload takes their working days (Monday to Friday) out of a person's
-// capacity, week by week, in the reader's own days.
+// capacity, week by week, in the reader's own days. The workload's read sends
+// them as dates; the workload's weeks and the projects' Lineup group them by
+// person here, a computation that reaches no fetching code.
 
 import { addDays, startOfDay } from "date-fns"
 
@@ -16,6 +18,28 @@ export function wholeDays(start: Date, end: Date): { start: Date; end: Date } {
 export interface AwaySpan {
   start: Date
   end: Date
+}
+
+/** One person's time off as the workload's read sends it, as dates only. */
+export interface AwayRow {
+  user_uuid: string
+  start: string
+  end: string
+}
+
+/**
+ * The time off the read sends (only what the reader may see of it), by person:
+ * each one's spans in the order the server sent them. The workload's weeks and
+ * the projects' Lineup both read it.
+ */
+export function awayByPerson(data: { away?: AwayRow[] }): Map<string, AwaySpan[]> {
+  const away = new Map<string, AwaySpan[]>()
+  for (const a of data.away ?? []) {
+    const spans = away.get(a.user_uuid) ?? []
+    spans.push({ start: new Date(a.start), end: new Date(a.end) })
+    away.set(a.user_uuid, spans)
+  }
+  return away
 }
 
 /** A day counts as away when time off covers at least this much of it. */

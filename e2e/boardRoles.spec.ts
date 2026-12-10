@@ -3,6 +3,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test"
 // collaboration server shared by everyone's browser. Nothing leaves the machine.
 import { USERS, collabFor, fakeApp, status } from "../scripts/fluidity/fakeApp.mjs"
 import { boardDoc, boardDocName, boardFixtures, note, ordered } from "../scripts/fluidity/fakeBoard.mjs"
+import { AI_FIXTURES } from "./boardOpen"
 
 // A board's roles (miro-32): its owner (Sam) makes co-owners and turns the
 // editors-may-share switch; a co-owner (Ann) shares and sets it but never
@@ -73,7 +74,8 @@ function roleFixtures(board: Board, who: Who, collab: ReturnType<typeof collabFo
   ]
 }
 
-async function person(browser: Browser, who: Who, board: Board, collab: ReturnType<typeof collabFor>, phone = false) {
+/** One person's browser on the board; `ai`: the workspace has AI on, so only the role keeps Ask AI away. */
+async function person(browser: Browser, who: Who, board: Board, collab: ReturnType<typeof collabFor>, phone = false, ai = false) {
   const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 860 } })
   await context.addInitScript((camera: string) => {
     try {
@@ -83,7 +85,7 @@ async function person(browser: Browser, who: Who, board: Board, collab: ReturnTy
       /* the tip then sits over the canvas's corner: the test says so */
     }
   }, `onecamp:board:viewport:${BOARD}`)
-  const fixtures = [...roleFixtures(board, who, collab), ...boardFixtures([board], PEOPLE[who], USERS.sam)]
+  const fixtures = [...roleFixtures(board, who, collab), ...boardFixtures([board], PEOPLE[who], USERS.sam), ...(ai ? AI_FIXTURES : [])]
   await fakeApp(context, { app: String(test.info().project.use.baseURL), user: PEOPLE[who], docs: [], collab, fixtures })
   const page = await context.newPage()
   await page.goto(`/app/board/${BOARD}`)
@@ -156,7 +158,7 @@ test("a commenter draws nothing and comments through the server; the pin reaches
   test.setTimeout(150_000)
   const board = theBoard()
   const collab = collabOf(board)
-  const vic = await person(browser, "vic", board, collab)
+  const vic = await person(browser, "vic", board, collab, false, true)
   const sam = await person(browser, "sam", board, collab)
   const tools = vic.page.getByRole("toolbar", { name: "Board tools" })
   await expect(tools.getByRole("button", { name: "Ask AI" })).toHaveCount(0)
@@ -181,6 +183,8 @@ test("a commenter draws nothing and comments through the server; the pin reaches
   await expect(vic.page.locator('[data-board-canvas][data-board-synced="true"]')).toBeAttached({ timeout: 30_000 })
   await expect(chip(vic.page, "View only")).toBeVisible()
   await expect(chip(vic.page, "Can comment")).toHaveCount(0)
+  // A viewer, with AI on in the workspace, is offered no Ask AI either (V-1341).
+  await expect(tools.getByRole("button", { name: "Ask AI" })).toHaveCount(0)
   await vic.context.close()
   await sam.context.close()
 })

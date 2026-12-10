@@ -18,7 +18,7 @@ import type { CalendarEventInterface, GetEventsResponse } from "@/types/calendar
 import { GoingControl } from "./goingControl"
 import { type FaceGuest } from "./guestFaces"
 import { GuestFaces } from "./guestRow"
-import { eventGuests, guestsFold, guestsSummary } from "./eventGuests"
+import { cantGo, eventGuests, guestsFold, guestsSummary } from "./eventGuests"
 import { countsLine } from "@/lib/calendar/answers"
 import { EventGuestList, INVITE_WORDS } from "./guestList"
 import { YourAnswer } from "./yourAnswer"
@@ -485,5 +485,68 @@ describe("answering a repeating event", () => {
     expect(screen.getAllByRole("radio").map((c) => c.closest("div")?.textContent)).toEqual(["This event", "All events"])
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(done).toHaveBeenCalledWith("this")
+  })
+})
+
+describe("a guest's answer to the old time (gcal-16 W)", () => {
+  // Maya declined, then the organiser moved the event: her decline no longer counts
+  // (needs_action), and the server sends what she said to the old time.
+  const threeHoursAgo = () => new Date(Date.now() - 3 * 3600_000).toISOString()
+  const moved = (earlier: { response: string; answered_at?: string }, extra: Partial<NonNullable<CalendarEventInterface["event_guests"]>[number]> = {}) =>
+    meeting([
+      { user_uuid: "maya", role: "required", response: "needs_action", earlier_answer: earlier, ...extra },
+      { user_uuid: "jonas", role: "required", response: "declined" },
+      { email: "alex@example.com", name: "Alex Kim", role: "required", response: "needs_action", earlier_answer: { response: "accepted" } },
+    ])
+  const rowOf = (name: string) => screen.getByText(name).closest("li") as HTMLElement
+
+  it("carries the earlier answer onto the guest's face, with its time when the server has one", () => {
+    const at = threeHoursAgo()
+    const faces = eventGuests(moved({ response: "declined", answered_at: at }), "sam").faces
+    expect(faces.find((f) => f.key === "maya")?.earlierAnswer).toEqual({ response: "declined", answeredAt: at })
+    expect(faces.find((f) => f.key === "mailto:alex@example.com")?.earlierAnswer).toEqual({ response: "accepted" })
+    expect(faces.find((f) => f.key === "jonas")?.earlierAnswer).toBeUndefined()
+    // An event that never moved: no earlier answer on anyone.
+    expect(eventGuests(answered, "sam").faces.every((f) => f.earlierAnswer === undefined)).toBe(true)
+  })
+
+  it("says the old time's answer under the name, and the answer word stays the current one", () => {
+    render(<EventGuestList guests={eventGuests(moved({ response: "declined", answered_at: threeHoursAgo() }), "sam")} organiser ended={false} />)
+    const maya = rowOf("Maya Chen")
+    expect(within(maya).getByText("declined the old time 3h ago").className).toContain("text-meta text-ink-2")
+    expect(maya.textContent).toMatch(/no answer yet$/)
+    // A guest by email who accepted the old time, with no recorded time: no date words at all.
+    expect(within(rowOf("Alex Kim")).getByText("accepted the old time")).toBeTruthy()
+    // A fresh decline: no old-time line.
+    expect(rowOf("Jonas Weber").textContent).not.toMatch(/old time/)
+    expect(rowOf("Jonas Weber").textContent).toMatch(/not going$/)
+  })
+
+  it("drops the time when it is missing, unreadable or the epoch, never 'Invalid Date' or 1970", () => {
+    for (const answered_at of [undefined, "", "not a time", "1970-01-01T00:00:00Z", "0001-01-01T00:00:00Z"]) {
+      const { unmount } = render(<EventGuestList guests={eventGuests(moved({ response: "declined", answered_at }), "sam")} organiser ended={false} />)
+      const line = within(rowOf("Maya Chen")).getByText(/old time/)
+      expect(line.textContent).toBe("declined the old time")
+      unmount()
+    }
+  })
+
+  it("says maybe in words, and shows nothing for an answer it doesn't know", () => {
+    const { unmount } = render(<EventGuestList guests={eventGuests(moved({ response: "tentative", answered_at: threeHoursAgo() }), "sam")} organiser ended={false} />)
+    expect(within(rowOf("Maya Chen")).getByText("said maybe to the old time 3h ago")).toBeTruthy()
+    unmount()
+    render(<EventGuestList guests={eventGuests(moved({ response: "needs_action" }), "sam")} organiser ended={false} />)
+    expect(rowOf("Maya Chen").textContent).not.toMatch(/old time/)
+  })
+
+  it("shows the note and the old time's answer both, the note first", () => {
+    render(<EventGuestList guests={eventGuests(moved({ response: "declined" }, { note: "Out that week" }), "sam")} organiser ended={false} />)
+    const lines = Array.from(rowOf("Maya Chen").querySelectorAll("p")).map((p) => p.textContent)
+    expect(lines).toEqual(["“Out that week”", "declined the old time"])
+  })
+
+  it("leaves a decline of the old time out of the organiser's can't-go offer, and keeps a fresh one (T4)", () => {
+    const g = eventGuests(moved({ response: "declined", answered_at: threeHoursAgo() }), "sam")
+    expect(cantGo(g, { organiser: true, google: false, ended: false }).map((f) => f.key)).toEqual(["jonas"])
   })
 })

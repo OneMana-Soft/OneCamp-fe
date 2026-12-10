@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request } from "@playwright/test"
+import { finger } from "./finger"
 import { footIsGutter } from "./sheetLayout"
 import { SAM, reviewShot, stubBackend, withStatus } from "./stubbedApp"
 import { expectTouchSize } from "./touchTarget"
@@ -159,6 +160,21 @@ for (const view of views) {
       await form.getByRole("button", { name: "Make token" }).click()
       const made = await inReach(tab, "Token made", "Done", view.phone)
       await expect(made.getByText(SECRET)).toBeVisible()
+      if (view.phone) {
+        // A swipe down the secret's sheet before copying asks too, and the sheet is back where it was within a second,
+        // its Copy in reach, not where the finger let go (CODE-REVIEWER-893). The page's first refusal: the house
+        // Drawer sees it and asks for the put-back's chunk only now, nothing having asked before (MAIN CR 4964).
+        const top = (await made.boundingBox())!.y
+        const x = 195
+        const f = await finger(tab)
+        await f.down(x, top + 12)
+        for (let i = 1; i <= 8; i++) await f.move(x, top + 12 + i * 45)
+        await f.up()
+        await expect.poll(async () => Math.round((await made.boundingBox())!.y - top), { message: "the secret's sheet back where it was, within 1 s", timeout: 1000 }).toBe(0)
+        await expect(tab.getByRole("alertdialog", { name: "Close without copying?" })).toBeVisible()
+        await tab.getByRole("button", { name: "Go back" }).click()
+        await expect(made.getByRole("button", { name: "Copy token" })).toBeInViewport()
+      }
       await made.getByRole("button", { name: "Done" }).click()
       await expect(tab.getByRole("alertdialog", { name: "Close without copying?" })).toBeVisible()
       if (view.phone) await footIsGutter(tab.getByRole("alertdialog", { name: "Close without copying?" }), "Close without copying?")

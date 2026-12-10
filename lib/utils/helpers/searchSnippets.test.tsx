@@ -8,7 +8,7 @@ vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined
 
 import { getHighlightedContext, getHighlightedTitle, getIcon, getTitle, hitHueId } from "@/lib/utils/helpers/search"
 import { hueFor } from "@/lib/campHue"
-import { GlobalSearchGet } from "@/services/searchService"
+import { SEARCH_PATH, searchBody } from "@/services/searchService"
 
 afterEach(() => {
   cleanup()
@@ -75,11 +75,14 @@ describe("search hits on screen", () => {
 })
 
 describe("the search request", () => {
-  it("encodes what was typed, so a # or a / is part of the query", () => {
-    expect(GlobalSearchGet("#engineering")).toBe("/search/unifiedSearch/%23engineering")
-    expect(GlobalSearchGet("a/b")).toBe("/search/unifiedSearch/a%2Fb")
-    expect(GlobalSearchGet("50% ")).toBe("/search/unifiedSearch/50%25")
-    expect(GlobalSearchGet("what?")).toBe("/search/unifiedSearch/what%3F")
+  // In the body of a POST to the one address (fluid-13): a # or a / is part
+  // of the query as typed, and never a new address.
+  it("carries what was typed whole, so a # or a / is part of the query", () => {
+    expect(SEARCH_PATH).toBe("/search/unifiedSearch")
+    expect(searchBody("#engineering")).toEqual({ global_search_text: "#engineering" })
+    expect(searchBody("a/b")).toEqual({ global_search_text: "a/b" })
+    expect(searchBody("50% ")).toEqual({ global_search_text: "50%" })
+    expect(searchBody("what?")).toEqual({ global_search_text: "what?" })
   })
 })
 

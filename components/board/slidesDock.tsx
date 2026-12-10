@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils/helpers/cn"
  * Where a board's slides sit over it (components/board/boardSlides, miro-28), and their place when their code can't
  * come (boardFacilitation): above the facilitation bar, centred with it on a computer; on a phone one bar above it,
  * and one more while something is selected (`lifted`), where the selection's bar goes. Marked as a bar at the board's
- * foot: a slide is fitted clear of it (presentFrame's BOARD_BARS), and the app's toasts sit above it (phone.css C9).
+ * foot: a slide is fitted clear of it (canvasRoom's BOARD_BARS), and the app's toasts sit above it (phone.css C9).
  */
 export function SlidesDock({ lifted = false, children }: { lifted?: boolean; children: React.ReactNode }) {
   const { isMobile } = useMedia()

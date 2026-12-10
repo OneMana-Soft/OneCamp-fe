@@ -140,9 +140,9 @@ export function shownFiles(files: AttachmentMediaReq[], type: FileTypeFilter, so
 /**
  * What a project's Files tab knows before it draws its files, on a computer
  * and on a phone alike: how many docs and boards are linked; whether it is
- * still loading (its files, or its links while none has come yet); and
- * whether it has nothing at all, no file, none uploading and nothing linked,
- * the one case for the tray that invites a drop. A project with only links
+ * still loading (its files, or its links while none has come yet); whether
+ * its files failed to load; and whether it has nothing at all, no file, none
+ * uploading and nothing linked, the one case for the tray that invites a drop. A project with only links
  * shows them, not a tray saying it has no files.
  */
 export function filesTabState(
@@ -150,10 +150,13 @@ export function filesTabState(
   links: { docs: readonly unknown[]; boards: readonly unknown[]; isLoading?: boolean },
 ) {
   const linked = links.docs.length + links.boards.length
+  // A failed read of the files is never "nothing at all": the tab says it failed, with Try again.
+  const failed = !!p.list.isError && !p.list.data
   return {
     linked,
     loading: !!p.list.isLoading || (!!links.isLoading && linked === 0),
-    nothing: p.files.length === 0 && p.uploading.length === 0 && linked === 0,
+    failed,
+    nothing: !failed && p.files.length === 0 && p.uploading.length === 0 && linked === 0,
   }
 }
 

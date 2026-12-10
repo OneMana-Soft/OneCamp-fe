@@ -14,9 +14,10 @@ import { GetEndpointUrl } from "@/services/endPoints"
 import type { ChatInfo } from "@/types/chat"
 import type { UserProfileInterface } from "@/types/user"
 
-const drawDm: DrawChatMessage = (chat, act, { priority, continued, arrived }, isMobile) => isMobile
-    ? <ChatMessageMobile chatInfo={chat} addReaction={act.addReaction} removeReaction={act.removeReaction} removeChat={act.remove} updateChat={act.save} priority={priority} continued={continued} arrived={arrived} />
-    : <ChatMessage chatInfo={chat} addReaction={act.addReaction} removeReaction={act.removeReaction} removePost={act.remove} updatePost={act.save} priority={priority} continued={continued} arrived={arrived} />
+// The person the DM is with comes from its ref, never the address (in split view that is another conversation's).
+const drawDm: DrawChatMessage = (chat, act, { priority, continued, arrived }, isMobile, conversation) => isMobile
+    ? <ChatMessageMobile otherUserUUID={conversation.kind === "dm" ? conversation.other : ""} chatInfo={chat} addReaction={act.addReaction} removeReaction={act.removeReaction} removeChat={act.remove} updateChat={act.save} priority={priority} continued={continued} arrived={arrived} />
+    : <ChatMessage otherUserUUID={conversation.kind === "dm" ? conversation.other : ""} chatInfo={chat} addReaction={act.addReaction} removeReaction={act.removeReaction} removePost={act.remove} updatePost={act.save} priority={priority} continued={continued} arrived={arrived} />
 
 /** A DM's rows: a chat's rows (components/conversation/ChatRows) drawing a DM's messages. */
 function DmRows(props: ConversationRowsProps<ChatInfo>) {

@@ -15,6 +15,7 @@ export enum TablesGet {
     GetTableTrash = "/tables", // append /{id}/trash?before=
     GetTablesTrash = "/tables/trash",
     GetTableFile = "/tables", // append /{id}/files/{fileId}: the file's address
+    GetTableEditRules = "/tables", // append /{id}/edit-rules
 }
 
 export enum TablesPost {
@@ -40,6 +41,7 @@ export enum TablesPost {
     ExportTable = "/tables", // append /{id}/export (read-only: a view as an Excel workbook)
     SetTablePresence = "/tables", // append /{id}/presence (who is on it, and where)
     SetTableEditing = "/tables", // append /{id}/editing (who edits its rows, V-170; managers only)
+    SetTableEditRules = "/tables", // PUT /{id}/edit-rules
     RunTableQueryPlan = "/tables", // append /{id}/query-plan (read-only, multi-step)
     CreateTableField = "/tables", // append /{id}/fields
     UpdateTableField = "/tables", // append /{id}/fields/{fieldId}/update

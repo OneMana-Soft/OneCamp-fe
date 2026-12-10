@@ -41,3 +41,21 @@ describe("a board's Export dialog while its sensitivity label holds exports back
     expect(exportButton().disabled).toBe(false)
   })
 })
+
+// The deck (claude-boards-09 2) is this export with PDF chosen: one page per frame in the Frames panel's order, and the
+// label rule holds for it too.
+describe("the board's export opened as the deck", () => {
+  it("chooses PDF and names the deck", () => {
+    render(<BoardExport api={api} provider={provider} title="Launch retro" boardId="b-1" onClose={() => {}} format="pdf" deck />)
+    expect(screen.getByText("Export the deck")).toBeTruthy()
+    expect(screen.getByRole("radio", { name: /PDF/ }).getAttribute("aria-checked")).toBe("true")
+    expect(exportButton().disabled).toBe(false)
+  })
+
+  it("is held back by a label that holds exports", () => {
+    reads.byKey["/labels/items/board/b-1"] = { data: { id: "l-c", name: "Confidential", colour: "red", rank: 2, rules: ["no_export"] } }
+    render(<BoardExport api={api} provider={provider} title="Launch retro" boardId="b-1" onClose={() => {}} format="pdf" deck />)
+    expect(document.querySelector("[data-label-held='no_export']")).not.toBeNull()
+    expect(exportButton().disabled).toBe(true)
+  })
+})

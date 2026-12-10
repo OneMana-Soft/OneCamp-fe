@@ -14,9 +14,10 @@ import { SWRMutateBridge } from "@/components/providers/SWRMutateBridge";
 import { localStorageProvider } from "@/lib/swrCache";
 import { sweepTTLKeys } from "@/lib/utils/helpers/ttlStorage";
 import { PersistGate } from "redux-persist/integration/react";
-import { persistor } from "@/store/store";
+import store, { persistor } from "@/store/store";
+import { confirmAction } from "@/hooks/useConfirm";
+import { askThrough } from "@/lib/unsavedChanges";
 import { StoreProvider } from "@/components/providers/StoreProvider";
-import { UnsavedChangesGuard } from "@/components/ui/UnsavedChangesGuard";
 import dynamic from "next/dynamic";
 import { lazyPart } from "@/lib/lazy/lazyPart";
 import "@/lib/env"; // Trigger validation on load
@@ -28,6 +29,16 @@ const TipLayer = dynamic(() => import("@/components/ui/tipLayer"), { ssr: false 
 // The member's saved theme, applied once their profile is in the cache, and
 // their changes saved (lazy: without its code the page keeps its theme).
 const themeSync = lazyPart(() => import("@/components/activeTheme/ThemeSync").then((m) => m.ThemeSync));
+// The ask before a way off the page leaves unsaved work opens the house's
+// confirm (UnifiedUIManager) through the store, which only the app's pages
+// have; the ask itself is a chunk the first unsaved work sends for
+// (lib/unsavedChanges; CR 4988), and takes the store from here, never by its
+// own import. Taken here, the marks of unsaved work and the confirm's words
+// stay in every /app page's shell, as they were: out of it, each lazy chunk
+// with a SaveBar or a dialog that asks took its own copy (UXA7-3's size
+// build s6: 92 copies of lib/unsavedChanges, 70 of hooks/useConfirm, 110 of
+// lib/ui/linkClick, +188 KB gzip in all).
+askThrough((ask) => store.dispatch(confirmAction(ask)));
 
 export default function ClientProviders({
   children,
@@ -74,10 +85,11 @@ export default function ClientProviders({
                   <LaterDueHost />
                   <AiQuickInvoke />
                   <TipLayer />
-                  {/* Asks before an in-app link leaves a SaveBar's changes
-                      unsaved: every SaveBar is in the app, and so is the
-                      dialog it asks with (UnifiedUIManager). */}
-                  <UnsavedChangesGuard />
+                  {/* The ask before a way off the page leaves a SaveBar's
+                      changes unsaved is not drawn here: every SaveBar is in
+                      the app, and so is the dialog it asks with
+                      (UnifiedUIManager), and the first unsaved work sends for
+                      the ask itself (lib/unsavedChanges; CR 4988). */}
                 </MqttProvider>
               </TooltipProvider>
             </LoadingProvider>

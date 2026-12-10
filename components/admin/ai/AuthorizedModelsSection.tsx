@@ -15,6 +15,7 @@
 
 import { SettingsSection } from "@/components/ui/settingsSection"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorState } from "@/components/ui/error-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ADMIN_GROUP_HUE } from "@/components/admin/adminHues"
 import React, { useCallback, useEffect, useState } from "react"
@@ -25,6 +26,7 @@ import { InstantSwitch } from "@/components/ui/instantSwitch"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
+import { useConfirm } from "@/hooks/useConfirm"
 import { Plus, Trash2, SlidersHorizontal, Sparkles } from "@/lib/icons"
 import {
   AIConfig,
@@ -192,6 +194,8 @@ const AuthorizedModelsSection: React.FC<{ config: AIConfig }> = ({ config }) => 
   const { toast } = useToast()
   const [models, setModels] = useState<AuthorizedModel[]>([])
   const [loading, setLoading] = useState(true)
+  // A failed read, said in place with Try again: a toast and then "No other models yet" invited authorising them again.
+  const [loadFailed, setLoadFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Which row has its limits panel open. One at a time: these are rarely edited and two
   // open forms invite saving the wrong one.
@@ -206,14 +210,15 @@ const AuthorizedModelsSection: React.FC<{ config: AIConfig }> = ({ config }) => 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      // Said by the toast below, once: the request's own stays quiet.
+      // Said in place below, once: the request's own toast stays quiet.
       setModels(await getAuthorizedModels(OWN_ERRORS))
+      setLoadFailed(null)
     } catch (e) {
-      toast({ title: "Couldn't load the authorised models", description: apiErrorMessage(e, "Try again in a moment."), variant: "destructive" })
+      setLoadFailed(apiErrorMessage(e, "Nothing has been lost. This is usually a connection problem: try again in a moment."))
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [])
 
   useEffect(() => {
     load()
@@ -249,6 +254,18 @@ const AuthorizedModelsSection: React.FC<{ config: AIConfig }> = ({ config }) => 
     }
     setModels((list) => list.map((x) => (x.id === m.id ? { ...x, enabled } : x)))
   }
+
+  // Revoking moves everyone using the model to the default, so the trash asks
+  // first, naming the model (UX review A20); the server still checks the admin.
+  const confirm = useConfirm()
+  const askRevoke = (m: AuthorizedModel) =>
+    confirm({
+      title: `Revoke the model ${m.label || m.model}?`,
+      description: "Members can no longer pick it, and everyone using it now moves to the workspace's default model.",
+      confirmText: "Revoke model",
+      destructive: true,
+      onConfirm: () => handleRevoke(m),
+    })
 
   const handleRevoke = async (m: AuthorizedModel) => {
     setBusy(true)
@@ -309,6 +326,8 @@ const AuthorizedModelsSection: React.FC<{ config: AIConfig }> = ({ config }) => 
         <div role="status" aria-label="Loading the member-selectable models" className="px-4 py-3">
           <Skeleton className="h-3.5 w-1/3 rounded" />
         </div>
+      ) : loadFailed && models.length === 0 ? (
+        <ErrorState compact subject="the authorised models" detail={loadFailed} onRetry={() => void load()} />
       ) : models.length === 0 ? (
         <EmptyState
           icon={Sparkles}
@@ -362,7 +381,7 @@ const AuthorizedModelsSection: React.FC<{ config: AIConfig }> = ({ config }) => 
                     variant="ghost"
                     size="icon"
                     disabled={busy}
-                    onClick={() => handleRevoke(m)}
+                    onClick={() => askRevoke(m)}
                     aria-label={`Revoke ${m.label || m.model}`}
                   >
                     <Trash2 className="h-4 w-4 text-danger-ink" />

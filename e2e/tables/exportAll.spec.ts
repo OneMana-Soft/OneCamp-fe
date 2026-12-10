@@ -4,6 +4,7 @@ import { SAM, reviewShot } from "../stubbedApp"
 import { TableServer } from "./tableServer"
 import { expectTouchSize } from "../touchTarget"
 import { boxWithin, busySpinnerBox } from "../controlLook"
+import { toast } from "../toasts"
 
 // "Export all tables" (gsheets-import-02, items 1 and 3): the tables page's
 // header saves every table the reader can open as one Excel workbook, a sheet
@@ -56,7 +57,7 @@ for (const phone of [false, true]) {
     await press(action)
     await expect(action).toHaveAttribute("aria-busy", "true")
     // Exact: the toast's screen-reader announcement ("Notification Exporting every table ...") holds the same words.
-    await expect(page.getByText("Exporting every table", { exact: true })).toBeVisible()
+    await expect(toast(page, "Exporting every table")).toBeVisible()
     await action.press("Enter")
     if (phone) {
       // The spinner is the busy layer's ::after (the reach is F3's ::before), inside its button under a coarse pointer too.
@@ -70,7 +71,7 @@ for (const phone of [false, true]) {
     await page.emulateMedia({ colorScheme: "light" })
     answer()
     expect((await saved).suggestedFilename()).toBe("Tables.xlsx")
-    await expect(page.getByText("Exported to Excel", { exact: true })).toBeVisible()
+    await expect(toast(page, "Exported to Excel")).toBeVisible()
     await expect(action).not.toHaveAttribute("aria-busy", "true")
     await page.emulateMedia({ colorScheme: "dark" })
     await reviewShot(page, "tables-export-all-saved", "dark")
@@ -86,8 +87,8 @@ for (const phone of [false, true]) {
     let downloads = 0
     page.on("download", () => downloads++)
     await press(page.getByRole("button", { name: "Export all tables", exact: true }))
-    await expect(page.getByText("Couldn't export the tables", { exact: true })).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByText(why, { exact: true })).toBeVisible()
+    await expect(toast(page, "Couldn't export the tables")).toBeVisible({ timeout: 20_000 })
+    await expect(toast(page, why)).toBeVisible()
     await reviewShot(page, "tables-export-all-refused", "light")
     await page.emulateMedia({ colorScheme: "dark" })
     await reviewShot(page, "tables-export-all-refused", "dark")
@@ -126,8 +127,8 @@ for (const phone of [false, true]) {
     const action = page.getByRole("button", { name: "Export all tables", exact: true })
     await expect(action).toBeVisible({ timeout: 60_000 })
     await press(action)
-    await expect(page.getByText("Couldn't export the tables", { exact: true })).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByText("Check your connection and try again.", { exact: true })).toBeVisible()
+    await expect(toast(page, "Couldn't export the tables")).toBeVisible({ timeout: 20_000 })
+    await expect(toast(page, "Check your connection and try again.")).toBeVisible()
     expect(dropped).toBeGreaterThanOrEqual(1)
     holding = false
     await expect(action).not.toHaveAttribute("aria-busy", "true")
@@ -136,7 +137,7 @@ for (const phone of [false, true]) {
     const saved = page.waitForEvent("download")
     await press(action)
     expect((await saved).suggestedFilename()).toBe("Tables.xlsx")
-    await expect(page.getByText("Exported to Excel", { exact: true })).toBeVisible()
+    await expect(toast(page, "Exported to Excel")).toBeVisible()
     expect(server.exportsAll).toHaveLength(1)
     await close()
   })

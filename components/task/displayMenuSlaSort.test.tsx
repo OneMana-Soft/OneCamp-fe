@@ -3,10 +3,11 @@ import { cleanup, render, screen } from "@testing-library/react"
 import { getCoreRowModel, useReactTable, type SortingState } from "@tanstack/react-table"
 
 import { DisplayMenuBody } from "@/components/task/displayMenu"
+import * as workWords from "@/lib/work/workWords"
 
 // The SLA sort runs one way (the server reads no direction for it, H3): Display offers no Ascending or Descending for it
 // and names it as the phone does (linear-24 W1 FIX C, V-1051).
-vi.mock("@/hooks/useTaskViews", () => ({ useTaskViews: () => ({ views: [], save: vi.fn(), busy: false }) }))
+vi.mock("@/hooks/useTaskViews", () => ({ useTaskViews: () => ({ views: [], save: vi.fn(), busy: false, update: vi.fn(), remove: vi.fn(), setDefault: vi.fn(), canSave: { personal: true }, canDefault: false }) }))
 vi.mock("@/hooks/useProjectFields", () => ({ useProjectFields: () => ({ fields: [] }) }))
 vi.mock("@/hooks/useSlaView", () => ({ useSlaView: () => ({ shows: true, refused: false }) }))
 
@@ -15,7 +16,7 @@ afterEach(cleanup)
 function Display({ sorting }: { sorting: SortingState }) {
   const table = useReactTable({ data: [], columns: [], state: { sorting }, onSortingChange: () => {}, getCoreRowModel: getCoreRowModel() })
   return (
-    <DisplayMenuBody projectId="p" table={table} grouping="status" onGrouping={() => {}} props={[]} allProps={[]} onProps={() => {}} showCompleted="all" onShowCompleted={() => {}} layout="list" onReset={() => {}} />
+    <DisplayMenuBody words={workWords} confirm={() => {}} projectId="p" table={table} grouping="status" onGrouping={() => {}} props={[]} allProps={[]} onProps={() => {}} showCompleted="all" onShowCompleted={() => {}} layout="list" onReset={() => {}} />
   )
 }
 

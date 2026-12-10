@@ -195,7 +195,18 @@ export function DeviceMenu({
   )
 }
 
-const Divider = () => <span aria-hidden data-dock-divider="" className="mx-0.5 hidden h-6 w-px bg-white/[0.08] @3xl:block" />
+const Divider = ({ wide = false }: { wide?: boolean }) => (
+  <span aria-hidden data-dock-divider="" className={cn("mx-0.5 hidden h-6 w-px bg-white/[0.08]", wide ? "@4xl:block" : "@3xl:block")} />
+)
+
+/**
+ * A control the dock draws from 56rem of stage (@4xl), and More holds below it
+ * (UX review A26d): every control a host has, about fifteen, runs near 900 px
+ * across, so between a tablet's 768 px and that the dock drew past the
+ * window's edges, Leave with it. From @3xl to @4xl the floating dock has the
+ * phone's set (mic, camera, Ask AI, reactions, More, Leave).
+ */
+const WIDE = "hidden @4xl:flex"
 
 /** Leave: the dock's one danger fill. */
 const LEAVE_BUTTON =
@@ -316,6 +327,7 @@ export function CallDock(p: CallDockProps) {
   // Ask AI only where this server has AI (the v1 edition has no AI routes).
   const aiAvailable = useFeature(FEATURE_AI)
   const hasShareGroup = Boolean(p.onToggleShare || p.onToggleCaptions)
+  const said = useSwitchSaid(p.micOn, p.cameraOn)
   return (
     <TooltipProvider delayDuration={300}>
       <div
@@ -325,7 +337,8 @@ export function CallDock(p: CallDockProps) {
         data-call-dock=""
         className={cn(
           "absolute inset-x-0 bottom-0 z-[var(--z-fixed)] flex items-start justify-around gap-1 border-t border-white/[0.06] bg-[#131416] px-2 pt-2 pb-[max(8px,env(safe-area-inset-bottom))]",
-          "@3xl:inset-x-auto @3xl:bottom-4 @3xl:left-1/2 @3xl:-translate-x-1/2 @3xl:items-center @3xl:justify-center @3xl:gap-1.5 @3xl:rounded-[16px] @3xl:border-0 @3xl:bg-[#1F2024] @3xl:p-1.5 @3xl:shadow-e3",
+          // From 56rem (@4xl) to 64rem the whole dock, with a tighter gap and Leave without its word, so it fits (UX review A26d).
+          "@3xl:inset-x-auto @3xl:bottom-4 @3xl:left-1/2 @3xl:-translate-x-1/2 @3xl:items-center @3xl:justify-center @3xl:gap-1.5 @4xl:gap-1 @5xl:gap-1.5 @3xl:rounded-[16px] @3xl:border-0 @3xl:bg-[#1F2024] @3xl:p-1.5 @3xl:shadow-e3",
         )}
       >
         {/* You: a companion has neither */}
@@ -336,7 +349,6 @@ export function CallDock(p: CallDockProps) {
               short={p.talking ? "Talking" : "Mic"}
               shortcut={CONTROL_KEYS.mic}
               state={p.micOn ? "on" : "off"}
-              pressed={p.micOn}
               icon={p.micOn ? <Mic /> : <MicOff />}
               onClick={p.onToggleMic}
               menu={p.micMenu}
@@ -347,7 +359,6 @@ export function CallDock(p: CallDockProps) {
               short="Camera"
               shortcut={CONTROL_KEYS.camera}
               state={p.cameraOn ? "on" : "off"}
-              pressed={p.cameraOn}
               icon={p.cameraOn ? <Video /> : <VideoOff />}
               onClick={p.onToggleCamera}
               menu={p.cameraMenu}
@@ -357,9 +368,9 @@ export function CallDock(p: CallDockProps) {
         )}
 
         {/* Share */}
-        {hasShareGroup && !p.companion ? <Divider /> : null}
+        {hasShareGroup && !p.companion ? <Divider wide /> : null}
         {p.onToggleShare ? (
-          <span className="hidden @3xl:flex">
+          <span className={WIDE}>
             {p.board ? (
               <ShareMenu board={p.board} sharing={p.sharing} shareUnavailable={p.shareUnavailable} held={p.held} onToggleShare={p.onToggleShare} />
             ) : p.shareUnavailable ? (
@@ -379,7 +390,6 @@ export function CallDock(p: CallDockProps) {
                 short="Share"
                 shortcut={CONTROL_KEYS.share}
                 state={p.sharing ? "active" : "on"}
-                pressed={!!p.sharing}
                 icon={p.sharing ? <MonitorOff /> : <MonitorUp />}
                 onClick={p.onToggleShare}
                 {...heldControl(p.held, "share", !!p.sharing)}
@@ -388,13 +398,12 @@ export function CallDock(p: CallDockProps) {
           </span>
         ) : null}
         {p.onToggleCaptions ? (
-          <span className="hidden @3xl:flex">
+          <span className={WIDE}>
             <DockButton
               label={captionsAction(p)}
               short="Captions"
               shortcut={CONTROL_KEYS.captions}
               state={!p.captionsOff && p.showCaptions ? "active" : "on"}
-              pressed={!p.captionsOff && !!p.showCaptions}
               icon={!p.captionsOff && p.showCaptions ? <CaptionsOff /> : <Captions />}
               onClick={p.onToggleCaptions}
             />
@@ -409,7 +418,6 @@ export function CallDock(p: CallDockProps) {
               short="Ask AI"
               shortcut={CONTROL_KEYS.ai}
               state={p.isAIOpen ? "active" : "on"}
-              pressed={!!p.isAIOpen}
               icon={<Sparkles />}
               onClick={p.onToggleAI}
               badge={
@@ -422,7 +430,7 @@ export function CallDock(p: CallDockProps) {
             />
         ) : null}
         {p.people ? (
-          <span className="hidden @3xl:flex">
+          <span className={WIDE}>
             <DockButton
               // The name starts with the word it shows (WCAG 2.5.3): a voice user says "People".
               label={`People, ${p.people.count}${p.people.waiting ? `, ${p.people.waiting} waiting to join` : ""}`}
@@ -436,15 +444,18 @@ export function CallDock(p: CallDockProps) {
           </span>
         ) : null}
         {p.onChatToggle ? (
-          <span className="hidden @3xl:flex">
+          // Drawn at every width while its conversation is open beside the call: the conversation narrows the stage (at 1280
+          // under 56rem), and the control just pressed stays where it was, pressed, so it closes where it opened.
+          <span className={p.isChatOpen ? "flex" : WIDE}>
             <DockButton label="Chat" short="Chat" state={p.isChatOpen ? "active" : "on"} pressed={!!p.isChatOpen} icon={<MessageSquare />} onClick={p.onChatToggle} />
           </span>
         ) : null}
         {p.activities ? (
-          <span className="hidden @3xl:flex">
+          <span className={WIDE}>
             <DockButton
-              // The name starts with the word it shows (WCAG 2.5.3).
-              label={p.activities.lit && !p.activities.open ? "Polls and Q&A, something new" : "Polls and Q&A"}
+              // The name starts with the word it shows (WCAG 2.5.3). It names the panel, open or shut, so it says pressed;
+              // the notice after it is news, not the action.
+              label={`Polls and Q&A${p.activities.lit && !p.activities.open ? ", something new" : ""}`}
               short="Polls"
               state={p.activities.open ? "active" : "on"}
               pressed={p.activities.open}
@@ -455,7 +466,7 @@ export function CallDock(p: CallDockProps) {
           </span>
         ) : null}
         {p.breakouts ? (
-          <span className="hidden @3xl:flex">
+          <span className={WIDE}>
             <DockButton
               label="Breakout rooms"
               short="Rooms"
@@ -467,13 +478,12 @@ export function CallDock(p: CallDockProps) {
           </span>
         ) : null}
         {p.hand ? (
-          <span className="hidden @3xl:flex">
+          <span className={WIDE}>
             <DockButton
               label={p.hand.raised ? "Lower your hand" : "Raise your hand"}
               short={p.hand.raised ? "Lower" : "Raise"}
               shortcut={CONTROL_KEYS.hand}
               state={p.hand.raised ? "active" : "on"}
-              pressed={p.hand.raised}
               icon={<Hand />}
               onClick={p.hand.onToggle}
             />
@@ -481,7 +491,7 @@ export function CallDock(p: CallDockProps) {
         ) : null}
         {p.onReact ? <ReactButton onReact={p.onReact} feedback={p.feedback} held={!!p.held?.has("react")} /> : null}
         {p.onLayoutChange ? (
-          <span className="hidden @3xl:flex">
+          <span className={WIDE}>
             <DockButton
               label={p.layout === "grid" ? "Switch to speaker view" : "Switch to grid view"}
               short="Layout"
@@ -492,7 +502,7 @@ export function CallDock(p: CallDockProps) {
           </span>
         ) : null}
         {p.pip ? (
-          <span className="hidden @3xl:flex">
+          <span className={WIDE}>
             {p.pip.unavailable ? (
               // Dimmed but still pressable, as Share's: the tooltip and a toast say why.
               <DockButton label="Picture-in-picture" short="Pop out" aria-disabled icon={<PipGlyph />} onClick={() => showCallFailure(PIP_FAILURES.unavailable)} hint={p.pip.unavailable} />
@@ -501,7 +511,6 @@ export function CallDock(p: CallDockProps) {
                 label={p.pip.open ? "Close picture-in-picture" : "Picture-in-picture"}
                 short="Pop out"
                 state={p.pip.open ? "active" : "on"}
-                pressed={p.pip.open}
                 icon={<PipGlyph />}
                 onClick={p.pip.onToggle}
               />
@@ -509,7 +518,7 @@ export function CallDock(p: CallDockProps) {
           </span>
         ) : null}
         {p.onToggleRecording ? (
-          <span className="hidden flex-col items-center gap-1 @3xl:flex">
+          <span className={cn(WIDE, "flex-col items-center gap-1")}>
             <RecordButton recording={!!p.isRecording} loading={!!p.isRecordingLoading} elapsed={elapsed} onClick={p.onToggleRecording} />
             <DockWord>Record</DockWord>
           </span>
@@ -526,7 +535,7 @@ export function CallDock(p: CallDockProps) {
                   <DropdownMenuTrigger asChild>
                     <button type="button" aria-label="Leave or end the call" data-dock-leave="" className={LEAVE_BUTTON}>
                       <PhoneOff />
-                      <span className="hidden text-ui-sm font-medium @3xl:inline">Leave</span>
+                      <span className="hidden text-ui-sm font-medium @3xl:inline @4xl:hidden @5xl:inline">Leave</span>
                     </button>
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
@@ -549,7 +558,7 @@ export function CallDock(p: CallDockProps) {
               <TooltipTrigger asChild>
                 <button type="button" aria-label="Leave call" data-dock-leave="" onClick={p.onDisconnect} className={LEAVE_BUTTON}>
                   <PhoneOff />
-                  <span className="hidden text-ui-sm font-medium @3xl:inline">Leave</span>
+                  <span className="hidden text-ui-sm font-medium @3xl:inline @4xl:hidden @5xl:inline">Leave</span>
                 </button>
               </TooltipTrigger>
               <TooltipContent>Leave call</TooltipContent>
@@ -563,8 +572,36 @@ export function CallDock(p: CallDockProps) {
           </div>
         ) : null}
       </div>
+      {/* Beside the toolbar, never among its controls: there from the start, so its first words are said. */}
+      <p role="status" aria-live="polite" className="sr-only" data-dock-said="">
+        {said}
+      </p>
     </TooltipProvider>
   )
+}
+
+/**
+ * What the dock last switched, for its one polite live region: "Microphone
+ * off", "Camera on", both when a hold turns both at once; "" until the first
+ * change (CODE-REVIEWER-888 N3). Mute and the camera say their state by their
+ * name, and several screen readers don't say a focused button's new name, so
+ * a switch was silent. Kept beside the switches it was last told of, and set
+ * as they change, while drawing (React's state from a changed prop), so each
+ * change is said once and a draw that changes neither says nothing new.
+ */
+function useSwitchSaid(micOn: boolean, cameraOn: boolean): string {
+  const [last, setLast] = React.useState({ micOn, cameraOn, said: "" })
+  if (last.micOn !== micOn || last.cameraOn !== cameraOn) {
+    const said = [
+      last.micOn !== micOn ? (micOn ? "Microphone on" : "Microphone off") : "",
+      last.cameraOn !== cameraOn ? (cameraOn ? "Camera on" : "Camera off") : "",
+    ]
+      .filter(Boolean)
+      .join(". ")
+    setLast({ micOn, cameraOn, said })
+    return said
+  }
+  return last.said
 }
 
 /** How many are in the call, on People: a quiet count, not an alert; sun, +N, while anyone waits to join. */
@@ -671,7 +708,6 @@ function RecordButton({ recording, loading, elapsed, onClick }: { recording: boo
         <button
           type="button"
           aria-label={recording ? "Stop recording" : "Record"}
-          aria-pressed={recording}
           // Starting: it keeps its tooltip (a disabled button shows none).
           aria-disabled={loading || undefined}
           onClick={loading ? undefined : onClick}
@@ -776,15 +812,37 @@ function NewDot() {
   return <span aria-hidden className="pointer-events-none absolute right-1 top-1 size-2.5 rounded-[5px] bg-brand ring-2 ring-[#2A2B30]" data-dock-new="" />
 }
 
-/** The phone's "More": everything the bottom bar has no room for, as 52px rows. */
+/**
+ * Every prop that draws a row in More: More is drawn when any
+ * is there. Its `any` was a hand-written list that left out the hand, so More
+ * drew nothing when Raise hand was its only row, and between 768 and 896 px
+ * Raise hand lives only there (CODE-REVIEWER-888 N5). A row added to More
+ * goes here too; the list is typed against the dock's own props.
+ */
+const MORE_ROWS = [
+  "onToggleShare",
+  "board",
+  "onToggleRecording",
+  "onToggleCaptions",
+  "onLayoutChange",
+  "onChatToggle",
+  "people",
+  "activities",
+  "breakouts",
+  "hand",
+  "effects",
+  "pip",
+] as const satisfies readonly (keyof CallDockProps)[]
+
+/** The phone's "More", and the dock's under 56rem of stage: everything the bar has no room for, as 52px rows. */
 function MoreMenu(p: CallDockProps) {
-  const any = p.onToggleShare || p.board || p.onToggleRecording || p.onToggleCaptions || p.onLayoutChange || p.onChatToggle || p.people || p.effects || p.activities || p.breakouts || p.pip
+  const any = MORE_ROWS.some((row) => Boolean(p[row]) && !(row === "onChatToggle" && p.isChatOpen))
   const lit = !!p.activities?.lit && !p.activities.open
   // A row that opens a panel beside the stage hands the focus to it; any other row gives it back to More only for keys.
   const [handOff] = React.useState(focusHandOff)
   if (!any) return null
   return (
-    <span className="flex flex-col items-center gap-1 @3xl:hidden">
+    <span className="flex flex-col items-center gap-1 @4xl:hidden">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" aria-label={lit ? "More call options, something new in Polls and Q&A" : "More call options"} className={cn(DOCK_BUTTON, DOCK_STATE_CLASS.on)}>
@@ -840,7 +898,8 @@ function MoreMenu(p: CallDockProps) {
               <span className="tabular-nums text-ink-3">{p.people.count}</span>
             </DropdownMenuItem>
           ) : null}
-          {p.onChatToggle ? (
+          {/* Not here while the dock draws Chat itself (its conversation open beside the call). */}
+          {p.onChatToggle && !p.isChatOpen ? (
             <DropdownMenuItem onClick={handOff.to(p.onChatToggle)} className="h-[52px]">
               <MessageSquare />
               Chat
@@ -895,7 +954,9 @@ function MoreMenu(p: CallDockProps) {
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      <span className="text-micro font-medium leading-none text-ink-2">More</span>
+      {/* The dock's word, hidden with its neighbours' in the floating dock from @3xl (DESIGN-REVIEWER-1, 9 Dec:
+          kept, it lifted More's tile 8px over the row); the button's name says it there. */}
+      <DockWord>More</DockWord>
     </span>
   )
 }
@@ -1064,6 +1125,8 @@ export function VideoControls({ onDisconnect, ...rest }: VideoControlsProps) {
           win={pip.win}
           micOn={isMicrophoneEnabled}
           cameraOn={isCameraEnabled}
+          isRecording={!!rest.isRecording}
+          recordingSince={rest.recordingSince}
           held={held}
           onToggleMic={companion ? undefined : () => void toggleMic()}
           onToggleCamera={companion ? undefined : () => void toggleCamera()}

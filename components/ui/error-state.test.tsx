@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, fireEvent, cleanup } from "@testing-library/react"
+import type * as React from "react"
+import { ErrorRow } from "./error-row"
 import { ErrorState } from "./error-state"
 
 /**
@@ -35,6 +37,25 @@ describe("ErrorState", () => {
     render(<ErrorState subject="templates" onRetry={retry} />)
     fireEvent.click(screen.getByRole("button", { name: /try again/i }))
     expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  // New task's Status and Type menus are drawn inside its form: Try again was the form's
+  // submit button, so a press sent the form (its empty title took the focus and the menu
+  // closed; with a title typed, it would have made the task).
+  it("reads again inside a form and never sends the form", () => {
+    for (const draw of [
+      (retry: () => void) => <ErrorState subject="this project's statuses" onRetry={retry} />,
+      (retry: () => void) => <ErrorState compact subject="this project's types" onRetry={retry} />,
+      (retry: () => void) => <ErrorRow subject="who knows about this" onRetry={retry} />,
+    ]) {
+      const retry = vi.fn()
+      const sent = vi.fn((e: React.FormEvent) => e.preventDefault())
+      render(<form onSubmit={sent}>{draw(retry)}</form>)
+      fireEvent.click(screen.getByRole("button", { name: /try again/i }))
+      expect(retry).toHaveBeenCalledTimes(1)
+      expect(sent).not.toHaveBeenCalled()
+      cleanup()
+    }
   })
 
   it("cannot be double-fired while a retry is in flight", () => {

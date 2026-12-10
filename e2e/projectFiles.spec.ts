@@ -1,9 +1,10 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test"
 
 import { linkVendorDoc, linking, VENDOR_DOC } from "./entityLinking"
 import { expectReachable } from "./menuReach"
 import { openFiles, P, PNG, READER } from "./projectFiles"
-import { reviewShot } from "./stubbedApp"
+import { SHOT_THEMES, reviewShot } from "./stubbedApp"
+import { toast, toastRegion } from "./toasts"
 
 // A project's Files tab, in a real browser with no backend: a file goes up
 // through Upload and joins the project, and a file is deleted through its ⋯,
@@ -194,3 +195,42 @@ test.describe("a project's links by keyboard", () => {
     await reviewShot(page, "files-reader-focus", "light")
   })
 })
+
+// UX review A20: a linked doc's 22 px x unlinked it at one tap, with no way back. An unlink offers Undo, which links
+// the same doc again: the unlink goes to the server, the doc leaves the project, and Undo sends the same link as
+// before and brings it back. By pointer at 1280 and by touch at 390, light and dark.
+for (const theme of SHOT_THEMES) {
+  for (const [where, use] of [
+    ["at 1280", { viewport: { width: 1280, height: 800 }, colorScheme: theme }],
+    ["on a phone, by touch", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: theme }],
+  ] as const) {
+    test.describe(`a project's linked doc ${where}, ${theme}`, () => {
+      test.use(use)
+      test("Unlink offers Undo, and Undo links the same doc again", async ({ page }, testInfo) => {
+        test.setTimeout(180_000)
+        const touch = where !== "at 1280"
+        const press = (target: Locator) => (touch ? target.tap() : target.click())
+        const { sent, answers } = linking()
+        const removed: unknown[] = []
+        await openFiles(page, testInfo, {
+          ...answers,
+          "/link/remove": (_url: URL, request: Request) => (removed.push(request.postDataJSON()), { msg: "ok", data: { docs: [], boards: [] } }),
+        })
+        await linkVendorDoc(page, page.getByRole("button", { name: "Link a doc or board" }), touch)
+        const chip = page.getByText(VENDOR_DOC.doc_title, { exact: true })
+        await expect(chip).toBeVisible()
+        // A computer shows a chip's Unlink while the pointer is on its row (group-hover); a phone, always.
+        if (!touch) await chip.hover()
+        await press(page.getByRole("button", { name: "Unlink", exact: true }))
+        await expect.poll(() => removed).toEqual([{ source_type: "project", source_uuid: P, ref_type: "doc", ref_uuid: VENDOR_DOC.doc_uuid }])
+        await expect(chip).toHaveCount(0)
+        await expect(toast(page, `Unlinked “${VENDOR_DOC.doc_title}”`)).toBeVisible()
+        await reviewShot(page, "project-links-unlink-undo", theme)
+        await press(toastRegion(page).getByRole("button", { name: "Undo" }))
+        await expect.poll(() => sent.length).toBe(2)
+        expect(sent[1]).toEqual(sent[0])
+        await expect(chip).toBeVisible()
+      })
+    })
+  }
+}

@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog"
 import { LazySearchInput } from "@/components/ui/lazy-search-input"
 import { useFetch } from "@/hooks/useFetch"
+import { ErrorState } from "@/components/ui/error-state"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { Loader2, Plus, Table as TableIcon } from "@/lib/icons"
 import type { DataTable } from "@/services/tableService"
@@ -34,7 +35,7 @@ export function TableEmbedPickerDialog({
   creating?: boolean
 }) {
   const [query, setQuery] = React.useState("")
-  const { data, isLoading } = useFetch<{ data: DataTable[] }>(open ? GetEndpointUrl.GetTables : "")
+  const { data, isLoading, isError, mutate } = useFetch<{ data: DataTable[] }>(open ? GetEndpointUrl.GetTables : "")
   const tables = data?.data || []
 
   React.useEffect(() => {
@@ -71,6 +72,9 @@ export function TableEmbedPickerDialog({
             <div className="flex items-center justify-center py-6 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
             </div>
+          ) : isError && !data ? (
+            // Said as a failed read, with Try again: "You don't have any tables yet" told someone with tables they had none.
+            <ErrorState compact subject="your tables" onRetry={() => void mutate()} />
           ) : filtered.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               {tables.length === 0 ? "You don't have any tables yet." : "No tables match that search."}

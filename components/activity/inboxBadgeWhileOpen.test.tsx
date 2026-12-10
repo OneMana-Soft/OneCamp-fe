@@ -32,7 +32,7 @@ vi.mock("@/components/ai/InboxNudges", () => ({ default: () => null }))
 
 const { default: userSlice, setTotalUnreadActivityCount } = await import("@/store/slice/userSlice")
 const { noteAnswered } = await import("@/lib/http/answered")
-const { inboxFeedKey, INBOX_PAGE_SIZE } = await import("@/lib/activity/feedPages")
+const { inboxFeedKey, INBOX_PAGE_SIZE } = await import("@/lib/activity/inboxFeedKey")
 const { ActivityListTabs } = await import("@/components/activity/activityListTabs")
 
 function inbox() {

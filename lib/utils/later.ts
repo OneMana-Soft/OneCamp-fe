@@ -12,7 +12,7 @@ import { clockTime } from "@/lib/utils/date/clock"
 import { route } from "@/lib/conversation/route"
 import { dayAt, nextMonday } from "@/lib/messages/schedulePresets"
 
-export type LaterItemType = "post" | "comment" | "chat" | "task" | "doc" | "project" | "board" | "reminder"
+export type LaterItemType = "post" | "comment" | "chat" | "task" | "doc" | "project" | "board" | "reminder" | "inbox"
 
 interface ReminderChoice {
   key: string

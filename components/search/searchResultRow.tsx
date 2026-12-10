@@ -24,7 +24,7 @@ import { ChannelTile } from "@/components/ui/graphics/ChannelTile"
 import { resultHue } from "@/lib/search/resultHue"
 import { DocIcon } from "@/components/docEditor/DocIcon"
 import { PrincipalTag } from "@/components/ui/principalTag"
-import { CalendarDays, Eye, FileText, LayoutDashboard, Link, Paperclip, Users } from "@/lib/icons"
+import { CalendarDays, Eye, FileText, LayoutDashboard, Link, Paperclip, Table2, Users } from "@/lib/icons"
 import { displayNameOf } from "@/lib/personName"
 import { formatListTimestamp } from "@/lib/utils/date/formatTimeForPostOrComment"
 import { getHighlightedTitle, isResultPreviewable, Snippet } from "@/lib/utils/helpers/search"
@@ -91,7 +91,7 @@ export function SearchLead({ result }: { result: SearchResult }) {
         </span>
       )
     default: {
-      const Glyph = { team: Users, board: LayoutDashboard, attachment: Paperclip, event: CalendarDays }[result.type as string] ?? FileText
+      const Glyph = { team: Users, board: LayoutDashboard, attachment: Paperclip, event: CalendarDays, table: Table2 }[result.type as string] ?? FileText
       return (
         <span data-search-lead={result.type} className="grid size-6 place-items-center text-ink-3 [&_svg]:size-4">
           <Glyph />
@@ -174,6 +174,14 @@ function SearchMeta({ result, place, speakerId }: { result: SearchResult; place?
       push(eventWhen(result.event))
       push(result.event?.event_location)
       break
+    case "table":
+      push("Table")
+      push(result.table?.table_description?.trim())
+      break
+    case "row":
+      // A row's context is its table, named as it is now (the server names it on each page).
+      push(result.row?.row_table_name?.trim() ? `Row in ${result.row.row_table_name.trim()}` : "Row")
+      break
     case "transcript": {
       // A line said in a call: where the call was and the day it started. Its moment is the row's end (meta).
       const t = result.transcript
@@ -202,7 +210,7 @@ function SearchMeta({ result, place, speakerId }: { result: SearchResult; place?
 }
 
 /** The fields whose passage says why a result matched when its title didn't. */
-const BODY_FIELDS: Partial<Record<SearchResult["type"], string>> = { doc: "doc_body", task: "task_desc", event: "event_notes", board: "board_text" }
+const BODY_FIELDS: Partial<Record<SearchResult["type"], string>> = { doc: "doc_body", task: "task_desc", event: "event_notes", board: "board_text", row: "row_text", table: "table_description" }
 
 function BodyMatch({ result }: { result: SearchResult }) {
   const field = BODY_FIELDS[result.type]

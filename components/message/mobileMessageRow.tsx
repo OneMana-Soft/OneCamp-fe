@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button"
 import MinimalTiptapTextInput from "@/components/textInput/textInput"
 import { AgentResultCards } from "@/components/message/AgentResultCards"
 import { WorkLinkCards } from "@/components/message/WorkLinkCards"
+import { LinkPreviews } from "@/components/message/LinkPreviews"
 import { MessagePreview } from "@/components/message/MessagePreview"
 import { MessageAttachments } from "@/components/message/MessageAttachments"
 import { MessageReplyCount } from "@/components/message/messageReplyCount"
@@ -330,6 +331,7 @@ export const MobileMessageRow = React.memo(function MobileMessageRow({
 
                     {message.from.is_bot && !editing && <AgentResultCards text={message.bodyText} />}
                     {!editing && <WorkLinkCards text={message.bodyText} />}
+                    {!editing && <LinkPreviews text={message.bodyText} kind={inChannel ? "post" : "chat"} id={message.uuid} />}
 
                     {(message.fwdMsgPost || message.fwdMsgChat) && !editing && (
                         <MessagePreview

@@ -108,7 +108,8 @@ export const usePostMessageHandlers = ({ userUuid }: UsePostMessageHandlersProps
                                 postId: mqttPostInfo.data.post_uuid,
                                 channelId: mqttPostInfo.data.post_channel_uuid,
                                 htmlText: mqttPostInfo.data.post_html_text,
-                                updatedAt: new Date().toISOString(),
+                                // The server's edit time; none for a change that is no edit (a link preview taken off, chat P4).
+                                updatedAt: mqttPostInfo.data.post_updated_at || undefined,
                             }),
                         )
                         break
@@ -347,7 +348,7 @@ export const usePostMessageHandlers = ({ userUuid }: UsePostMessageHandlersProps
                                 commentUUID: mqttPostCommentCount.data.comment_uuid,
                                 htmlText: mqttPostCommentCount.data.body_text,
                                 postId: mqttPostCommentCount.data.post_id,
-                                updatedAt: new Date().toISOString(),
+                                updatedAt: mqttPostCommentCount.data.updated_at || undefined,
                             })
                         )
 

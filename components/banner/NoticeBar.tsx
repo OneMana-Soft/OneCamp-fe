@@ -153,7 +153,12 @@ export function NoticeBar({
   const id = useId()
   const stack = useContext(StackContext)
   const register = stack?.register
-  useLayoutEffect(() => (register ? register(id, t.rank) : undefined), [register, id, t.rank])
+  useLayoutEffect(() => register?.(id, t.rank), [register, id, t.rank])
+  // Each render: title = drawn words.
+  const textRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (stack && textRef.current) textRef.current.title = textRef.current.textContent ?? ""
+  })
   if (stack && !stack.isShown(id)) return null
   const Icon = t.icon
   return (
@@ -167,7 +172,8 @@ export function NoticeBar({
       <span className="notice-lead flex shrink-0">
         {icon ?? (Icon ? <Icon className="notice-icon size-3.5 shrink-0" aria-hidden="true" /> : <NoticeMark />)}
       </span>
-      <div className="notice-text min-w-0 flex-1 py-0.5">
+      {/* One line above phones: keeps 40px (V-1272); verbs in the action. */}
+      <div ref={textRef} className={cn("notice-text min-w-0 flex-1 py-0.5", stack && "sm:truncate")}>
         {lead && <b className="font-semibold text-ink">{lead}</b>}
         {lead && children ? " " : null}
         {children}

@@ -105,6 +105,18 @@ export function formatNumber(value: unknown, fmt: NumberFormat = {}, locale?: st
 }
 
 /**
+ * A number as one line of text, as the grid shows it at rest: "₹1,580",
+ * "42%", "−3"; null when the value is not a number. The one way a board card,
+ * a phone's day list, a list row and a group's name say a number (UX review
+ * A28c): a board card said a currency field's ₹1,580 as "1,580" and a
+ * percent's 42% as "42".
+ */
+export function numberString(value: unknown, fmt: NumberFormat = {}, locale?: string): string | null {
+  const n = formatNumber(value, fmt, locale)
+  return n ? `${n.prefix}${n.text}${n.suffix}` : null
+}
+
+/**
  * "2026-10-07" (or a timestamp) as the day it names, in the reader's zone. Here,
  * not in the grid's cells, so a guest's read-only table and a phone's list
  * read a day without bringing the grid.

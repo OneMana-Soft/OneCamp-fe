@@ -87,7 +87,7 @@ export const GroupChatMessageMobile = ({chatInfo, grpId, isAdmin, addReaction, r
                 onReactionSelect(reaction: StandardReaction | SyncCustomReaction): void {
                     handleEmojiClick(reaction.id)
                 },
-                showCustomReactions: false
+                showCustomReactions: true
             }
         }))
 

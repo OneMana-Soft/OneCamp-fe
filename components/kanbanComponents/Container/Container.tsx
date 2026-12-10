@@ -13,7 +13,7 @@ import { avatarSeed } from "@/lib/utils/getAvatarColor"
 import { isBuiltInStatus } from "@/lib/taskStatus"
 import type { BoardOption } from "@/lib/board/groupBy"
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
-import { MenuOnDemand } from "@/components/ui/menuOnDemand"
+import { MenuOnDemand } from "@/components/ui/menuOnDemandLazy"
 import { columnHue, columnLozenge, columnWash } from "@/components/kanbanComponents/columnLook"
 import TaskTypeGlyph from "@/components/task/TaskTypeGlyph"
 

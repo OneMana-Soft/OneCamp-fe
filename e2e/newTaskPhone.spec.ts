@@ -14,7 +14,7 @@ test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true
 test("a phone's New task page takes taps, and Create sends the task", async ({ page }, testInfo) => {
   const sent: Record<string, unknown>[] = []
   await stubBackend(page, testInfo, {
-    "/project/projectListByAdminUID": { msg: "ok", data: [project] },
+    "/project/forNewTask": { msg: "ok", data: [project] },
     [`/project/${P}/statuses`]: { msg: "ok", data: null },
     "/task/createTask": (_url: URL, request: Request) => {
       sent.push(JSON.parse(request.postData() ?? "{}"))

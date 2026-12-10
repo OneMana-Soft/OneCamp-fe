@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
-import { Select, SelectTrigger, SelectValue } from "@/components/ui/select"
+import * as React from "react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { inputSizing } from "@/components/ui/input"
 import { Field } from "@/components/ui/field"
 
@@ -94,5 +95,50 @@ describe("a select's text", () => {
       expect(c).not.toContain("text-sm")
       cleanup()
     }
+  })
+})
+
+// REPEATSEL-1 (9 Dec 2026): inside a <form>, Radix draws a hidden native select and answers a new value
+// whose <option> isn't there yet with "". Custom repeat's Done moved the Repeat select to a row it draws
+// with the value (repeatControl's "current"), and that "" reached its onValueChange: no repeat.
+describe("a select in a form", () => {
+  function Kind({ changed, to }: { changed: (v: string) => void; to: string }) {
+    const [value, setValue] = React.useState("a")
+    return (
+      <form>
+        <Select
+          value={value}
+          onValueChange={(v) => {
+            changed(v)
+            setValue(v)
+          }}
+        >
+          <SelectTrigger aria-label="Kind">
+            <SelectValue placeholder="None" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="a">A</SelectItem>
+            {value === "late" ? <SelectItem value="late">Late</SelectItem> : null}
+          </SelectContent>
+        </Select>
+        <button type="button" onClick={() => setValue(to)}>
+          Move
+        </button>
+      </form>
+    )
+  }
+
+  it("keeps a value whose row is drawn with it", async () => {
+    const changed = vi.fn()
+    render(<Kind changed={changed} to="late" />)
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Move" })))
+    expect({ shown: screen.getByRole("combobox", { name: "Kind" }).textContent, changed: changed.mock.calls }).toEqual({ shown: "Late", changed: [] })
+  })
+
+  it("keeps a value that has no row at all, rather than clearing it", async () => {
+    const changed = vi.fn()
+    render(<Kind changed={changed} to="gone" />)
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Move" })))
+    expect(changed.mock.calls).toEqual([])
   })
 })

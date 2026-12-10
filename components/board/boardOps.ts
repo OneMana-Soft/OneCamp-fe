@@ -26,6 +26,7 @@ import { framePreset, nextFrameName, placeInFrame } from "@/lib/board/frames"
 import { newElementId } from "@/lib/board/ids"
 import { freeFrameSpot } from "@/lib/board/placement"
 import { drawnBox } from "@/lib/board/scene"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 /** An element as the tools read and write it. */
 export interface SceneElement {
@@ -188,7 +189,7 @@ export function addCopies(
   const middle = viewMiddle(api)
   const copies = copyElements(elements, prefix, middle.x, middle.y)
   api.updateScene({ elements: [...scene(api), ...copies] as never, captureUpdate: CAPTURE.IMMEDIATELY })
-  api.scrollToContent(copies as never, { fitToContent: true, animate: opts.animate ?? true })
+  jumpToContent(api, copies, { fitToContent: true, animate: opts.animate ?? true })
   return copies.map((c) => c.id)
 }
 
@@ -244,7 +245,7 @@ export function addPresetFrame(api: Api & Pick<ExcalidrawImperativeAPI, "getAppS
   const at = freeFrameSpot(want, live.map((e) => drawnBox([e])!))
   const frame = frameElement({ id: newElementId("frame"), ...want, ...at, name: nextFrameName(names), preset: p.id })
   changeElements(api, () => null, { add: [frame], select: [frame.id] })
-  api.scrollToContent([frame] as never, { fitToContent: true, animate: true })
+  jumpToContent(api, [frame], { fitToContent: true, animate: true })
   return frame
 }
 

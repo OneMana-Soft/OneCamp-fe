@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { FRAME_NAME_ROOM, boxAllInView, offsetsOf, roomAbove, viewBesidePanel } from "@/lib/board/panelView"
+import { FRAME_NAME_ROOM, boxAllInView, centreInView, offsetsOf, roomAbove, roomBeside, viewBesidePanel } from "@/lib/board/panelView"
 import { boxInView, sceneToLocal, viewAboveSheet } from "@/lib/board/viewport"
 
 describe("offsetsOf: the canvasOffsets that keep scrollToContent inside an open view", () => {
@@ -107,5 +107,60 @@ describe("boxAllInView: whether a box on the canvas is all in view", () => {
     const br = sceneToLocal(camera, 240, 622)
     expect(boxAllInView(camera, tl.left, tl.top, br.left, br.top)).toBe(true)
     expect(boxAllInView(viewAboveSheet(camera, true), tl.left, tl.top, br.left, br.top)).toBe(false)
+  })
+})
+
+describe("roomBeside: what a panel floating over the board leaves in view (V-1525)", () => {
+  // A 1280 x 860 window: the canvas from the page's top, the board's bars ending 56 px down.
+  const desk = { scrollX: 0, scrollY: 0, zoom: 1, width: 1280, height: 860, offsetLeft: 0, offsetTop: 0 }
+
+  it("is the room above a short card floating at the foot", () => {
+    const open = roomBeside(desk, { left: 380, right: 900, top: 420, bottom: 736 }, 56)
+    expect([open.offsetLeft, open.offsetTop, open.width, open.height]).toEqual([0, 56, 1280, 364])
+    expect(offsetsOf(desk, open)).toEqual({ top: 56, left: 0, right: 0, bottom: 440 })
+  })
+
+  it("is the side beside a tall card, where the room above it is a sliver", () => {
+    const open = roomBeside(desk, { left: 380, right: 900, top: 100, bottom: 736 }, 56)
+    expect([open.offsetLeft, open.offsetTop, open.width, open.height]).toEqual([0, 56, 380, 804])
+    expect(offsetsOf(desk, open)).toEqual({ top: 56, left: 0, right: 900, bottom: 0 })
+  })
+
+  it("is the room above a phone's sheet, under the bars", () => {
+    const phone = { scrollX: 10, scrollY: -20, zoom: 2, width: 390, height: 844, offsetLeft: 0, offsetTop: 0 }
+    const open = roomBeside(phone, { left: 0, right: 390, top: 430, bottom: 844 }, 64)
+    expect([open.offsetLeft, open.offsetTop, open.width, open.height]).toEqual([0, 64, 390, 366])
+    // Every scene point stays where it is drawn: the open view's corner is 64 px down, 32 scene units at zoom 2.
+    expect(open.scrollY).toBe(-52)
+    expect(sceneToLocal(open, 5, 40).top + open.offsetTop).toBe(sceneToLocal(phone, 5, 40).top + phone.offsetTop)
+  })
+
+  it("is the whole canvas under the bars without a panel, or with one off the canvas", () => {
+    expect(roomBeside(desk, null, 56)).toMatchObject({ offsetTop: 56, height: 804, width: 1280 })
+    expect(roomBeside(desk, { left: 1300, right: 1500, top: 0, bottom: 200 })).toEqual(desk)
+  })
+})
+
+describe("centreInView: an element into the open view at the board's zoom, or out until it fits (V-1525)", () => {
+  // A phone's sheet can leave less room above it than a note is tall: the fit may zoom out, never in.
+  it("fits inside the open view's canvasOffsets, no closer than the board's zoom", () => {
+    const whole = { scrollX: 0, scrollY: 0, zoom: 1.5, width: 1280, height: 860, offsetLeft: 0, offsetTop: 0 }
+    const open = roomBeside(whole, { left: 380, right: 900, top: 420, bottom: 736 }, 56)
+    const calls: unknown[][] = []
+    centreInView({ getAppState: () => ({ ...whole, zoom: { value: whole.zoom } }), scrollToContent: (...a: unknown[]) => void calls.push(a) }, [{ id: "n1" }], whole, open, false)
+    expect(calls).toEqual([[[{ id: "n1" }], { fitToViewport: true, maxZoom: 1.5, canvasOffsets: { top: 56, left: 0, right: 0, bottom: 440 }, animate: false }]])
+  })
+
+  // CR-640 F1: Excalidraw 0.18.1's fitToContent caps its fit at 100% before maxZoom applies (zoomValueToFitBoundsOnViewport
+  // ends Math.min(zoom, 1)), so on a board zoomed past 100% a cite press would drop the zoom. fitToViewport has no such cap:
+  // with maxZoom at the board's zoom it keeps that zoom wherever the target fits, and zooms out only where it does not.
+  it("keeps a board zoomed past 100% at its zoom: it never asks for fitToContent's 100% cap", () => {
+    const whole = { scrollX: 0, scrollY: 0, zoom: 1.2, width: 1280, height: 800, offsetLeft: 0, offsetTop: 0 }
+    const open = roomBeside(whole, { left: 380, right: 900, top: 420, bottom: 736 }, 56)
+    const calls: { fitToContent?: boolean; fitToViewport?: boolean; maxZoom?: number }[] = []
+    centreInView({ getAppState: () => ({ ...whole, zoom: { value: whole.zoom } }), scrollToContent: (_t: never, o?: never) => void calls.push(o as never) }, [{ id: "n1" }], whole, open, true)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].fitToContent, "fitToContent caps the fit at 100%").toBeUndefined()
+    expect(calls[0]).toMatchObject({ fitToViewport: true, maxZoom: 1.2 })
   })
 })

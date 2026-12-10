@@ -15,6 +15,7 @@ import { UserProfileDataInterface, UserProfileInterface } from "@/types/user";
 import { BoardInfoInterface } from "@/types/board";
 import { GuestLinkSection } from "@/components/guest/GuestLinkSection";
 import { BoardEmbedRow } from "@/components/guest/BoardEmbedRow";
+import { BoardGuestInvite } from "@/components/dialog/boardGuestInvite";
 import {
   AccessCard,
   GENERAL_ACCESS_LABEL,
@@ -22,6 +23,7 @@ import {
   ShareFooter,
   ShareHeading,
   ShareTokenInvite,
+  usersOf,
   ShareUserRow,
   generalAccessLine,
   withoutOwner,
@@ -200,7 +202,7 @@ export function BoardShareDialog({ dialogOpenState, setOpenState, boardId }: Boa
 
         <div className="flex max-h-[min(70dvh,560px)] flex-col gap-5 overflow-y-auto px-5 pb-5 pt-4">
           {canShare && boardId ? (
-            <ShareTokenInvite search={search} roles={isOwner ? ROLES : BELOW} defaultRole="editor" existing={existing} onInvite={handleInvite} />
+            <ShareTokenInvite search={search} roles={isOwner ? ROLES : BELOW} defaultRole="editor" existing={existing} onInvite={(picked, role) => handleInvite(usersOf(picked), role)} />
           ) : permissions && !editorsShare ? (
             <p className="text-ui-sm text-ink-2" data-share-off="">The board&apos;s owner has turned off sharing by editors.</p>
           ) : null}
@@ -249,6 +251,9 @@ export function BoardShareDialog({ dialogOpenState, setOpenState, boardId }: Boa
             {/* A board's links are its owner's and co-owners' alone (miro-33 M-4): the server refuses an editor's. */}
             {boardId && canManage && <GuestLinkSection card resourceType="board" resourceId={boardId} canShare extra={(link, password) => <BoardEmbedRow link={link} name={title} password={password} />} />}
           </section>
+
+          {/* Guests invited by email to this board alone (claude-boards-08): whoever may share it; no one else asks for them. */}
+          {boardId && canShare ? <BoardGuestInvite boardId={boardId} canManage={canManage} /> : null}
         </div>
         <ShareFooter onDone={setOpenState} />
       </DialogContent>

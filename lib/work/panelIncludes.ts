@@ -6,7 +6,7 @@
 // server leaves out is read on its own, as before.
 
 import { appMutate } from "@/lib/swrMutate"
-import { markSeeded } from "@/lib/swrSeed"
+import { seedKey } from "@/lib/swrSeed"
 import { estimatesPath } from "@/lib/work/estimates"
 import { GetEndpointUrl } from "@/services/endPoints"
 import { ProjectsGet } from "@/services/endpoints/projects"
@@ -37,8 +37,6 @@ export function seedPanelParts(taskUUID: string, projectUUID: string | undefined
   for (const name of Object.keys(keys) as (keyof PanelParts)[]) {
     const part = included[name]
     const key = keys[name]
-    if (!part || !key) continue
-    markSeeded(key)
-    void appMutate(key, part, { revalidate: false })
+    if (part && key) seedKey(appMutate, key, part)
   }
 }

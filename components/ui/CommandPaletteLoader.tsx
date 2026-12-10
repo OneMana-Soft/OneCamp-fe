@@ -5,6 +5,7 @@ import { lazyPart } from "@/lib/lazy/lazyPart";
 import { onPaletteWanted, openPalette } from "@/lib/ui/palette";
 import { runWhenQuiet } from "@/lib/ui/whenQuiet";
 import { useReturnFocus } from "@/components/ui/returnFocus";
+import { holdStore } from "@/lib/holdStore";
 
 /**
  * The palette (components/ui/CommandPalette, 66 KB of source) mounts on its
@@ -29,6 +30,9 @@ const onComputer = () => {
 export function CommandPaletteLoader() {
   const [wanted, setWanted] = useState(false);
   const back = useReturnFocus();
+  // Held while the palette's search is waited on, for the sweep under its
+  // field: made here, so the lazy palette never imports the shell's store.
+  const [searchBusy] = useState(holdStore);
   useEffect(() => {
     if (wanted) return;
     const down = (e: KeyboardEvent) => {
@@ -48,5 +52,5 @@ export function CommandPaletteLoader() {
       cancel?.();
     };
   }, [wanted]);
-  return wanted ? <palette.Part {...back} /> : null;
+  return wanted ? <palette.Part back={back} searchBusy={searchBusy} /> : null;
 }

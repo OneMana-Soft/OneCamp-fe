@@ -17,6 +17,12 @@
  *   sla       Breached, At risk, On track, Met, No SLA (linear-24); by
  *             status when no row carries an SLA (a guest, SLAs off).
  *   none      one group.
+ *
+ * Grouping by a value (labels, milestone, a custom field: linear-30) and a
+ * second grouping (`then`) are lib/tasks/groupingMore's, loaded when a list
+ * asks for them (hooks/useGroupingMore) and handed in as `more`: a list's
+ * first load knows only the groupings above. Until it comes, such a list is
+ * one group.
  */
 import { isClosedStatus, statusOptionOf, statusOptions, type StatusOption } from "@/lib/taskStatus"
 import type { TaskInfoInterface, TaskWorkType } from "@/types/task"
@@ -24,8 +30,11 @@ import { displayNameOf } from "@/lib/personName"
 import { dueDateOf } from "@/components/task/DueLabel"
 import { PLAIN_TASK, compareTypes, typeKey, typeOf } from "@/lib/work/workTypes"
 import { NO_SLA, SLA_CHOICES } from "@/lib/work/slaFilter"
+import { splitTags } from "@/lib/tags"
+import type { TaskField } from "@/lib/tasks/fields"
+import type * as GroupingMore from "@/lib/tasks/groupingMore"
 
-export type Grouping = "status" | "when" | "priority" | "project" | "assignee" | "type" | "sla" | "none"
+export type Grouping = "status" | "when" | "priority" | "project" | "assignee" | "type" | "sla" | "labels" | "milestone" | `field:${string}` | "none"
 
 export const GROUPINGS: { value: Grouping; label: string }[] = [
   { value: "status", label: "Status" },
@@ -53,6 +62,25 @@ export interface TaskGroup {
   closed?: boolean
   /** Shown in danger ink (Overdue). */
   danger?: boolean
+  /** A sub-group's group, by its key (linear-30): drawn as their head just before its sub-groups. */
+  parent?: string
+  /**
+   * A group split into sub-groups, drawn as their head (linear-30): its header
+   * alone, with how many tasks it holds (its tasks are drawn in its sub-groups).
+   */
+  count?: number
+}
+
+/** What a grouping by a field or a person's name reads: the list's fields, and a person's name by id. */
+export interface GroupContext {
+  now?: Date
+  pinned?: Map<string, string>
+  fields?: readonly TaskField[]
+  nameOf?: (id: string) => string | undefined
+  /** A second grouping, splitting each group (linear-30). */
+  then?: Grouping
+  /** lib/tasks/groupingMore, once loaded: grouping by a value, and sub-grouping. */
+  more?: typeof GroupingMore
 }
 
 const STATUS_ORDER = ["backlog", "todo", "inProgress", "inReview", "done"] as const
@@ -115,12 +143,12 @@ function fixedGroups(tasks: TaskInfoInterface[], prefix: string, fixed: Pick<Tas
  * moment (a finished row waits in its group for the undo window before it
  * settles into Done).
  */
-export function groupTasks(
-  tasks: TaskInfoInterface[],
-  by: Grouping,
-  options: StatusOption[] = statusOptions(),
-  { now = new Date(), pinned }: { now?: Date; pinned?: Map<string, string> } = {},
-): TaskGroup[] {
+export function groupTasks(tasks: TaskInfoInterface[], by: Grouping, options: StatusOption[] = statusOptions(), ctx: GroupContext = {}): TaskGroup[] {
+  // lib/tasks/groupingMore, once loaded, groups by a value and sub-groups; it
+  // is lent the core's own grouping (and how tags are read): a lazy module
+  // never imports the shared core.
+  if (ctx.more) return ctx.more.groupMore(tasks, by, ctx, { once: (ts, b) => groupTasks(ts, b, options, { ...ctx, more: undefined }), splitTags })
+  const { now = new Date(), pinned } = ctx
   const pin = (t: TaskInfoInterface) => pinned?.get(t.task_uuid)
   if (by === "status" || (by === "sla" && !tasks.some((t) => t.task_sla))) {
     const groups: TaskGroup[] = []

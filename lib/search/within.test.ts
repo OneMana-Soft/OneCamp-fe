@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { readSearchWithin, searchWithinHref, withinParam } from "./within"
-import { GlobalSearchGet } from "@/services/searchService"
+import { searchBody } from "@/services/searchService"
 
 // A channel header's Search opened the whole workspace's search, with the
 // channel lost (QA F-15). Search in one conversation is one parameter, the
@@ -21,7 +21,8 @@ describe("search within a conversation", () => {
   })
 
   it("asks the server for the conversation alone", () => {
-    expect(GlobalSearchGet("launch", { kind: "channel", id: "c1" })).toBe("/search/unifiedSearch/launch?channel=c1")
-    expect(GlobalSearchGet("launch")).toBe("/search/unifiedSearch/launch")
+    expect(searchBody("launch", { kind: "channel", id: "c1" })).toEqual({ global_search_text: "launch", channel: "c1" })
+    expect(searchBody("launch", { kind: "dm", id: "u2" }, "cursor-1")).toEqual({ global_search_text: "launch", after: "cursor-1", dm: "u2" })
+    expect(searchBody("launch")).toEqual({ global_search_text: "launch" })
   })
 })

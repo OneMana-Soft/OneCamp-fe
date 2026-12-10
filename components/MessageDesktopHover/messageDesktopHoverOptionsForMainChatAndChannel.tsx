@@ -1,7 +1,7 @@
 "use client";
 
 import type { AddOnAction } from "@/lib/addOns/core";
-import { memo, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { memo, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useDispatch } from "react-redux";
 
 import { Button } from "@/components/ui/button";
@@ -9,15 +9,21 @@ import { MessageSquareText } from "@/lib/icons";
 import { cn } from "@/lib/utils/helpers/cn";
 import { ACTION_TIP } from "@/components/MessageDesktopHover/actionTip";
 
-import MessageDesktopDropdown from "@/components/MessageDesktopHover/MessageDesktopDropdown";
+import MessageDesktopDropdown, { primeMoreMenu } from "@/components/MessageDesktopHover/MessageDesktopDropdown";
+
+// The lists that hold these toolbars prime the More menu through here, an import they have already (no new edge).
+export { primeMoreMenu };
 import { FollowMenuItem } from "@/components/conversation/FollowMenuItem";
-import { PinMenuItem } from "@/components/conversation/pins/PinMenuItem";
-import { MarkUnreadMenuItem } from "@/components/conversation/MarkUnreadMenuItem";
+import { PinMenuItem, usePinRow } from "@/components/conversation/pins/PinMenuItem";
+import type { MarkUnreadMenuItem } from "@/components/conversation/desktopUnread";
 import { AddReactionTrigger } from "@/components/reactionPicker/AddReactionTrigger";
 import { SaveForLaterButton } from "@/components/later/SaveForLater";
+import { THREAD_WORD, type MessageActionId } from "@/lib/conversation/messageActions";
 import { messageLink } from "@/lib/utils/later";
 import { htmlToPreviewText } from "@/lib/utils/htmlToPreviewText";
 import { makeTaskAction } from "@/lib/task/makeTaskAction";
+import { RequestTask } from "@/lib/customers/source";
+import { useIsMember } from "@/hooks/useIsMember";
 import { noteReaction, quickReactions, readRecentReactions, type QuickReaction } from "@/lib/chat/recentReactions";
 
 import { openUI } from "@/store/slice/uiSlice";
@@ -27,10 +33,14 @@ import { removeHtmlTags } from "@/lib/utils/removeHtmlTags";
 import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@/components/ui/dropdown-menu";
 import { Spark } from "@/components/ui/graphics/motifs";
 import { lazyPiece } from "@/lib/lazy/lazyPiece";
+import type { ForwardSource } from "@/lib/chat/forwardSource";
 
 // Only Save to memory's kinds are a chunk; its row draws with More (memoryRowPlace.test).
 const loadKinds = () => import("@/components/ai/saveToMemoryKinds");
 const SaveToMemoryKinds = lazyPiece(loadKinds);
+
+/** No Mark unread row: the rule where the list hands none. */
+const noRow = () => null;
 
 interface MessageDesktopHoverOptionProps {
     setIsDropdownOpen: (open: boolean) => void;
@@ -42,6 +52,8 @@ interface MessageDesktopHoverOptionProps {
     postUUID?: string;
     /** A reply in a thread: what Save to memory records. */
     commentUUID?: string;
+    /** Mark unread's row, where its host offers it (desktopUnread); task and doc comments have none. */
+    unreadItem?: typeof MarkUnreadMenuItem;
     messageText?: string;
     /** Who wrote it, shown beside the message in Later. */
     authorName?: string;
@@ -87,12 +99,14 @@ interface HoverIconButtonProps {
     label: string;
     onClick: () => void;
     children: ReactNode;
+    /** The registered action it is, for the message keys. */
+    action?: MessageActionId;
 }
 
 // Labelled by a CSS tip (actionTip.ts), not a Radix tooltip: the toolbar is
 // built on every hover, and the tooltips were most of what that cost.
-const HoverIconButton = ({ label, onClick, children }: HoverIconButtonProps) => (
-    <Button type="button" variant="ghost" size="icon" aria-label={label} data-tip={label} onClick={onClick} className={cn(TOOL_BUTTON, ACTION_TIP)}>
+const HoverIconButton = ({ action, label, onClick, children }: HoverIconButtonProps) => (
+    <Button type="button" variant="ghost" size="icon" data-action={action} aria-label={label} data-tip={label} onClick={onClick} className={cn(TOOL_BUTTON, ACTION_TIP)}>
         {children}
     </Button>
 );
@@ -116,6 +130,7 @@ const MessageDesktopHoverOptionsForMainChatAndChannelComponent = ({
     onReactionSelect,
     chatMessageID,
     commentUUID,
+    unreadItem: UnreadItem,
     inThread = false,
     canReact = true,
 }: MessageDesktopHoverOptionProps) => {
@@ -155,20 +170,15 @@ const MessageDesktopHoverOptionsForMainChatAndChannelComponent = ({
         );
     }, [dispatch, chatMessageID, postUUID, channelUUID, chatUUID, groupUUID]);
 
+    // The message Forward carries, by its kind (lib/chat/forwardSource): a
+    // channel's post, a group's message or a direct message's. None, no row.
+    const forwardSource = useMemo<ForwardSource | null>(() =>
+        channelUUID && postUUID ? { kind: "channel", channelUUID, postUUID }
+        : chatMessageID ? { kind: groupUUID ? "group" : "dm", messageId: chatMessageID }
+        : null, [channelUUID, postUUID, chatMessageID, groupUUID]);
     const handleForward = useCallback(() => {
-        dispatch(
-            openUI({
-                key: "forwardMessage",
-                data: {
-                    chatUUID: chatUUID ?? "",
-                    chatMessageID: groupUUID ? "" : chatMessageID ?? "",
-                    groupChatMsgID: groupUUID ? chatMessageID ?? "" : "",
-                    channelUUID: channelUUID ?? "",
-                    postUUID: postUUID ?? "",
-                },
-            }),
-        );
-    }, [dispatch, chatUUID, groupUUID, chatMessageID, channelUUID, postUUID]);
+        if (forwardSource) dispatch(openUI({ key: "forwardMessage", data: forwardSource }));
+    }, [dispatch, forwardSource]);
 
     // Save for later opens the message in its thread, where it is shown in full.
     const laterLink = messageLink({ channelUUID, postUUID, chatUUID, groupUUID, chatMessageID });
@@ -184,7 +194,24 @@ const MessageDesktopHoverOptionsForMainChatAndChannelComponent = ({
     }, [dispatch, messageText, authorName, channelUUID, postUUID, chatUUID, groupUUID, chatMessageID]);
     const onMakeTask = laterLink ? handleMakeTask : undefined;
 
+    // Add as a request (linear-25): a member quotes what a customer asked, from a message or a comment, onto a
+    // task (the task a comment is on, inside its panel). Guests never see the row; the server refuses them anyway.
+    const member = useIsMember();
+    const onTask = useContext(RequestTask);
+    // The dialog quotes the text and makes the source of the ids (lib/customers/requests), in its own chunk.
+    const handleAddRequest = useCallback(() => {
+        dispatch(openUI({ key: "customerRequest", data: { html: messageText, message: { postUUID, chatMessageID, commentUUID, link: laterLink }, task: onTask } }));
+    }, [dispatch, postUUID, chatMessageID, commentUUID, laterLink, messageText, onTask]);
+    const onAddRequest = member && (commentUUID || postUUID || chatMessageID) ? handleAddRequest : undefined;
+
     const laterID = postUUID || chatMessageID;
+    // Pin and Mark unread are handed to More only where their rows draw (the rows' own rules), so their keys,
+    // P and U, open nothing where the menu has no row (slack-11 H4). Mark unread's rule comes with the row its
+    // list hands (a list's own for its life, so the same hook every render); task and doc comments hand none.
+    const unreadID = laterID || commentUUID;
+    const canPin = !!usePinRow(laterID);
+    const useUnreadRow: (messageId?: string) => unknown = UnreadItem?.useRow ?? noRow;
+    const canUnread = !!useUnreadRow(unreadID);
     const laterTarget = laterLink && laterID
         ? {
             itemType: (postUUID ? "post" : "chat") as "post" | "chat",
@@ -244,22 +271,26 @@ const MessageDesktopHoverOptionsForMainChatAndChannelComponent = ({
             {canReact && <>
             <span aria-hidden="true" className="mx-[3px] h-4 w-px bg-line" />
 
-            <AddReactionTrigger
-                onReactionSelect={onReactionSelect}
-                showCustomReactions={false}
-                setPopupState={setEmojiPopupState}
-                className={TOOL_BUTTON}
-            />
+            <span data-action="react" className="contents">
+                <AddReactionTrigger
+                    onReactionSelect={onReactionSelect}
+                    showCustomReactions
+                    setPopupState={setEmojiPopupState}
+                    className={TOOL_BUTTON}
+                />
+            </span>
             </>}
 
             {!inThread && (
-                <HoverIconButton label="Reply in thread" onClick={handleOpenThread}>
+                <HoverIconButton action="thread" label={THREAD_WORD} onClick={handleOpenThread}>
                     <MessageSquareText aria-hidden="true" />
                 </HoverIconButton>
             )}
 
             {laterTarget && (
-                <SaveForLaterButton target={laterTarget} onOpenChange={setIsDropdownOpen} className={TOOL_BUTTON} />
+                <span data-action="save" className="contents">
+                    <SaveForLaterButton target={laterTarget} onOpenChange={setIsDropdownOpen} className={TOOL_BUTTON} />
+                </span>
             )}
 
             <MessageDesktopDropdown
@@ -270,15 +301,16 @@ const MessageDesktopHoverOptionsForMainChatAndChannelComponent = ({
                 editMessage={editMessage}
                 followSlot={laterID ? <FollowMenuItem root={laterID} /> : undefined}
                 onMakeTask={onMakeTask}
+                onAddRequest={onAddRequest}
                 onReply={onReply}
-                onForward={postUUID || chatMessageID ? handleForward : undefined}
+                onForward={forwardSource ? handleForward : undefined}
                 addOns={addOns}
                 link={laterLink || undefined}
                 laterTarget={laterTarget}
                 messageText={messageText}
                 memorySlot={memorySlot}
-                pinSlot={laterID ? <PinMenuItem messageId={laterID} /> : undefined}
-                unreadSlot={laterID ? <MarkUnreadMenuItem messageId={laterID} /> : undefined}
+                pinSlot={canPin ? <PinMenuItem messageId={laterID} /> : undefined}
+                unreadSlot={UnreadItem && canUnread ? <UnreadItem messageId={unreadID} /> : undefined}
                 triggerClassName={TOOL_BUTTON}
             />
         </div>

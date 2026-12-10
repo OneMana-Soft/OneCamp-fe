@@ -19,7 +19,7 @@
  *     result wrapped to the simple <p> HTML the composer expects.
  */
 
-import React, { useState, useCallback } from "react"
+import React, { useState, useCallback, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
@@ -97,6 +97,11 @@ const ComposerAIButtonUngated: React.FC<ComposerAIButtonProps> = ({
   }, [controlled, onOpenChange])
   const [prompt, setPrompt] = useState("")
   const [busy, setBusy] = useState<string | null>(null)
+  // The draft now, for a later Undo: the composer's getText is a new closure each draw.
+  const textNow = useRef(getText)
+  useEffect(() => {
+    textNow.current = getText
+  })
 
   const run = useCallback(
     async (action: DocAIAction, text: string, customPrompt?: string) => {
@@ -108,7 +113,22 @@ const ComposerAIButtonUngated: React.FC<ComposerAIButtonProps> = ({
           toast({ title: "AI couldn't generate text", variant: "destructive" })
           return
         }
+        // Improve, Shorter and Longer replace what the person wrote: the
+        // toast's Undo puts their words back (UX review A13). A draft written
+        // from an empty box loses nothing, so it offers none. offerUndo loads
+        // at the rewrite: the composer ships with every conversation. Undo
+        // only while the box holds the rewrite: never over newer words.
+        const before = getText() || ""
         onResult(html)
+        if (removeHtmlTags(before).trim()) {
+          const words = (h: string) => removeHtmlTags(h || "").trim()
+          void import("@/services/restoreService").then((m) =>
+            m.offerUndo("Rewrote your draft", async () => {
+              if (words(textNow.current()) != words(html)) throw new Error("Your draft has changed since the rewrite, so it stays as it is.")
+              onResult(before)
+            }, "Undo puts back what you wrote."),
+          )
+        }
         setOpen(false)
         setPrompt("")
       } catch {
@@ -117,7 +137,7 @@ const ComposerAIButtonUngated: React.FC<ComposerAIButtonProps> = ({
         setBusy(null)
       }
     },
-    [complete, onResult, toast, setOpen],
+    [complete, getText, onResult, toast, setOpen],
   )
 
   const onWrite = useCallback(() => {

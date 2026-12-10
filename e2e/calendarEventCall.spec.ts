@@ -4,6 +4,7 @@ import { fakeCallServer, type FakePerson } from "./fakeCallServer"
 import { focusRing, showsFocusRing, tabOnto } from "./focusRing"
 import { animationsSettled } from "./settled"
 import { SAM, SHOT_THEMES, eventRoomAnswers, reviewShot, stubBackend, withStatus } from "./stubbedApp"
+import { expectNoToast, toast } from "./toasts"
 
 // Calendar B11 (zoom-01, meet-02, zoom-15): an event carries its own call, made on demand. Its organiser adds it from
 // the event's card and takes it off again behind a red confirm. Every member joins it in the app, as themselves, from
@@ -258,7 +259,7 @@ for (const theme of SHOT_THEMES) {
         await reviewShot(page, "event-call-card", theme)
         await press(card(page).getByRole("button", { name: "More" }))
         await press(page.getByRole("menuitem", { name: "Copy call link" }))
-        await expect(page.getByText("Call link copied.", { exact: true })).toBeVisible({ timeout: 20_000 })
+        await expect(toast(page, "Call link copied.")).toBeVisible({ timeout: 20_000 })
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL(page.url()).origin + "/r/design-review-k3x9p2qa")
       })
 
@@ -288,8 +289,8 @@ for (const theme of SHOT_THEMES) {
         await press(card(page).getByRole("button", { name: "More" }))
         await press(page.getByRole("menuitem", { name: "Add a guest link" }))
         open()
-        await expect(page.getByText("Couldn't add a guest link", { exact: true })).toBeVisible({ timeout: 20_000 })
-        await expect(page.getByText("Something went wrong. Try again in a moment.", { exact: true })).toBeVisible()
+        await expect(toast(page, "Couldn't add a guest link")).toBeVisible({ timeout: 20_000 })
+        await expect(toast(page, "Something went wrong. Try again in a moment.")).toBeVisible()
         // Still its own room, and still a guest link to add.
         await expect(card(page).getByRole("link", { name: "Join call" })).toHaveAttribute("href", roomOf(PLAIN))
         await reviewShot(page, "event-call-add-failed", theme)
@@ -331,8 +332,9 @@ for (const theme of SHOT_THEMES) {
         open()
         await expect(confirm.getByRole("alert")).toHaveText("Something went wrong. Try again in a moment.", { timeout: 20_000 })
         await expect(action).not.toHaveAttribute("aria-busy")
-        // Said in the confirm, and by no toast besides (a toast's words, exactly, are its own line).
-        await expect(page.getByText("Something went wrong. Try again in a moment.", { exact: true })).toHaveCount(1)
+        // Said in the confirm, once, and by no toast besides: each read where it is drawn.
+        await expect(confirm.getByText("Something went wrong. Try again in a moment.", { exact: true })).toHaveCount(1)
+        await expectNoToast(page, "Something went wrong. Try again in a moment.")
         await reviewShot(page, "event-call-remove-failed", theme)
         await press(confirm.getByRole("button", { name: "Cancel" }))
         await expect(confirm).toHaveCount(0)
@@ -384,7 +386,7 @@ for (const theme of SHOT_THEMES) {
         await expect(skip).toBeDisabled()
         await expect(skip).toHaveAttribute("aria-busy", "true")
         open()
-        await expect(page.getByText("Couldn't change who waits", { exact: true })).toBeVisible({ timeout: 20_000 })
+        await expect(toast(page, "Couldn't change who waits")).toBeVisible({ timeout: 20_000 })
         await expect(skip).toBeChecked()
         await expect(skip).toBeEnabled()
         await expect(skip).not.toHaveAttribute("aria-busy")

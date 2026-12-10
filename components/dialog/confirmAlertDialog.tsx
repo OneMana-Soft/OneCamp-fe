@@ -106,7 +106,9 @@ export function ConfirmAlertDialog({
     }
 
     const run = async () => {
-        if (!matches || busy) return
+        // Closed, it can still be drawn through its exit with focus on the
+        // action: a second Enter or Space there confirms nothing (CR-887).
+        if (!open || !matches || busy) return
         setError("")
         let result: unknown
         try {

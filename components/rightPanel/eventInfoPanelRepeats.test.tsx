@@ -215,6 +215,44 @@ describe("an instance of a repeating event in its panel", () => {
     expect(sent.payload.notify).toBeUndefined()
   })
 
+  // REPEATSEL-1 (9 Dec 2026): Done drew the rule as a row of its own, and the Repeat select's hidden native
+  // select in the edit form answered it with "" (components/ui/select): the row read "Doesn't repeat", and
+  // Save stopped the series repeating.
+  it("saves the rule Custom… sets, which its Repeat row reads after Done", async () => {
+    makeRequest.mockResolvedValue({ id: INSTANCE })
+    panel()
+    fireEvent.click(screen.getByRole("button", { name: "Edit event" }))
+    const repeat = await screen.findByRole("combobox", { name: "Repeat" }, { timeout: 8000 })
+    act(() => {
+      fireEvent.keyDown(repeat, { key: "ArrowDown" })
+    })
+    act(() => {
+      fireEvent.keyDown(screen.getByRole("option", { name: "Custom…" }), { key: "Enter" })
+    })
+    fireEvent.change(await screen.findByLabelText("Every"), { target: { value: "2" } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }))
+    })
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Done" })).toBeNull())
+    expect(screen.getByRole("combobox", { name: "Repeat" }).textContent).toBe("Every 2 weeks on Tuesday")
+    expect(makeRequest).not.toHaveBeenCalled()
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    })
+    const prompt = (await screen.findByRole("heading", { name: "Change a repeating event" })).closest("[role=dialog]") as HTMLElement
+    fireEvent.click(within(prompt).getByRole("radio", { name: "All events" }))
+    await act(async () => {
+      fireEvent.click(within(prompt).getByRole("button", { name: "Save" }))
+    })
+    const tell = (await screen.findByRole("heading", { name: "Send an update to your guests?" }, { timeout: 5000 })).closest("[role=dialog]") as HTMLElement
+    await act(async () => {
+      fireEvent.click(within(tell).getByRole("button", { name: "Send" }))
+    })
+    await waitFor(() => expect(makeRequest).toHaveBeenCalled())
+    expect(makeRequest.mock.calls[0][0]).toMatchObject({ method: "PATCH", apiEndpoint: "/calendar/events", appendToUrl: `/${INSTANCE}` })
+    expect(makeRequest.mock.calls[0][0].payload).toMatchObject({ scope: "all", recurrence: { rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU" } })
+  })
+
   it("tells its guests in OneCamp alone on Don't send", async () => {
     makeRequest.mockResolvedValue({ id: INSTANCE })
     panel()

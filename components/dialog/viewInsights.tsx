@@ -13,11 +13,10 @@ import Link from "next/link"
 import { OWN_ERRORS } from "@/lib/axiosInstance"
 import { useFetch } from "@/hooks/useFetch"
 import { Sparkline } from "@/components/ui/graphics/Sparkline"
-import { useRelativeTime } from "@/hooks/useRelativeTime"
+import { ChangeRow, type InsightEvent } from "@/components/dialog/changeRow"
 import type { CampHue } from "@/lib/campHue"
 
 export type InsightDay = { day: string; member_views: number; members: number; page_views: number; visitors: number }
-export type InsightEvent = { action: string; summary: string; actor_kind?: string; actor?: string; at: string }
 export type Insights = {
   from: string
   days: InsightDay[]
@@ -113,18 +112,5 @@ export function RecentChanges({ load }: { load: InsightsLoad | null }) {
         ))}
       </ul>
     </section>
-  )
-}
-
-function ChangeRow({ event }: { event: InsightEvent }) {
-  const when = useRelativeTime(event.at)
-  const who = event.actor_kind === "system" ? "OneCamp" : event.actor_kind === "agent" ? `An agent for ${event.actor || "someone"}` : event.actor || "Someone"
-  return (
-    <li className="flex flex-col gap-0.5 rounded-md px-2 py-1.5">
-      <span className="text-sm text-foreground">{event.summary}</span>
-      <span className="text-xs text-ink-3">
-        {who} · {when || "just now"}
-      </span>
-    </li>
   )
 }

@@ -182,6 +182,9 @@ const status: FieldWrite = { field: "task_status", payloadKey: "task_status", re
 
 export const TASK_WRITES: Record<string, FieldWrite> = {
   [PostEndpointUrl.UpdateTaskName]: plain("task_name"),
+  // A description typed offline: its save failed and was dropped once the
+  // panel closed or showed another task (CODE-REVIEWER-889).
+  [PostEndpointUrl.UpdateTaskDesc]: plain("task_description"),
   [PostEndpointUrl.UpdateTaskStatus]: status,
   // A card moved on a board: its column (a status) and its place between two cards.
   [PostEndpointUrl.MoveTask]: status,

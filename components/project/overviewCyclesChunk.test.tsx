@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import type { MockInstance } from "vitest"
 import type { ReactNode } from "react"
+import { SWRConfig } from "swr"
 
 import type { ProjectOverview } from "@/lib/projectsOverview"
 import { resetGrowForTests } from "@/hooks/useGrow"
+import axiosInstance from "@/lib/axiosInstance"
+import { isWorkloadKey } from "@/lib/workloadKey"
 
 // The projects overview's loading rows (V-16). The Cycles view is a chunk of
 // its own: while it is on its way, the view's own loading rows hold its place
@@ -28,6 +32,9 @@ vi.mock("@/hooks/useProjectsOverview", () => ({ useProjectsOverview: () => ({ pr
 vi.mock("@/hooks/useMyMilestones", () => ({ useMyMilestones: () => new Map() }))
 // Each project's forecast (linear-20) is its own tests': none here.
 vi.mock("@/hooks/useProjectForecasts", () => ({ useProjectForecasts: () => undefined }))
+// The app's "couldn't load" word for a read that fails: counted here, so a read the overview owns is seen to say nothing.
+const told = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/http/loadFailure", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/http/loadFailure")>()), tellReadFailure: told }))
 vi.mock("@/components/goals/GoalsView", () => ({ GoalsView: () => null }))
 vi.mock("@/components/reports/ReportsView", () => ({ ReportsView: () => null }))
 // The Timeline view's chunk too (head 2c): it arrives only when the test lets it.
@@ -44,11 +51,20 @@ vi.mock("@/components/work/RunningCycles", async () => {
 
 import { ProjectsOverview } from "@/components/project/ProjectsOverview"
 
+// Every read the overview makes is answered here and counted: the workload's
+// (V-1704) is the one these rows ask about.
+let get: MockInstance
+// useFetch asks through axios's request(config), the URL in the config.
+const workloadReads = () => get.mock.calls.filter(([config]) => isWorkloadKey(String((config as { url?: string }).url))).length
 beforeEach(() => {
   window.localStorage.clear()
   resetGrowForTests()
+  get = vi.spyOn(axiosInstance, "request").mockResolvedValue({
+    data: { data: { people: [], tasks: [], undated: [], default_capacity: 5, default_hours: 40, truncated: false } },
+  })
 })
 afterEach(() => {
+  get.mockRestore()
   cleanup()
   media.desktop = true
   state.loading = false
@@ -95,5 +111,76 @@ describe("the projects overview's loading rows", () => {
     const phone = screen.getByRole("status", { name: "Loading projects" })
     expect(phone.children).toHaveLength(5)
     expect(phone.children[0].className).toContain("h-[72px]")
+  })
+})
+
+// Lineup's away bands (V-1704) come from the read the Workload view makes. The
+// overview makes it for Lineup, and only while Lineup is shown: the projects
+// list and the other views ask for nothing new. Each row has a cache of its
+// own, so what one row read is never another's.
+describe("the projects overview's workload read", () => {
+  const BILLING: ProjectOverview = { project_uuid: "p1", project_name: "Billing revamp", is_admin: 1, open: 2, done: 1, overdue: 0, due_soon: 0 }
+  const show = () =>
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
+        <ProjectsOverview />
+      </SWRConfig>,
+    )
+  // Long enough for a read a view started to have gone out.
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)))
+
+  it("makes no workload read for the projects list, at a desk or on a phone", async () => {
+    state.projects = [BILLING]
+    const { unmount } = show()
+    expect(await screen.findByText("Billing revamp")).toBeTruthy()
+    await settle()
+    expect(workloadReads()).toBe(0)
+    unmount()
+    media.desktop = false
+    show()
+    expect(await screen.findByText("Billing revamp")).toBeTruthy()
+    await settle()
+    expect(workloadReads()).toBe(0)
+  })
+
+  it("makes none for the Cycles, Goals and Reports views either", async () => {
+    state.projects = [BILLING]
+    state.go()
+    show()
+    for (const name of [/Cycles/, /Goals/, /Reports/]) {
+      fireEvent.click(screen.getByRole("tab", { name }))
+      await settle()
+    }
+    expect(workloadReads()).toBe(0)
+  })
+
+  it("makes exactly one while the Timeline view is shown", async () => {
+    state.projects = [BILLING]
+    state.land()
+    show()
+    fireEvent.click(screen.getByRole("tab", { name: /Timeline/ }))
+    expect(await screen.findByText("1 on the timeline")).toBeTruthy()
+    await waitFor(() => expect(workloadReads()).toBe(1))
+    await settle()
+    expect(workloadReads()).toBe(1)
+  })
+
+  // The overview owns this read's errors (useWorkload's quiet, OWN_ERRORS): the away bands are extra on Lineup, so a
+  // failed or offline read draws the bars without them and the app's "couldn't load" word stays unsaid.
+  it("a failed workload read on Lineup says nothing and the bars still draw", async () => {
+    told.mockClear()
+    const answered = get.getMockImplementation()!
+    get.mockImplementation((config: { url?: string }) =>
+      isWorkloadKey(String(config.url)) ? Promise.reject(new Error("Network Error")) : answered(config),
+    )
+    state.projects = [BILLING]
+    state.land()
+    show()
+    fireEvent.click(screen.getByRole("tab", { name: /Timeline/ }))
+    expect(await screen.findByText("1 on the timeline")).toBeTruthy()
+    await waitFor(() => expect(workloadReads()).toBe(1))
+    await settle()
+    expect(told).not.toHaveBeenCalled()
+    expect(screen.getByText("1 on the timeline")).toBeTruthy()
   })
 })

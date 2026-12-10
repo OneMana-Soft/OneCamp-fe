@@ -65,7 +65,7 @@ describe("a space's docs", () => {
     const buttons = Array.from(band.querySelectorAll("button")).map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim())
     expect(buttons).toEqual(["From a template", "New doc", "More to add"])
     fireEvent.click(screen.getByRole("button", { name: "New doc" }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/doc/createDoc", { doc_title: "", space: "project:p-1", doc_private: true }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/doc/createDoc", { doc_title: "", space: "project:p-1", doc_private: true }, undefined)) // no ownErrors: the app's toast says a failure
     await waitFor(() => expect(push).toHaveBeenCalledWith("/app/doc/made-0001?new=1"))
   })
 

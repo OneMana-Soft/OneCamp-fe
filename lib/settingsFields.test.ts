@@ -1,73 +1,17 @@
-import { readFileSync, readdirSync, statSync } from "node:fs"
-import { join, relative } from "node:path"
-import ts from "typescript"
 import { describe, expect, it } from "vitest"
 
 import { SETTINGS_PLACES } from "@/lib/adminSections"
 import { SETTINGS_FIELDS, fieldHref, searchFields } from "@/lib/settingsFields"
 import { settingIdOf } from "@/lib/settingsIds"
+import { NOT_A_PLACE, settingRows } from "@/lib/testing/settingRows"
 
 // Search settings lands on the field (design-14). Every worded row of a
 // settings place is in the field index, and every entry is a row that exists,
 // with the id its control carries: a row added without an entry, or an entry
 // whose row was renamed, fails here.
 
-const ROOT = join(__dirname, "..")
-
-/** Rows in files no settings place shows: dialogs a card opens, a doc's publish panel, an event's form. */
-const NOT_A_PLACE: Record<string, string> = {
-  "components/admin/ArchiveEditPolicyDialog.tsx": "a dialog Archive opens; its card is the hit",
-  "components/admin/SlackImportPlanDialog.tsx": "the Slack import's plan, a dialog of one import",
-  "components/guest/PublishSection.tsx": "a doc's own publish panel, not Settings",
-  "components/calendar/form/eventForm.tsx": "an event's own form (All day), not Settings",
-  "components/table/fields/KindSettings.tsx": "a table field's own settings, in its column's menu, not Settings",
-  "components/livekit/YourRoom.tsx": "a member's own room, its page under Calls (/app/meet/room), not Settings",
-}
-
-interface Row {
-  kind: "SwitchRow" | "SettingRow"
-  file: string
-  label: string | null
-  id: string | null
-}
-
-function sources(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name)
-    if (statSync(p).isDirectory()) sources(p, out)
-    else if (/\.tsx$/.test(name) && !/\.test\.tsx$/.test(name)) out.push(p)
-  }
-  return out
-}
-
-/** Every SwitchRow and SettingRow in the app, its label and its control's id when they are words. */
-function rows(): Row[] {
-  const out: Row[] = []
-  for (const file of [...sources(join(ROOT, "components")), ...sources(join(ROOT, "app"))]) {
-    const text = readFileSync(file, "utf8")
-    if (!/<(SwitchRow|SettingRow)\b/.test(text)) continue
-    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-    const visit = (node: ts.Node) => {
-      if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && ["SwitchRow", "SettingRow"].includes(node.tagName.getText(sf))) {
-        const literal = (name: string) => {
-          const a = node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === name)
-          const init = a?.initializer
-          if (!init) return null
-          if (ts.isStringLiteral(init)) return init.text
-          const e = ts.isJsxExpression(init) ? init.expression : undefined
-          return e && (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) ? e.text : null
-        }
-        const kind = node.tagName.getText(sf) as Row["kind"]
-        out.push({ kind, file: relative(ROOT, file), label: literal("label"), id: literal(kind === "SwitchRow" ? "id" : "controlId") })
-      }
-      ts.forEachChild(node, visit)
-    }
-    visit(sf)
-  }
-  return out
-}
-
-const ALL = rows()
+// The rows, and the files no settings place shows, are lib/testing/settingRows's: settingsFieldsGuard reads the same.
+const ALL = settingRows()
 
 describe("the settings field index", () => {
   it("names only places Settings has", () => {

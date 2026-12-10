@@ -52,7 +52,7 @@ async function open(page: Page, testInfo: TestInfo, { member = true, tab = "list
   const slaReads: string[] = []
   const tasks = rows(member)
   await stubBackend(page, testInfo, {
-    "/project/projectListByAdminUID": { msg: "ok", data: [project(member)] },
+    "/project/forNewTask": { msg: "ok", data: [project(member)] },
     // The list: the project's rows, or, filtered by SLA, the rows in the states chosen.
     [`/project/taskList/${P}`]: (url: URL) => {
       const filters = url.searchParams.get("filters")
@@ -149,7 +149,7 @@ for (const scheme of SCHEMES) {
           await expect(sheet).toHaveCount(0)
         } else {
           await page.getByRole("button", { name: "Display" }).click()
-          await page.getByRole("combobox", { name: "Grouping" }).click()
+          await page.getByRole("combobox", { name: "Grouping", exact: true }).click()
           await page.getByRole("option", { name: "SLA", exact: true }).click()
           await page.getByRole("combobox", { name: "Ordering" }).click()
           await page.getByRole("option", { name: "SLA, breaches soonest", exact: true }).click()
@@ -200,7 +200,7 @@ for (const scheme of SCHEMES) {
           await expect(page.getByRole("menuitem", { name: "SLA", exact: true })).toHaveCount(0)
           await page.keyboard.press("Escape")
           await page.getByRole("button", { name: "Display" }).click()
-          await page.getByRole("combobox", { name: "Grouping" }).click()
+          await page.getByRole("combobox", { name: "Grouping", exact: true }).click()
           await expect(page.getByRole("option", { name: "Status", exact: true })).toBeVisible()
           await expect(page.getByRole("option", { name: "SLA", exact: true })).toHaveCount(0)
           await page.keyboard.press("Escape")

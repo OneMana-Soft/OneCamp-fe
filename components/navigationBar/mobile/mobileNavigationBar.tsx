@@ -76,9 +76,19 @@ export function MobileNavigationBar({
     // large one has gone up under the bar (C2). Watched, not scroll-listened.
     const largeTitle = LARGE_TITLES[pathname.replace(/\/+$/, "")];
     const largeRef = useRef<HTMLParagraphElement>(null);
-    const [largePassed, setLargePassed] = useState(false);
+    // null until this page's own observer has answered. It was one answer for
+    // every page, put back to false by the effect only after the next page had
+    // drawn: Channels scrolled past its title, then DMs, drew "Direct messages"
+    // in the bar on DMs' first frame, then took it away (PHONE-HEADER-1, 7 Dec).
+    // Put back in the render that brings a new large title, so no frame of a
+    // page shows the answer of the page left.
+    const [largePassed, setLargePassed] = useState<boolean | null>(null);
+    const [passedFor, setPassedFor] = useState(largeTitle);
+    if (passedFor !== largeTitle) {
+        setPassedFor(largeTitle);
+        setLargePassed(null);
+    }
     useEffect(() => {
-        setLargePassed(false);
         const root = scrollerRef.current;
         const el = largeRef.current;
         if (!root || !el || typeof IntersectionObserver === "undefined") return;

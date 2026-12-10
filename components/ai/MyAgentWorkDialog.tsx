@@ -23,6 +23,7 @@ import { useMqtt } from "@/components/mqtt/mqttContext"
 import { AgentWorkRow, sortAgentWork } from "@/components/ai/AgentWorkRow"
 import { SkeletonRows } from "@/components/ui/skeletonRows"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorState } from "@/components/ui/error-state"
 import { listMyAgentWork, type ActiveWorkItem } from "@/services/agentService"
 
 const POLL_MS = 15000
@@ -33,14 +34,19 @@ const MyAgentWorkDialog: React.FC<{ open: boolean; onOpenChange: (v: boolean) =>
 }) => {
   const [items, setItems] = useState<ActiveWorkItem[] | null>(null)
   const [loading, setLoading] = useState(false)
+  // A failed read, kept as one: an empty list said "Nothing in progress" while an agent waited on you.
+  const [failed, setFailed] = useState(false)
   const { toast } = useToast()
   const { connectionState } = useMqtt()
 
   const load = useCallback(() => {
     setLoading(true)
     return listMyAgentWork(100)
-      .then(setItems)
-      .catch(() => setItems([]))
+      .then((list) => {
+        setItems(list)
+        setFailed(false)
+      })
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false))
   }, [])
 
@@ -87,7 +93,9 @@ const MyAgentWorkDialog: React.FC<{ open: boolean; onOpenChange: (v: boolean) =>
           </DialogDescription>
         </DialogHeader>
 
-        {items === null ? (
+        {failed && !items?.length ? (
+          <ErrorState subject="your agents' work" onRetry={() => void load()} retrying={loading} />
+        ) : items === null ? (
           // Content-shaped, not a spinner: the list keeps its size, so nothing
           // jumps under a thumb when the data lands.
           <div role="status" aria-label="Loading your AI teammates' work">

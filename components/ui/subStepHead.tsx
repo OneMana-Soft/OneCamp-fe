@@ -16,7 +16,7 @@ export default function SubStepHead() {
     if (row) setTitle(row.dataset.textValue || [...row.childNodes].filter((n) => !(n instanceof Element && n.ariaHidden === "true")).map((n) => n.textContent).join(" ").trim())
   }, [])
   return (
-    <div ref={head} data-sub-step-head="" className="flex min-h-12 items-center border-b border-line-1 pb-1">
+    <div ref={head} data-sub-step-head="" className="flex min-h-12 items-center border-b border-line pb-1">
       <DropdownMenuPrimitive.Item
         aria-label="Back"
         className="flex size-11 shrink-0 items-center justify-center rounded-md"

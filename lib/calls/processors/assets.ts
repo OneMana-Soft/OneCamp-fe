@@ -9,14 +9,27 @@
 // Licences (public/calls/THIRD-PARTY-NOTICES.txt): MediaPipe Tasks Vision and
 // the selfie segmenter model, Apache-2.0 (the model card, read 17 Oct 2026);
 // web-noise-suppressor, MIT; RNNoise, BSD-3-Clause, built by shiguredo's
-// rnnoise-wasm, Apache-2.0. calls-assets.test.ts holds each one.
+// rnnoise-wasm, Apache-2.0; Opus's bandwidth extension (libopus 1.6.1,
+// weights included), BSD-3-Clause, built here by tools/opus-bwe/build.sh
+// into vendor/opus-bwe@1.6.1 (kept in git, copied like the others).
+// calls-assets.test.ts holds each one.
 
 import vendored from "./vendored.json"
 
-const dirOf = (pkg: string): string => {
+const entryOf = (pkg: string) => {
   const p = vendored.packages.find((v) => v.pkg === pkg)
   if (!p) throw new Error(`${pkg} is not in vendored.json`)
-  return `/${p.dir}`
+  return p
+}
+
+const dirOf = (pkg: string): string => `/${entryOf(pkg).dir}`
+
+/** The one file of a package served under a name like `pattern` (a hashed name changes with each build). */
+const fileOf = (pkg: string, pattern: RegExp): string => {
+  const p = entryOf(pkg)
+  const to = p.files.map(([, name]) => name).filter((name) => pattern.test(name))
+  if (to.length !== 1) throw new Error(`${pkg} has ${to.length} files like ${pattern} in vendored.json`)
+  return `/${p.dir}/${to[0]}`
 }
 
 /** The folder MediaPipe's FilesetResolver reads its loader and WebAssembly from. */
@@ -37,4 +50,11 @@ export const RNNOISE = {
   worklet: `${NOISE}/rnnoise/workletProcessor.js`,
   wasm: `${NOISE}/rnnoise.wasm`,
   simd: `${NOISE}/rnnoise_simd.wasm`,
+} as const
+
+/** Studio sound's worklet and Opus's bandwidth extension, with and without SIMD. */
+export const STUDIO = {
+  worklet: fileOf("opus-bwe", /^studio-worklet-[0-9a-f]{8}\.js$/),
+  wasm: fileOf("opus-bwe", /^bwe-[0-9a-f]{8}\.wasm$/),
+  simd: fileOf("opus-bwe", /^bwe-simd-[0-9a-f]{8}\.wasm$/),
 } as const

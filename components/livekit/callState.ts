@@ -67,6 +67,8 @@ export interface CallBoard {
   guests: boolean
   /** The frame everyone is shown (Slides control, meet-14): its element id; none for the whole board. */
   slide?: string
+  /** A recording leaves it out (its label keeps its exports in): the recorder's page draws the people for it. */
+  kept_from_recordings?: true
 }
 
 export interface CallMetadata {
@@ -179,7 +181,8 @@ export function readCallMetadata(raw: string | null | undefined): CallMetadata {
     const b = m.board as Record<string, unknown>
     const uuid = str(b.uuid)
     const slide = str(b.slide)
-    if (uuid) meta.board = { uuid, by: str(b.by) ?? "", draw: b.draw === "presenter" ? "presenter" : "everyone", guests: b.guests === true, ...(slide && SLIDE_ID.test(slide) ? { slide } : {}) }
+    const kept = b.kept_from_recordings === true ? { kept_from_recordings: true as const } : {}
+    if (uuid) meta.board = { uuid, by: str(b.by) ?? "", draw: b.draw === "presenter" ? "presenter" : "everyone", guests: b.guests === true, ...(slide && SLIDE_ID.test(slide) ? { slide } : {}), ...kept }
   }
   return meta
 }

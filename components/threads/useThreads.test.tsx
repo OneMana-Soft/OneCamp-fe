@@ -21,6 +21,12 @@ vi.mock('./threadsApi', () => ({
 import * as api from './threadsApi'
 import { useThreads } from './useThreads'
 
+// The Inbox badge reads the server's count again once a thread is read (M6W).
+vi.mock('@/lib/swrMutate', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/swrMutate')>()), appMutate: vi.fn() }))
+import { appMutate } from '@/lib/swrMutate'
+import { INBOX_UNREAD } from '@/lib/activity/inboxRecount'
+const badgeReads = () => vi.mocked(appMutate).mock.calls.filter(([key]) => key === INBOX_UNREAD).length
+
 const view = (id: string, over: Partial<ThreadView> = {}): ThreadView => ({
   id,
   resource_kind: 'doc',
@@ -102,6 +108,39 @@ describe('useThreads', () => {
     await waitFor(() => expect(result.current.threads).toHaveLength(1))
     await expect(result.current.resolve('t1')).rejects.toThrow('Only the person who started this thread')
     expect(result.current.threads[0].status).toBe('open')
+  })
+})
+
+// M6 clears a thread's Inbox items when it is read there; the badge moved only
+// on a live Activity event or its 4-minute timer, so it stayed stale until
+// then. It reads the server's count once the read is saved, never before and
+// never on a failed one: the server is the one rule.
+describe('useThreads, the Inbox badge', () => {
+  const doc = { kind: 'doc', uuid: 'd-badge' }
+  it('reads the badge again once a thread is marked read, and once only', async () => {
+    vi.mocked(api.listThreads).mockResolvedValue([view('b1', { resource_uuid: 'd-badge' })])
+    const { wrapper } = setup()
+    const { result } = renderHook(() => useThreads(doc), { wrapper })
+    await waitFor(() => expect(result.current.threads.map((t) => t.id)).toEqual(['b1']))
+    expect(badgeReads()).toBe(0)
+    await act(() => result.current.markRead('b1'))
+    expect(api.markThreadRead).toHaveBeenCalledWith('b1')
+    expect(badgeReads()).toBe(1)
+    // Read already: nothing is asked again.
+    await act(() => result.current.markRead('b1'))
+    expect(badgeReads()).toBe(1)
+  })
+
+  it('leaves the badge as it is when marking read fails', async () => {
+    const other = { kind: 'doc', uuid: 'd-badge-2' }
+    vi.mocked(api.listThreads).mockResolvedValue([view('b2', { resource_uuid: 'd-badge-2' })])
+    vi.mocked(api.markThreadRead).mockRejectedValueOnce(new Error('offline'))
+    const { wrapper } = setup()
+    const { result } = renderHook(() => useThreads(other), { wrapper })
+    await waitFor(() => expect(result.current.threads.map((t) => t.id)).toEqual(['b2']))
+    await act(() => result.current.markRead('b2'))
+    expect(api.markThreadRead).toHaveBeenCalledWith('b2')
+    expect(badgeReads()).toBe(0)
   })
 })
 

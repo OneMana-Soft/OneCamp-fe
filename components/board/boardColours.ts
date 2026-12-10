@@ -51,7 +51,13 @@ export interface CursorColours {
 
 /** A person's cursor colours on a dark board or a light one. */
 export function cursorColours(person: string, dark: boolean): CursorColours {
-  const hue = personHue(person)
+  return hueColours(personHue(person), dark)
+}
+
+/** The board AI's cursor (miro-20 4): dusk, as the AI's own pages draw it (components/ai/AiEmpty), never a person's hue by a name. */
+export const aiCursorColours = (dark: boolean): CursorColours => hueColours("dusk", dark)
+
+function hueColours(hue: CampHue, dark: boolean): CursorColours {
   return dark
     ? { fill: LIGHT_INK[hue], text: DARK_INK[hue], edge: BOARD_ON_SCREEN.dark }
     : { fill: DARK_INK[hue], text: "#FFFFFF", edge: BOARD_ON_SCREEN.light }

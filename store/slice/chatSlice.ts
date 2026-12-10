@@ -196,6 +196,8 @@ interface AddChatToChatListInput {
     msgTime: string
     chatUuid: string
     attachments: AttachmentMediaReq[]
+    /** The message's chat_kind: "system" for a system line, none for a person's. */
+    kind?: string
 }
 
 interface GroupIdInput {
@@ -240,6 +242,20 @@ const initialState = {
     // being resurrected by a merge whose window was fetched before the delete.
     deletedChats: {} as TombstoneMap,
 
+}
+
+// Writes a DM list row's preview from the message it now shows, kind included:
+// a system line's kind makes the row name nobody, and a person's message after
+// it clears that kind. UpdateMessageInChatList, RemoveMessageFromChatList and
+// RestoreMessageInChatList all write the shown message through here.
+function showInPreview(row: ChatInfo, message: ChatInfo) {
+    row.chat_uuid = message.chat_uuid;
+    row.chat_body_text = message.chat_body_text;
+    row.chat_created_at = message.chat_created_at;
+    row.chat_from = message.chat_from;
+    row.chat_attachments = message.chat_attachments || [];
+    row.chat_kind = message.chat_kind;
+    return row;
 }
 
 const chatSlice = createSlice({
@@ -643,7 +659,7 @@ const chatSlice = createSlice({
 
 
         UpdateMessageInChatList: (state, action: {payload: AddChatToChatListInput}) => {
-            const {grpId, name, msgTime, attachments, msg, chatUuid} = action.payload;
+            const {grpId, name, msgTime, attachments, msg, chatUuid, kind} = action.payload;
             let targetChat: UserDMInterface | undefined;
 
             state.latestChatList = state.latestChatList.filter((d) => {
@@ -655,14 +671,15 @@ const chatSlice = createSlice({
             });
 
             if (targetChat) {
-                if(!targetChat.dm_chats) {
-                    targetChat.dm_chats = [{} as ChatInfo];
-                }
-                targetChat.dm_chats[0].chat_uuid = chatUuid;
-                targetChat.dm_chats[0].chat_created_at = msgTime;
-                targetChat.dm_chats[0].chat_from = {user_name: name, user_uuid: '', user_profile_object_key: ''};
-                targetChat.dm_chats[0].chat_attachments = attachments;
-                targetChat.dm_chats[0].chat_body_text = msg;
+                if(!targetChat.dm_chats?.length) targetChat.dm_chats = [{} as ChatInfo];
+                showInPreview(targetChat.dm_chats[0], {
+                    chat_uuid: chatUuid,
+                    chat_created_at: msgTime,
+                    chat_from: {user_name: name, user_uuid: '', user_profile_object_key: ''},
+                    chat_attachments: attachments,
+                    chat_body_text: msg,
+                    chat_kind: kind,
+                } as ChatInfo);
 
                 // Move to top
                 state.latestChatList.unshift(targetChat);
@@ -716,29 +733,14 @@ const chatSlice = createSlice({
 
             // 1. Use explicit fallback from caller (works for group chats in a different slice)
             if (fallbackMessage) {
-                dm.dm_chats[0] = {
-                    ...dm.dm_chats[0],
-                    chat_uuid: fallbackMessage.chat_uuid,
-                    chat_body_text: fallbackMessage.chat_body_text,
-                    chat_created_at: fallbackMessage.chat_created_at,
-                    chat_from: fallbackMessage.chat_from,
-                    chat_attachments: fallbackMessage.chat_attachments || [],
-                };
+                showInPreview(dm.dm_chats[0], fallbackMessage);
                 return;
             }
 
             // 2. Try chatMessages in this slice (works for 1:1 DMs)
             const messages = state.chatMessages[chatKey];
             if (messages && messages.length > 0) {
-                const lastMsg = messages[messages.length - 1];
-                dm.dm_chats[0] = {
-                    ...dm.dm_chats[0],
-                    chat_uuid: lastMsg.chat_uuid,
-                    chat_body_text: lastMsg.chat_body_text,
-                    chat_created_at: lastMsg.chat_created_at,
-                    chat_from: lastMsg.chat_from,
-                    chat_attachments: lastMsg.chat_attachments || [],
-                };
+                showInPreview(dm.dm_chats[0], messages[messages.length - 1]);
             } else {
                 // No loaded messages remain — clear the preview
                 dm.dm_chats = [];
@@ -756,15 +758,8 @@ const chatSlice = createSlice({
             const shown = chats?.[0];
             if (shown && shown.chat_uuid !== message.chat_uuid
                 && Date.parse(shown.chat_created_at) > Date.parse(message.chat_created_at)) return;
-            const preview = {
-                chat_uuid: message.chat_uuid,
-                chat_body_text: message.chat_body_text,
-                chat_created_at: message.chat_created_at,
-                chat_from: message.chat_from,
-                chat_attachments: message.chat_attachments || [],
-            };
-            if (chats && shown) chats[0] = {...shown, ...preview};
-            else dm.dm_chats = [{...message, ...preview}];
+            if (chats && shown) showInPreview(shown, message);
+            else dm.dm_chats = [showInPreview({...message}, message)];
         },
 
         // Sync sidebar preview when a message is edited

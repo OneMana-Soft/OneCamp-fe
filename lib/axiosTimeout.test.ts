@@ -67,6 +67,12 @@ describe("the API client's timeout", () => {
     expect(res.status).toBe(200)
   })
 
+  it("lets the AI write a formula as long as the model takes", async () => {
+    // Its own timeout of 0, not a route the client knows: that list is on every route's first load.
+    const { assistFormula } = await import("@/services/tableCalls")
+    await expect(assistFormula("t1", "each row's share of the total", "")).resolves.toBeUndefined()
+  })
+
   it("keeps a timeout a request set for itself", async () => {
     const err = await api.post("/ai/catch-up", {}, { timeout: SHORT / 3 }).catch((e) => e)
     expect(err?.code).toBe("ECONNABORTED")

@@ -80,3 +80,23 @@ describe("a built-in change heard live", () => {
     expect(reads).toEqual({ board: 1, panel: 1 })
   })
 })
+
+// V-1242 C: new dates may move a project's overdue and due-this-week counts,
+// so the move is told for its project (hooks/useWorkChanges tellProjectTasks),
+// whatever its fields: its glance line reads them again on any view.
+describe("new dates heard live (V-1242 C)", () => {
+  it("are told for their project", async () => {
+    const { PROJECT_TASKS_EVENT } = await import("@/hooks/useWorkChanges")
+    const got: (string | undefined)[] = []
+    const hear = (e: Event) => void got.push((e as CustomEvent<string | undefined>).detail)
+    window.addEventListener(PROJECT_TASKS_EVENT, hear)
+    try {
+      const { reads, views } = open([money])
+      await waitFor(() => expect(reads).toEqual({ board: 1, panel: 1 }))
+      moved(views, ["a", "b"])
+      expect(got).toEqual([P, P])
+    } finally {
+      window.removeEventListener(PROJECT_TASKS_EVENT, hear)
+    }
+  })
+})

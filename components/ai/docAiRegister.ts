@@ -93,7 +93,7 @@ registerAction({
   run: (ctx) => ctx.bus.emit("openDialog", { id: "ai.activity" }),
 })
 
-registerDialog({ id: "ai.activity", edition: "ai", load: () => import("./DocAiActivityDialog") })
+registerDialog({ id: "ai.activity", what: "the AI activity", edition: "ai", load: () => import("./DocAiActivityDialog") })
 
 // The bar's keys and pins, on the doc page's editor from when it is made
 // (docAiPlugin.ts); the overlay, which loads later, only draws the bar.

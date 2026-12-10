@@ -15,6 +15,7 @@ import { notesTagged } from "@/lib/board/tagFilter"
 import { BoardSidePanel, SIDE_PANELS } from "@/components/board/boardSidePanel"
 import type { SceneElement } from "@/components/board/boardOps"
 import type { TagHues } from "@/components/board/tagHues"
+import { jumpToContent } from "@/lib/board/cameraJump"
 
 export default function TagFilterPanel({
   api,
@@ -44,7 +45,7 @@ export default function TagFilterPanel({
   const select = (sheet: boolean) => {
     const ids = new Set(kept.map((n) => n.id))
     api.updateScene({ appState: { selectedElementIds: Object.fromEntries(kept.map((n) => [n.id, true as const])) } })
-    api.scrollToContent(api.getSceneElements().filter((e) => ids.has(e.id)), { fitToContent: true, animate: true })
+    jumpToContent(api, api.getSceneElements().filter((e) => ids.has(e.id)), { fitToContent: true, animate: true })
     if (sheet) onClose()
   }
 

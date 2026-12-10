@@ -13,8 +13,23 @@ import type { Block, BlockElement, BlockText } from "@/types/command"
 
 interface BlockKitCardProps {
     blocks: Block[]
+    /**
+     * A press on a button or a pick in a select. Absent where the card can't
+     * be pressed (the server sealed nothing on it): its buttons and selects
+     * are then drawn disabled and say why, never live with nothing behind
+     * them (the corner host drew every late answer's buttons dead until
+     * 8 Dec 2026). A link button opens its address either way.
+     */
     onAction?: (el: BlockElement) => void
+    /**
+     * The control a press was made on. While it is on its way, and after it
+     * until the card is replaced, none of the card's controls can be used: an
+     * app's press answers nothing at once, and a second press, on that button
+     * or another, posted again (CR 4929).
+     */
     busyActionId?: string | null
+    /** The press went, and its answer comes later (an app's, over MQTT): the pressed button says Sent. */
+    sent?: boolean
     className?: string
 }
 
@@ -52,7 +67,11 @@ function renderText(t?: BlockText): React.ReactNode {
     return <span className="whitespace-pre-wrap">{t.text}</span>
 }
 
-const BlockKitCard: React.FC<BlockKitCardProps> = ({ blocks, onAction, busyActionId, className }) => {
+/** Why a card's control can't be used, where nothing can press it. */
+const NOT_PRESSABLE = "This card can't be used here. Run the command again for a fresh one."
+const SENT = "Sent. The answer takes this card's place."
+
+const BlockKitCard: React.FC<BlockKitCardProps> = ({ blocks, onAction, busyActionId, sent, className }) => {
     if (!blocks || blocks.length === 0) return null
 
     return (
@@ -109,7 +128,10 @@ const BlockKitCard: React.FC<BlockKitCardProps> = ({ blocks, onAction, busyActio
                         return (
                             <div key={i} className="flex flex-wrap gap-2">
                                 {(block.elements || []).map((el, ei) => {
-                                    const isBusy = busyActionId === el.action_id
+                                    // The pressed button while its press is on its way: busy, and still focused.
+                                    const waiting = !sent && busyActionId === el.action_id
+                                    const locked = !onAction || (busyActionId != null && !waiting)
+                                    const why = onAction ? (sent ? SENT : undefined) : NOT_PRESSABLE
                                     if (el.type === "button") {
                                         const variant: "default" | "destructive" | "outline" =
                                             el.style === "primary" ? "default"
@@ -136,10 +158,14 @@ const BlockKitCard: React.FC<BlockKitCardProps> = ({ blocks, onAction, busyActio
                                                 size="sm"
                                                 variant={variant}
                                                 className="h-8"
-                                                disabled={isBusy}
+                                                busy={waiting}
+                                                disabled={locked}
+                                                disabledReason={why}
                                                 onClick={() => onAction?.(el)}
                                             >
-                                                {isBusy ? "…" : el.text?.text || el.action_id}
+                                                {/* Busy, it keeps its label (Button spins beside it, app/interaction.css): "…" said
+                                                    nothing of which was pressed, and its width moved its neighbours (DESIGN-REVIEWER-1, 9 Dec). */}
+                                                {sent && busyActionId === el.action_id ? "Sent" : el.text?.text || el.action_id}
                                             </Button>
                                         )
                                     }
@@ -148,7 +174,8 @@ const BlockKitCard: React.FC<BlockKitCardProps> = ({ blocks, onAction, busyActio
                                             <select
                                                 key={ei}
                                                 className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-                                                disabled={isBusy}
+                                                disabled={!onAction || busyActionId != null}
+                                                title={why}
                                                 onChange={(e) => onAction?.({ ...el, value: e.target.value })}
                                                 defaultValue=""
                                             >

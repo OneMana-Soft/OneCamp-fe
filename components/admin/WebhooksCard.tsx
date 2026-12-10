@@ -7,6 +7,14 @@
  * a word, a switch that saves on change, and a ⋯ for the rest. Its
  * credentials and recent deliveries open under the row, so the list reads as
  * a list and not a wall of tokens.
+ *
+ * An outgoing webhook's deliveries (components/admin/webhookDeliveries.ts):
+ * those waiting and failed under its row (a chunk of its own, fetched when an
+ * outgoing row first opens), each failed one with Send again;
+ * Pause deliveries and Resume deliveries in its ⋯; each try's request and
+ * answer in the delivery sheet, with what looks like a credential hidden.
+ * Admins only: the page asks (app/app/admin/layout.tsx) and the server
+ * refuses anyone else.
  */
 
 import { useState } from "react"
@@ -18,12 +26,10 @@ import { SkeletonRows } from "@/components/ui/skeletonRows"
 import { SettingsSection, sectionActionClass } from "@/components/ui/settingsSection"
 import { Button } from "@/components/ui/button"
 import { InstantSwitch } from "@/components/ui/instantSwitch"
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Plus, Trash2, RefreshCw, Copy, Eye, EyeOff, CheckCircle2, XCircle, ChevronDown, Pencil, Terminal } from "@/lib/icons";
-import { PlayCircle, ExternalLink, ArrowDownToLine, ArrowUpFromLine, FileJson, ListChecks } from "lucide-react";
+import { Plus, Trash2, RefreshCw, Copy, Eye, EyeOff, CheckCircle2, XCircle, ChevronDown, Pencil, Pause, Play } from "@/lib/icons";
+import { PlayCircle, ExternalLink, ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
 import { useFetch } from "@/hooks/useFetch"
-import { AdminGet, AdminPost } from "@/services/endpoints/admin"
+import { webhookRoutes } from "@/components/admin/webhookRoutes"
 import { useToast } from "@/hooks/use-toast"
 import { useConfirm } from "@/hooks/useConfirm"
 import { openUI } from "@/store/slice/uiSlice"
@@ -33,12 +39,20 @@ import { shortDateTime } from "@/lib/utils/date/shortDate"
 import { fieldLabel, fieldRow } from "@/lib/ui/fieldRow"
 import { cn } from "@/lib/utils/helpers/cn"
 import { SpotPlug } from "@/components/ui/graphics"
-import { ADMIN_GROUP_HUE } from "@/components/admin/adminHues"
+// The settings nav's group hues, not the admin page's (adminHues): the same
+// ink, from a module both of the card's importers hold (webhookRoutes.ts).
+import { SETTINGS_GROUP_HUE } from "@/lib/adminSections"
 import { NeutralChip, RowMenu, StateWord } from "@/components/admin/connectParts"
 import { deliveryState, eventChips, parseEvents, pausedWhy, sendsNothingWhy, shortUrl, TICK_AN_EVENT } from "@/components/admin/webhookParts"
 import { AddressReveal, incomingUrl } from "@/components/admin/webhookAddress"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { SaysLoadFailure } from "@/lib/http/loadFailure"
+import { lazyDialog } from "@/lib/lazy/lazyDialog"
+import type { WebhookLog } from "@/components/admin/WebhookDeliverySheet"
+import { lazyPart } from "@/lib/lazy/lazyPart"
+import { ErrorRow } from "@/components/ui/error-row"
+import { maskSecrets } from "@/components/admin/webhookSecrets"
+import type { WebhookDeliveriesProps } from "@/components/admin/WebhookDeliveries"
 
 interface WebhookItem {
   id: string
@@ -63,20 +77,56 @@ interface WebhookItem {
   updated_at: string
 }
 
-interface WebhookLog {
-  id: string
-  webhook_id: string
-  event_type: string
-  request_body?: string
-  response_status?: number
-  response_body?: string
-  success: boolean
-  duration_ms?: number
-  error_message?: string
-  created_at: string
+const LOG_PAGE_SIZE = 20
+
+/**
+ * A try's request and answer (WebhookDeliverySheet), a chunk of its own: it
+ * comes the first time a try is opened, or when the pointer or focus reaches
+ * one, so the card carries no tabs (webhookRoutes.ts says why).
+ */
+const DeliverySheet = lazyDialog(() => import("@/components/admin/WebhookDeliverySheet").then((m) => m.WebhookDeliverySheet), "the delivery")
+const warmDeliverySheet = () => void DeliverySheet.warm()
+
+/** The waiting and failed list's heading, the same while its code comes, once it's in, and if it can't come. */
+const deliveriesHeading = (
+  <div className="mb-2 flex min-h-8 items-center">
+    <h4 className="text-xs font-medium text-muted-foreground">Waiting and failed</h4>
+  </div>
+)
+
+/** Its room while its code comes: the heading and two rows, as the list draws while it reads. */
+function DeliveriesComing() {
+  return (
+    <section data-webhook-deliveries-coming="" aria-label="Waiting and failed">
+      {deliveriesHeading}
+      <div role="status" aria-label="Loading waiting and failed deliveries">
+        <SkeletonRows rows={2} avatar={false} lines={1} />
+      </div>
+    </section>
+  )
 }
 
-const LOG_PAGE_SIZE = 20
+/** Its code couldn't come (offline, a dropped connection): said in its place, with Try again; the rest of the row works. */
+function DeliveriesFailed({ retry }: WebhookDeliveriesProps & { retry: () => void }) {
+  return (
+    <section data-webhook-deliveries-failed="" aria-label="Waiting and failed">
+      {deliveriesHeading}
+      <ErrorRow subject="the waiting and failed deliveries" detail="Check your connection." onRetry={retry} />
+    </section>
+  )
+}
+
+/**
+ * An outgoing webhook's waiting and failed deliveries (WebhookDeliveries), a
+ * chunk of its own: it comes when an outgoing row first opens, or when the
+ * pointer or focus reaches its open button. It reaches no shared core, so the
+ * card hands it its client, its toast and its error row.
+ */
+const deliveriesSection = lazyPart<WebhookDeliveriesProps>(() => import("@/components/admin/WebhookDeliveries").then((m) => m.WebhookDeliveries), {
+  placeholder: DeliveriesComing,
+  failed: DeliveriesFailed,
+})
+const warmDeliveries = () => void deliveriesSection.warm()
 
 
 /**
@@ -113,22 +163,6 @@ function WebhookRowSkeleton() {
 }
 
 /**
- * The first row under a delivery's tabs, the same on all three, so switching
- * tabs moves nothing but the content: Request and Response opened with this
- * row and Overview did not, so its first line sat 40px higher.
- */
-function DeliveryToolbar({ icon: Icon, label, action }: { icon: React.ComponentType<{ className?: string }>; label: string; action: React.ReactNode }) {
-  return (
-    <div data-delivery-toolbar="" className="mb-2 flex h-8 shrink-0 items-center justify-between gap-2">
-      <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <Icon className="h-3.5 w-3.5" /> {label}
-      </span>
-      {action}
-    </div>
-  )
-}
-
-/**
  * A line under a webhook's address saying why it isn't sending as set up, with
  * the one action that puts it right: Resume when it is paused, Edit when it
  * names no kinds of event.
@@ -161,7 +195,7 @@ function RowNotice({ mark, why, act, label, onAct, disabled }: {
 
 const WebhooksCard = () => {
   const dispatch = useDispatch()
-  const { data: webhookData, isLoading, isError, mutate } = useFetch<{ webhooks: WebhookItem[] }>(AdminGet.GetAllWebhooks)
+  const { data: webhookData, isLoading, isError, mutate } = useFetch<{ webhooks: WebhookItem[] }>(webhookRoutes.list)
   const { toast } = useToast()
   const confirm = useConfirm()
 
@@ -185,7 +219,7 @@ const WebhooksCard = () => {
 
   const regenerateToken = async (webhook: WebhookItem) => {
     try {
-      const res = await axiosInstance.post(`${AdminPost.RegenerateWebhookToken}/${webhook.id}/regenerate-token`)
+      const res = await axiosInstance.post(webhookRoutes.regenerateToken(webhook.id))
       if (res.data?.token) {
         setRevealed({ name: webhook.name, token: res.data.token })
         setRevealOpen(true)
@@ -198,7 +232,7 @@ const WebhooksCard = () => {
 
   const regenerateSecret = async (webhookId: string) => {
     try {
-      await axiosInstance.post(`${AdminPost.RegenerateWebhookSecret}/${webhookId}/regenerate-secret`)
+      await axiosInstance.post(webhookRoutes.regenerateSecret(webhookId))
       toast({ title: "Signing secret regenerated", description: "Give the new secret to the service that receives these deliveries." })
       mutate()
     } catch {
@@ -231,7 +265,7 @@ const WebhooksCard = () => {
 
   const handleTest = async (webhookId: string) => {
     try {
-      await axiosInstance.post(`${AdminPost.TestWebhook}/${webhookId}/test`)
+      await axiosInstance.post(webhookRoutes.test(webhookId))
       toast({ title: "Test delivery sent", description: "It shows under Recent deliveries in a moment." })
       setShowLogs(webhookId)
       setTimeout(() => fetchLogs(webhookId, 1, true), 2000)
@@ -243,10 +277,27 @@ const WebhooksCard = () => {
   // A paused webhook's deliveries go again; the server says whether the admin
   // took it over, or why they can't.
   const resume = async (webhook: WebhookItem) => {
+    if (saving[webhook.id]) return
     setSaving((m) => ({ ...m, [webhook.id]: true }))
     try {
-      const res = await axiosInstance.post(`${AdminPost.UpdateWebhook}/${webhook.id}/resume`)
+      const res = await axiosInstance.post<{ msg?: string; took_over?: boolean }>(webhookRoutes.resume(webhook.id))
       toast({ title: `${webhook.name} resumed`, description: res.data?.msg, tone: "success" })
+      await mutate()
+    } catch {
+      // The interceptor's toast carries the server's reason.
+    } finally {
+      setSaving((m) => ({ ...m, [webhook.id]: false }))
+    }
+  }
+
+  // Its deliveries wait, written down, until it is resumed: nothing is lost,
+  // unlike switching it off, when it is sent nothing at all.
+  const pause = async (webhook: WebhookItem) => {
+    if (saving[webhook.id]) return
+    setSaving((m) => ({ ...m, [webhook.id]: true }))
+    try {
+      const res = await axiosInstance.post<{ msg?: string }>(webhookRoutes.pause(webhook.id))
+      toast({ title: `${webhook.name} paused`, description: res.data?.msg, tone: "success" })
       await mutate()
     } catch {
       // The interceptor's toast carries the server's reason.
@@ -263,7 +314,7 @@ const WebhooksCard = () => {
     setSaving((m) => ({ ...m, [webhook.id]: true }))
     const events = parseEvents(webhook.events)
     try {
-      await axiosInstance.put(`${AdminPost.UpdateWebhook}/${webhook.id}`, {
+      await axiosInstance.put(webhookRoutes.update(webhook.id), {
         name: webhook.name,
         description: webhook.description || undefined,
         target_url: webhook.target_url || undefined,
@@ -286,7 +337,7 @@ const WebhooksCard = () => {
     setLogsLoading(true)
     setLogsError(null)
     try {
-      const res = await axiosInstance.get(`${AdminGet.GetWebhookLogs}/${webhookId}/logs?page=${page}&page_size=${LOG_PAGE_SIZE}`)
+      const res = await axiosInstance.get(webhookRoutes.logs(webhookId, page, LOG_PAGE_SIZE))
       const newLogs: WebhookLog[] = res.data?.logs || []
       if (replace) setLogs(newLogs)
       else setLogs(prev => [...prev, ...newLogs])
@@ -320,16 +371,9 @@ const WebhooksCard = () => {
     }
   }
 
-  const prettyJson = (raw: string | undefined) => {
-    if (!raw) return ""
-    try {
-      return JSON.stringify(JSON.parse(raw), null, 2)
-    } catch {
-      return raw
-    }
-  }
-
   const webhooks = webhookData?.webhooks || []
+  // The webhook's own signing secret, which the sheet hides should the far end echo it.
+  const logSecret = selectedLog ? webhooks.find((w) => w.id === selectedLog.webhook_id)?.secret : undefined
   const urlBase = incomingUrl("")
   const loaded = !isLoading && !isError && !!webhookData
 
@@ -378,7 +422,7 @@ const WebhooksCard = () => {
         // empty state uses, and the one way forward.
         <div className="set-card">
           <EmptyState
-            illustration={<SpotPlug hue={ADMIN_GROUP_HUE.connections} />}
+            illustration={<SpotPlug hue={SETTINGS_GROUP_HUE.connections} />}
             title="No webhooks yet"
             description="Create an incoming webhook to let a bot post messages, or an outgoing one to tell another service when something happens."
             action={
@@ -470,6 +514,8 @@ const WebhooksCard = () => {
                     aria-expanded={open}
                     className="size-11 md:size-8"
                     onClick={() => handleFetchLogs(webhook.id)}
+                    onPointerEnter={webhook.type === "outgoing" ? warmDeliveries : undefined}
+                    onFocus={webhook.type === "outgoing" ? warmDeliveries : undefined}
                     title="Credentials and recent deliveries"
                   >
                     <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
@@ -479,7 +525,12 @@ const WebhooksCard = () => {
                     items={[
                       { label: "Edit", icon: Pencil, onSelect: () => openEdit(webhook) },
                       ...(webhook.type === "outgoing"
-                        ? [{ label: "Send a test delivery", icon: PlayCircle, onSelect: () => void handleTest(webhook.id) }]
+                        ? [
+                            { label: "Send a test delivery", icon: PlayCircle, onSelect: () => void handleTest(webhook.id) },
+                            webhook.paused_at
+                              ? { label: "Resume deliveries", icon: Play, disabled: saving[webhook.id], onSelect: () => void resume(webhook) }
+                              : { label: "Pause deliveries", icon: Pause, disabled: saving[webhook.id], onSelect: () => void pause(webhook) },
+                          ]
                         : []),
                       { label: "Delete", icon: Trash2, destructive: true, separated: true, onSelect: () => openDelete(webhook) },
                     ]}
@@ -547,6 +598,10 @@ const WebhooksCard = () => {
                     )}
                   </div>
 
+                  {webhook.type === "outgoing" && (
+                    <deliveriesSection.Part webhookId={webhook.id} paused={!!webhook.paused_at} secret={webhook.secret} http={axiosInstance} toast={toast} ErrorRow={ErrorRow} />
+                  )}
+
                   <div>
                     <h4 className="mb-2 text-xs font-medium text-muted-foreground">Recent deliveries</h4>
                     {logsLoading && logs.length === 0 ? (
@@ -571,13 +626,16 @@ const WebhooksCard = () => {
                             key={log.id}
                             type="button"
                             onClick={() => setSelectedLog(log)}
-                            className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-xs transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+                            onPointerEnter={warmDeliverySheet}
+                            onFocus={warmDeliverySheet}
+                            className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1.5 py-1.5 text-left text-xs transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
                           >
                             {log.success ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success-ink" aria-label="Delivered" /> : <XCircle className="h-3.5 w-3.5 shrink-0 text-danger-ink" aria-label="Failed" />}
                             <NeutralChip className="font-mono">{log.event_type}</NeutralChip>
                             {log.response_status && <span className={cn("font-mono", log.response_status >= 200 && log.response_status < 300 ? "text-success-ink" : "text-danger-ink")}>{log.response_status}</span>}
                             {log.duration_ms !== undefined && <span className="text-muted-foreground tabular-nums">{log.duration_ms} ms</span>}
-                            {log.error_message && <span className="flex-1 truncate text-danger-ink">{log.error_message}</span>}
+                            {/* Its error on a line of its own, two lines at most: cut to one beside the rest, a phone read "4.". */}
+                            {log.error_message && <span data-log-error="" className="order-last basis-full text-danger-ink line-clamp-2 [overflow-wrap:anywhere]">{maskSecrets(log.error_message, [webhook.secret]).text}</span>}
                             <span className="ml-auto shrink-0 text-muted-foreground">{shortDateTime(new Date(log.created_at))}</span>
                           </button>
                         ))}
@@ -613,105 +671,15 @@ const WebhooksCard = () => {
         </DialogContent>
       </Dialog>
 
-      <Sheet open={!!selectedLog} onOpenChange={(o) => { if (!o) setSelectedLog(null) }}>
-        <SheetContent className="sm:max-w-lg w-full flex flex-col">
-          <SheetHeader className="flex-shrink-0">
-            <SheetTitle className="flex items-center gap-2.5 text-base">
-              <Terminal className="size-4 text-ink-3" aria-hidden="true" />
-              Delivery
-            </SheetTitle>
-            <SheetDescription asChild>
-              <div>
-                {selectedLog && (
-                  <span className="flex flex-wrap items-center gap-2">
-                    <NeutralChip className="font-mono">{selectedLog.event_type}</NeutralChip>
-                    <span className="text-muted-foreground">{shortDateTime(new Date(selectedLog.created_at))}</span>
-                    <StateWord tone={selectedLog.success ? "success" : "danger"}>{selectedLog.success ? "Delivered" : "Failed"}</StateWord>
-                  </span>
-                )}
-              </div>
-            </SheetDescription>
-          </SheetHeader>
-
-          {selectedLog && (
-            <Tabs defaultValue="overview" className="flex-1 min-h-0 flex flex-col mt-4">
-              <TabsList className="grid w-full grid-cols-3 flex-shrink-0">
-                <TabsTrigger value="overview">Overview</TabsTrigger>
-                <TabsTrigger value="request">Request</TabsTrigger>
-                <TabsTrigger value="response">Response</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="overview" className="flex-1 min-h-0 overflow-y-auto mt-3 data-[state=active]:flex data-[state=active]:flex-col">
-                <DeliveryToolbar
-                  icon={ListChecks}
-                  label="Summary"
-                  action={
-                    <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => copyToClipboard(selectedLog.id)}>
-                      <Copy className="mr-1 h-3 w-3" /> Copy ID
-                    </Button>
-                  }
-                />
-                <dl className="space-y-2">
-                  <div className={fieldRow("center", "mb-0 min-h-8")}>
-                    <dt className={fieldLabel}>Answer</dt>
-                    <dd className={cn("font-mono text-sm font-medium", selectedLog.response_status && selectedLog.response_status >= 200 && selectedLog.response_status < 300 ? "text-success-ink" : "text-danger-ink")}>
-                      {selectedLog.response_status ?? "Not recorded"}
-                    </dd>
-                  </div>
-                  <div className={fieldRow("center", "mb-0 min-h-8")}>
-                    <dt className={fieldLabel}>Took</dt>
-                    <dd className="text-sm tabular-nums">{selectedLog.duration_ms !== undefined ? `${selectedLog.duration_ms} ms` : "Not recorded"}</dd>
-                  </div>
-                  <div className={fieldRow("center", "mb-0 min-h-8")}>
-                    <dt className={fieldLabel}>Event</dt>
-                    <dd className="text-sm">{selectedLog.event_type}</dd>
-                  </div>
-                  <div className={fieldRow("center", "mb-0 min-h-8")}>
-                    <dt className={fieldLabel}>Delivery ID</dt>
-                    <dd className="truncate font-mono text-xs" translate="no">{selectedLog.id}</dd>
-                  </div>
-                </dl>
-                {selectedLog.error_message && (
-                  <div className="cx-wh-code mt-3 px-3 py-2.5 font-sans text-xs text-danger-ink">
-                    <span className="mb-0.5 block font-medium">What went wrong</span>
-                    {selectedLog.error_message}
-                  </div>
-                )}
-              </TabsContent>
-
-              <TabsContent value="request" className="flex-1 min-h-0 overflow-y-auto mt-3 data-[state=active]:flex data-[state=active]:flex-col">
-                <DeliveryToolbar
-                  icon={FileJson}
-                  label="Request body"
-                  action={
-                    <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => copyToClipboard(prettyJson(selectedLog.request_body))}>
-                      <Copy className="mr-1 h-3 w-3" /> Copy
-                    </Button>
-                  }
-                />
-                <pre className="cx-wh-code cx-wh-pre p-3 overflow-x-auto font-mono whitespace-pre-wrap flex-1">
-                  {prettyJson(selectedLog.request_body) || "No request body was recorded."}
-                </pre>
-              </TabsContent>
-
-              <TabsContent value="response" className="flex-1 min-h-0 overflow-y-auto mt-3 data-[state=active]:flex data-[state=active]:flex-col">
-                <DeliveryToolbar
-                  icon={FileJson}
-                  label="Response body"
-                  action={
-                    <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => copyToClipboard(prettyJson(selectedLog.response_body))}>
-                      <Copy className="mr-1 h-3 w-3" /> Copy
-                    </Button>
-                  }
-                />
-                <pre className="cx-wh-code cx-wh-pre p-3 overflow-x-auto font-mono whitespace-pre-wrap flex-1">
-                  {prettyJson(selectedLog.response_body) || "No response body was recorded."}
-                </pre>
-              </TabsContent>
-            </Tabs>
-          )}
-        </SheetContent>
-      </Sheet>
+      <DeliverySheet
+        open={!!selectedLog}
+        onOpenChange={(o) => {
+          if (!o) setSelectedLog(null)
+        }}
+        log={selectedLog}
+        secret={logSecret}
+        onCopy={(text) => void copyToClipboard(text)}
+      />
     </SettingsSection>
   )
 }

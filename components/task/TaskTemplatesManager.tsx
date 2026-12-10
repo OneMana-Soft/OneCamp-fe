@@ -184,7 +184,7 @@ function TemplateRows({ at, inProject }: { at: Templates; inProject: boolean }) 
           <li key={t.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 md:flex md:gap-3">
             {type ? <TaskTypeGlyph type={type} className="size-4 shrink-0" /> : <LayoutTemplate className="size-4 shrink-0 text-ink-3" aria-hidden />}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-ink-1">{t.name}</p>
+              <p className="truncate text-sm font-medium text-ink">{t.name}</p>
               {t.description && <p className="truncate text-meta text-ink-2">{t.description}</p>}
             </div>
             {type && <span className="col-start-2 row-start-2 shrink-0 justify-self-start rounded-sm bg-muted px-2 py-0.5 text-meta text-ink-2">Default for {type.name}</span>}
@@ -327,7 +327,7 @@ function BodyField({ id, value, onChange }: { id: string; value: string; onChang
             html={html}
             sanitizer={sanitizeRichHtml}
             className={cn(
-              "break-words text-sm leading-[22px] text-ink-1",
+              "break-words text-sm leading-[22px] text-ink",
               "[&_h1]:mb-1 [&_h1]:mt-2 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-2 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:mt-2 [&_h3]:font-semibold",
               "[&_p]:mb-1 [&_strong]:font-semibold [&_a]:text-brand-text [&_a]:underline [&_code]:rounded [&_code]:bg-hover [&_code]:px-1",
               "[&_ul]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:mb-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:border-l-2 [&_blockquote]:border-line-2 [&_blockquote]:pl-3",
@@ -433,7 +433,7 @@ function TemplateEditor({ at }: { at: Templates }) {
           <AssigneeField id={`${id}-assignee`} people={members} teammates={teammates} who={who} onPick={(assignee) => set({ assignee })} />
         </Row>
       </div>
-      <label className="flex items-center justify-between gap-3 text-sm text-ink-1">
+      <label className="flex items-center justify-between gap-3 text-sm text-ink">
         <span>{typeName ? `New ${typeName} tasks start from this template` : "Pick a type to make this its tasks' default"}</span>
         <Switch checked={d.isDefault && !!d.type} disabled={!d.type} onCheckedChange={(on) => set({ isDefault: on })} aria-label="The default for its type" />
       </label>
@@ -450,7 +450,7 @@ function TemplateEditor({ at }: { at: Templates }) {
       </div>
       <BodyField id={`${id}-body`} value={d.body} onChange={(body) => set({ body })} />
       <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium text-ink-1">Sub-tasks</legend>
+        <legend className="mb-1 text-sm font-medium text-ink">Sub-tasks</legend>
         {d.subtasks.map((s, i) => (
           <div key={i} className="flex gap-2">
             <Input aria-label={`Sub-task ${i + 1}`} value={s} onChange={(v) => set({ subtasks: d.subtasks.map((x, j) => (j === i ? v.target.value : x)) })} />
@@ -466,10 +466,10 @@ function TemplateEditor({ at }: { at: Templates }) {
       </fieldset>
       {fields.length > 0 && (
         <fieldset className="grid gap-3">
-          <legend className="mb-1 text-sm font-medium text-ink-1">Fields</legend>
+          <legend className="mb-1 text-sm font-medium text-ink">Fields</legend>
           {fields.map((f) => (
             <div key={f.id} className="grid gap-1.5">
-              <span id={`${id}-f-${f.id}`} className="text-sm text-ink-1">
+              <span id={`${id}-f-${f.id}`} className="text-sm text-ink">
                 {f.name}
               </span>
               <AnswerInput id={`${id}-fv-${f.id}`} labelledBy={`${id}-f-${f.id}`} value={d.fields[f.id]} onChange={(value) => set({ fields: { ...d.fields, [f.id]: value } })} {...taskFieldAnswer(f, people)} />
@@ -478,9 +478,9 @@ function TemplateEditor({ at }: { at: Templates }) {
         </fieldset>
       )}
       <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium text-ink-1">Ask before the task is made</legend>
+        <legend className="mb-1 text-sm font-medium text-ink">Ask before the task is made</legend>
         {askable(fields).map((prop) => (
-          <label key={prop} className="flex min-h-11 items-center justify-between gap-3 text-sm text-ink-1 md:min-h-8">
+          <label key={prop} className="flex min-h-11 items-center justify-between gap-3 text-sm text-ink md:min-h-8">
             <span>{askLabel(prop, fields)}</span>
             <Switch checked={d.asks.includes(prop)} onCheckedChange={(on) => set({ asks: on ? [...d.asks, prop] : d.asks.filter((a) => a !== prop) })} aria-label={`Ask for ${askLabel(prop, fields)}`} />
           </label>

@@ -126,12 +126,12 @@ describe("a folder, opened", () => {
   it("adds a page, a folder or a link to itself", async () => {
     show(info({}))
     fireEvent.click(await screen.findByRole("button", { name: "New doc" }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/doc/createDoc", { doc_title: "", parent_uuid: "folder-1", doc_private: true }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/doc/createDoc", { doc_title: "", parent_uuid: "folder-1", doc_private: true }, undefined)) // no ownErrors: the app's toast says a failure
     await act(async () => fireEvent.keyDown(screen.getByRole("button", { name: "More to add" }), { key: "Enter" }))
     fireEvent.click(await screen.findByRole("menuitem", { name: "Folder" }))
     fireEvent.change(await screen.findByRole("textbox", { name: "Name" }, { timeout: 5000 }), { target: { value: "Signed" } })
     fireEvent.click(screen.getByRole("button", { name: "Create folder" }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/doc/createDoc", { doc_title: "Signed", parent_uuid: "folder-1", doc_private: true, node_kind: "folder" }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/doc/createDoc", { doc_title: "Signed", parent_uuid: "folder-1", doc_private: true, node_kind: "folder" }, undefined))
   })
 
   it("takes files dropped anywhere on it, into itself", async () => {

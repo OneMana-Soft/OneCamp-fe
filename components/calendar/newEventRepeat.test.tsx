@@ -66,6 +66,32 @@ describe("a new repeating event", () => {
     })
   })
 
+  // REPEATSEL-1 (9 Dec 2026): Done drew the Repeat row's rule as a row of its own, and the select's hidden
+  // native select in New event's form answered it with "" (components/ui/select): the row read "Doesn't
+  // repeat" and the event was made with no repeat.
+  it("is made with the rule Custom… sets, which its Repeat row reads after Done", async () => {
+    render(<CreateCalendarEventDialog open onOpenChange={() => {}} initial={review} />)
+    act(() => {
+      fireEvent.keyDown(screen.getByRole("combobox", { name: "Repeat" }), { key: "ArrowDown" })
+    })
+    act(() => {
+      fireEvent.keyDown(screen.getByRole("option", { name: "Custom…" }), { key: "Enter" })
+    })
+    fireEvent.change(await screen.findByLabelText("Every"), { target: { value: "2" } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }))
+    })
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Done" })).toBeNull())
+    expect(screen.getByRole("combobox", { name: "Repeat" }).textContent).toBe("Every 2 weeks on Tuesday")
+    const made = () => makeRequest.mock.calls.filter(([o]) => o.method === "POST" && o.apiEndpoint === "/calendar/events")
+    expect(made()).toHaveLength(0)
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create event" }))
+    })
+    await waitFor(() => expect(made()).toHaveLength(1))
+    expect(made()[0][0].payload).toMatchObject({ title: "Design review", recurrence: { rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU" } })
+  })
+
   it("is made through the calendar's own API when it doesn't repeat too, and as it was where events don't repeat", async () => {
     render(<CreateCalendarEventDialog open onOpenChange={() => {}} initial={review} />)
     await act(async () => {

@@ -8,11 +8,11 @@ import type { RootState } from "@/store/store"
 import { addRecentItem, type RecentItem } from "@/store/slice/recentItemsSlice"
 
 /** The page's title and kind, from what the store holds, or null if it doesn't hold it yet. */
-function visitOf(state: RootState, entity: string, id: string): { title: string; type: RecentItem["type"] } | null {
+function visitOf(state: RootState, entity: string, id: string): { title: string; type: RecentItem["type"]; status?: string } | null {
   switch (entity) {
     case "task": {
       const task = (state.TaskInfo?.taskListVisibleInfo ?? []).find((t) => t.task_uuid === id)
-      return task ? { title: task.task_name, type: "task" } : null
+      return task ? { title: task.task_name, type: "task", status: task.task_status || undefined } : null
     }
     case "project": {
       const project = (state.users?.userSidebar?.userProjects ?? []).find((p) => p.project_uuid === id)
@@ -74,7 +74,7 @@ export function useTrackPageVisit() {
       if (!visit || !visit.title) return false
       // Mark as tracked only when we successfully got a name
       trackedRef.current = pathname
-      dispatch(addRecentItem({ id, type: visit.type, title: visit.title, path: pathname }))
+      dispatch(addRecentItem({ id, type: visit.type, title: visit.title, path: pathname, ...(visit.status ? { status: visit.status } : {}) }))
       return true
     }
 

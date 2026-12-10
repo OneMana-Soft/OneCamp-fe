@@ -49,18 +49,18 @@ describe("the settings index", () => {
     caps.isLoading = true
     ai.state = "unknown"
     render(<SettingsPage />)
-    // All six places, three of them waiting.
-    expect(rows()).toHaveLength(6)
-    expect(screen.getByRole("navigation", { name: "Settings" }).querySelectorAll("a")).toHaveLength(3)
+    // All seven places, three of them waiting.
+    expect(rows()).toHaveLength(7)
+    expect(screen.getByRole("navigation", { name: "Settings" }).querySelectorAll("a")).toHaveLength(4)
     // API tokens sits where it will stay.
-    expect(rows()[3]).toHaveTextContent("API tokens")
+    expect(rows()[4]).toHaveTextContent("API tokens")
   })
 
   // QA SH-17 (14 Oct 2026): the phone listed Agents and skills before Your AI
   // assistants, the settings nav after. One list now: the nav's.
   it("lists your sections in the settings nav's order", () => {
     render(<SettingsPage />)
-    expect([...rows()].map((r) => r.textContent)).toEqual(["Notifications", "Connectors", "Your AI assistants", "API tokens", "Agents and skills", "Workflows"])
+    expect([...rows()].map((r) => r.textContent)).toEqual(["Notifications", "Connectors", "Custom emoji", "Your AI assistants", "API tokens", "Agents and skills", "Workflows"])
   })
 
   it("leaves out what this person can't use once the answers are in", () => {
@@ -69,7 +69,7 @@ describe("the settings index", () => {
     render(<SettingsPage />)
     expect(screen.queryByRole("link", { name: /^Workflows/ })).toBeNull()
     expect(screen.queryByRole("link", { name: /^Agents and skills/ })).toBeNull()
-    expect(rows()).toHaveLength(3)
+    expect(rows()).toHaveLength(4)
   })
 
   it("opens with who you are, a card that opens your profile", () => {

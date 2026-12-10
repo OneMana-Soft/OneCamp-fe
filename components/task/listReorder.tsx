@@ -683,7 +683,9 @@ export const ReorderLayer = React.memo(function ReorderLayer(props: ReorderLayer
         {lift && <DropLine ref={lineRef} floating />}
         {typeof document !== "undefined" &&
           createPortal(
-            <DragOverlay className={DRAG_OVERLAY} dropAnimation={null} zIndex={60}>
+            // The lifted copy is on the sticky layer (THE LAYERS, app/globals.css): over the rows, their
+            // sticky group heads and the drop line, under the shell's bars and anything opened on top.
+            <DragOverlay className={DRAG_OVERLAY} dropAnimation={null} style={{ zIndex: "var(--z-sticky)" }}>
               {lift ? <Lift task={lift.task} count={lift.ids.length} width={lift.width} height={lift.height} options={options} /> : null}
             </DragOverlay>,
             document.body,

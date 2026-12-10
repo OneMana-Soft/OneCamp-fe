@@ -8,7 +8,7 @@ import { watchMore } from "@/components/ui/moreMarks"
 import { focusDialogItself } from "@/components/ui/overlayFocus"
 import { PanelsContext, type Panel } from "@/components/ui/sheetPanels"
 import { sheetEdge, useSheetMark } from "@/components/ui/sheetMark"
-import { openFocus, useReturnFocus } from "@/components/ui/returnFocus"
+import { openFocus, useOpenFocusRef, useReturnFocus } from "@/components/ui/returnFocus"
 import { lazyPiece } from "@/lib/lazy/lazyPiece"
 
 /**
@@ -50,9 +50,31 @@ const Drawer = ({
   detent = "medium",
   shouldScaleBackground,
   repositionInputs = false,
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root> & { detent?: SheetDetent }) => {
   const nested = React.useContext(InSheet)
+  // vaul closes a phone sheet on a swipe by asking its owner (onOpenChange
+  // false). An owner that refuses (it asks first, useUnsavedClose's Keep
+  // editing; a save or a move is on its way; a secret not yet copied) keeps
+  // `open` true, and vaul left the sheet where the finger let go, it and its
+  // scrim keeping the drag's inline transform and opacity: the release sheet
+  // sat 360px down with its Save off the screen (CODE-REVIEWER-893). So a
+  // close asked for and still open a frame later, when the owner's answer has
+  // rendered, was refused, however the owner wrote it, and the sheet goes back
+  // where it was: the put-back is components/ui/putSheetBack, one chunk of its
+  // own, loaded then (MAIN CR 4964; a check of the owners' code had six
+  // one-line ways past it, CODE-REVIEWER-895). Every /app page loads this
+  // first, so here is only the check: the put-back finds the sheet, leaves one
+  // never dragged (Escape, the scrim, a button), and leaves one that closed by
+  // then (a close that lands later still closes). A sheet whose `open` is its
+  // own (uncontrolled) always closes: nothing to check.
+  // Its last render's `open`, written as it renders. A sheet its owner took
+  // away (unmounted) keeps its last, so the chunk may come for it and find
+  // nothing to put back (the sheet is gone): no effect to say it went, which
+  // every /app page would carry (+44 raw, UXA4B-9's build s14).
+  const open = React.useRef(props.open)
+  open.current = props.open
   return (
     <DetentContext.Provider value={detent}>
       <DrawerPrimitive.Root
@@ -60,6 +82,14 @@ const Drawer = ({
         nested={nested}
         repositionInputs={repositionInputs}
         {...props}
+        onOpenChange={(to) => {
+          onOpenChange?.(to)
+          if (!to)
+            requestAnimationFrame(() => {
+              // A chunk that doesn't come leaves the sheet where it is; the next refusal asks again.
+              if (open.current) import("@/components/ui/putSheetBack").then((m) => m.putSheetBack(), () => {})
+            })
+        }}
       />
     </DetentContext.Provider>
   )
@@ -177,7 +207,7 @@ const DrawerContent = React.forwardRef<
 >(({ className, children, overlayClassName, handleClassName, above, header, footer, onEscapeKeyDown, onOpenAutoFocus, onCloseAutoFocus, onFocusCapture, onClick, ...props }, ref) => {
   const detent = React.useContext(DetentContext)
   const settles = useCloseSettles(ref)
-  const marks = useSheetMark(settles)
+  const marks = useSheetMark(useOpenFocusRef(settles))
   const back = useReturnFocus({ onFocusCapture, onCloseAutoFocus })
   // Its panels (components/ui/sheetPanels); focus and scroll come back as the last closes.
   const [stack, setStack] = React.useState<Panel[]>([])
@@ -284,6 +314,12 @@ const DrawerContent = React.forwardRef<
         onOpenAutoFocus={openFocus(onOpenAutoFocus, focusDialogItself)}
         {...back}
         {...props}
+        // A submit stops at the sheet's edge, as at a dialog's: React carries it
+        // through the portal to a form the sheet is drawn in (app/buttonTypeInFormGuard).
+        onSubmit={(e) => {
+          e.stopPropagation()
+          props.onSubmit?.(e)
+        }}
       >
         {above}
         {/* The grabber, on a sheet that can be dragged taller or away: 36x5 in

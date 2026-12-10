@@ -182,6 +182,41 @@ for (const theme of SHOT_THEMES) {
         await expect(page.getByRole("link", { name: /^A rule asks you to look at Q4-2 Review the pricing page/ })).toBeVisible()
         await reviewShot(page, "inbox-rule-notices", theme)
       })
+
+      // How triage decided Sam's requests (business/Triage tellRequester): a task Sam can open is named and opens;
+      // one Sam can't open says only who closed it, names nothing and opens nothing. Never "changed".
+      test("Sam's inbox says how triage decided Sam's requests", async ({ page }, testInfo) => {
+        const now = new Date()
+        const at = (s: number) => new Date(now.getTime() - s * 1000).toISOString()
+        const TASK = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
+        const decided = (id: string, s: number, can_open: boolean, decision: string) => ({
+          activity_type: "NOTICE",
+          time: at(s),
+          priority: "normal",
+          actor_kind: "person",
+          notice: { id, kind: "work.triage.decided", resource_kind: "task", resource_uuid: TASK, title: can_open ? "Toner for 3" : "", can_open, reason: "subject", created_at: at(s), actor: AKASH, data: { decision } },
+        })
+        await stubBackend(page, testInfo, {
+          "/chat-threads/unread": { msg: "ok", data: { unread: 0 } },
+          "/activity/seen": { msg: "ok" },
+          "/activity/unified": {
+            msg: "ok",
+            data: {
+              has_more: false,
+              activities: [decided("7c0f3a86-9b1d-4ecf-8a5b-6c7d8e9fa0b1", 10, true, "accept"), decided("8d1a4b97-ac2e-4fd0-9b6c-7d8e9fa0b1c2", 20, false, "decline")],
+            },
+          },
+        })
+        await page.goto("/app/inbox", { waitUntil: "domcontentloaded", timeout: 120_000 })
+        const taken = page.getByRole("link", { name: /Akash accepted your request Toner for 3/ })
+        await expect(taken).toBeVisible({ timeout: 30_000 })
+        await expect(taken).toHaveAttribute("href", `/app/task/${TASK}`)
+        const closed = page.locator("[data-feed-row]").filter({ hasText: "closed your request" })
+        await expect(closed).toHaveCount(1)
+        await expect(closed).toContainText("Akash")
+        await expect(closed).not.toContainText(/Toner|changed|a page you can't open/)
+        await expect(closed.getByRole("link")).toHaveCount(0)
+      })
     })
   }
 }

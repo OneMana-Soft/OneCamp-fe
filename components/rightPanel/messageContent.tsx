@@ -3,7 +3,7 @@
 import { ChannelMessageAvatar } from "@/components/channel/channelMessageAvatar"
 import { displayNameOf } from "@/lib/personName"
 import { useMessageReactions } from "@/hooks/useMessageReactions"
-import { MessageDesktopHoverOptionsForMainChatAndChannel } from "@/components/MessageDesktopHover/messageDesktopHoverOptionsForMainChatAndChannel"
+import { MessageDesktopHoverOptionsForMainChatAndChannel, primeMoreMenu } from "@/components/MessageDesktopHover/messageDesktopHoverOptionsForMainChatAndChannel"
 import { TIME_TIP } from "@/components/MessageDesktopHover/actionTip"
 import { useBotKind, useBotKindMap } from "@/hooks/useBotKinds"
 import { isAIBot } from "@/lib/botCopy"
@@ -23,7 +23,7 @@ import { BotTag } from "@/components/ui/botTag"
 import {UserProfileDataInterface, UserProfileInterface} from "@/types/user";
 import {ForwardedMessageData} from "@/types/rightPanel";
 
-import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {useCallback, useContext, useEffect, useMemo, useRef, useState} from "react";
 import { useEditInPlace } from "@/hooks/useEditInPlace";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import {GroupedReaction} from "@/types/reaction";
@@ -34,8 +34,13 @@ import {AttachmentMediaReq} from "@/types/attachment";
 import {MessageAttachments} from "@/components/message/MessageAttachments";
 import {AgentResultCards} from "@/components/message/AgentResultCards";
 import { WorkLinkCards } from "@/components/message/WorkLinkCards"
+import { LinkPreviews } from "@/components/message/LinkPreviews"
 import {openUI} from "@/store/slice/uiSlice";
 import {useDispatch} from "react-redux";
+import { useComposerTarget } from "@/components/conversation/ComposerHost";
+import { rowConversation } from "@/lib/conversation/pins";
+import { rowIds } from "@/lib/conversation/rowIds";
+import { UnreadSlot } from "@/components/conversation/unreadSlot";
 import { useTouchReveal } from "@/hooks/useTouchReveal";
 import {useUserInfoState} from "@/hooks/useUserInfoState";
 import { useRelayedAuthor } from "@/hooks/useRelayedAuthor";
@@ -55,6 +60,7 @@ interface MessageContentProps {
     channelUUID?: string
     commentUUID?: string
     postUUID?: string
+    /** A thread's root that is a DM's or a group's message: its own id (the toolbar's chatUUID is a DM's other person). */
     chatUUID?: string
     rawReactions?: GroupedReaction[]
     removeReaction: (reactionId: string) => void
@@ -107,6 +113,9 @@ export const MessageContent = ({
     const [actionsWanted, setActionsWanted] = useState(false)
     // On a tablet, which cannot hover, a tap on the reply shows its toolbar.
     const touchReveal = useTouchReveal();
+    // These rows build no toolbar ahead, so the list's first quiet moment fetches the More menu (once per
+    // page), and its first open on a slow line is as quick as before it was lazy (MAIN 02:5x 3 Dec).
+    useEffect(primeMoreMenu, []);
 
     const selfProfile = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
     const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
@@ -134,6 +143,16 @@ export const MessageContent = ({
     const userStatusState = useUserInfoState(userInfo?.user_uuid)
 
     const dispatch = useDispatch()
+    // A conversation's thread panel hands its messages Mark unread (UnreadSlot); task and doc comments have none.
+    const unread = useContext(UnreadSlot)
+    const target = useComposerTarget()
+    const unreadId = root ? chatUUID || postUUID : commentUUID
+    // The root names its message to the toolbar as its row in the conversation's list does, by the thread it
+    // heads (lib/conversation/rowIds): a DM's or group's root handed its own id as the other person and no
+    // message, and a channel's root from the channel's list no channel (a listed post carries none), so it
+    // offered no Forward, Save for later or Copy link (FWD-1). A reply names its own (commentUUID).
+    const rootIn = root ? rowConversation(target, unreadId) : null
+    const ids = rootIn && unreadId ? rowIds(rootIn, unreadId) : { channelUUID, postUUID: root ? postUUID : undefined }
 
     // Guest-authored comments carry a reserved "guest-" uuid (never a member).
     // They are read-only for members: the member comment mutation endpoints
@@ -183,8 +202,9 @@ export const MessageContent = ({
     const authorKind = useBotKind(userInfo?.user_uuid, !!userInfo?.is_bot)
     const isAgent = !asGuest && !!userInfo?.is_bot && isAIBot(authorKind)
     const forMe = useMemo(() => mentionsUser(content, selfUserUuid, userInfo?.user_uuid), [content, selfUserUuid, userInfo?.user_uuid])
-    // A thread's channel post marks the reader's keywords; its replies don't (chat P3).
-    const markKeywords = useKeywordsFor(!!channelUUID && !!root && !!postUUID, userInfo?.user_uuid, selfUserUuid)
+    // A thread's channel post marks the reader's keywords; its replies don't (chat P3). By the thread's channel
+    // (ids), as its row in the list does: a post from the channel's list carries none of its own (CR-899).
+    const markKeywords = useKeywordsFor(!!ids.channelUUID && !!root && !!ids.postUUID, userInfo?.user_uuid, selfUserUuid)
     const mentionContext = useMemo(() => ({ me: selfUserUuid, agentIds: agentIdsOf(botKinds), markKeywords }), [selfUserUuid, botKinds, markKeywords])
     const busy = isDropdownOpen || isEmojiPickerOpen || touchReveal.revealed
     const authorName = (asGuest ? guestDisplayName : userStatusState?.userName || userInfo?.user_name) || ''
@@ -200,6 +220,7 @@ export const MessageContent = ({
             data-for-me={forMe || undefined}
             // A tap shows the actions on a touch screen (hooks/useTouchReveal).
             onPointerUp={touchReveal.onPointerUp}
+            onClick={unread ? (e) => unread.unreadOnAlt(e, target, dispatch, unreadId) : undefined}
             className={cn(
                 "group/row group relative isolate grid grid-cols-[36px_minmax(0,1fr)] gap-x-3 px-4 transition-colors duration-[140ms] ease-out",
                 continued && !isMessageEditEnabled ? "py-px" : "py-1.5",
@@ -308,6 +329,11 @@ export const MessageContent = ({
                 )}
                 {/* Live cards for this workspace's tasks, docs and projects, for everyone. */}
                 {!isMessageEditEnabled && <WorkLinkCards text={content} />}
+                {/* Conversations only: a doc's, task's or table's comments have no composer target. */}
+                {!isMessageEditEnabled && target && (
+                    <LinkPreviews text={content} kind={chatUUID ? "chat" : postUUID ? "post" : "comment"} id={chatUUID || postUUID || commentUUID || ""}
+                        mayRemove={selfUserUuid === userInfo?.user_uuid || (!chatUUID && !!isAdmin)} />
+                )}
 
                 {forwardedMessage && !isMessageEditEnabled && (
                     <MessagePreview
@@ -333,15 +359,15 @@ export const MessageContent = ({
             </div>
             {/* After the reply in the DOM, so Tab reaches the actions after
                 what the reply says. The conversation's own toolbar (C19), 12px
-                in from the panel's edge. */}
+                in from the panel's edge. The root's sits 4px lower: at the
+                rows' -14px it lay on the panel header's hairline (D1 N3). */}
             {showActions && (
-                <div className="absolute -top-3.5 right-3 z-[var(--z-dropdown)]" data-touch-revealed={touchReveal.revealed || undefined}>
+                <div className={cn("absolute right-3 z-[var(--z-dropdown)]", root ? "-top-2.5" : "-top-3.5")} data-touch-revealed={touchReveal.revealed || undefined}>
                     <MessageDesktopHoverOptionsForMainChatAndChannel
                         setIsDropdownOpen={setIsDropdownOpen}
-                        channelUUID={channelUUID}
-                        postUUID={root ? postUUID : undefined}
-                        chatUUID={root ? chatUUID : undefined}
+                        {...ids}
                         commentUUID={commentUUID}
+                        unreadItem={unread?.MarkUnreadMenuItem}
                         messageText={content}
                         authorName={authorName}
                         setEmojiPopupState={setIsEmojiPickerOpen}

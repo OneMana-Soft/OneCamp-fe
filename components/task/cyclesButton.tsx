@@ -1,9 +1,8 @@
 "use client"
 
-// Cycles in a project's task toolbar: Linear's sprints. The button names the
-// cycle the list is showing; the popover lists every cycle with its progress,
-// shows one by clicking it, opens any cycle's burndown, and lets the
-// project's admins start a cycle and complete one (carrying unfinished tasks
+// Cycles in a project's toolbar: the button names the cycle the list shows;
+// the popover lists each cycle with its progress, shows one on a click, opens
+// its burndown, and lets admins start and complete one (unfinished tasks carry
 // into the next).
 
 import * as React from "react"
@@ -16,13 +15,13 @@ import { useProjectCycles } from "@/hooks/useProjectCycles"
 import { cycleLabel, percentDone, runningCycles, timeLeft, type Cycle } from "@/lib/tasks/cycles"
 import { ProgressRing } from "@/components/ui/graphics/ProgressRing"
 import { lazyView } from "@/lib/lazy/lazyView"
+import { withSvgChart } from "@/components/charts/svgChartCode"
 
 // The burndown and its chart load when a cycle's chart is asked for.
-const CycleBurndownDialog = dynamic(() => import("@/components/task/cycleBurndownDialog").then((m) => m.CycleBurndownDialog), { loading: () => null })
+const CycleBurndownDialog = dynamic(() => withSvgChart(import("@/components/task/cycleBurndownDialog")).then((m) => m.CycleBurndownDialog), { loading: () => null })
 
-// The switcher's body (its cycles, their actions and the new cycle's form) is
-// a chunk of its own: the project's first screen draws only the chip
-// (app/firstLoad.test.ts).
+// The switcher's body (its cycles, their actions, the new cycle's form) is its
+// own chunk: the project's first screen draws only the chip (app/firstLoad.test.ts).
 const Switcher = lazyView(() => import("@/components/task/cyclesSwitcher"))
 /** Starts loading the switcher's body, as the chip does on pointer or focus. */
 export const warmSwitcher = () => Switcher.warm()

@@ -15,6 +15,15 @@ import { seriesIdOf } from "@/lib/calendar/instanceId"
 
 export const CALENDAR_LIVE_EVENT = "onecamp:calendar-live"
 
+/**
+ * A change made outside the calendar (the event panel's save, the calendar
+ * options drawer's import or move), told by a window event: useCalendarLive and
+ * Home's today hear it. The panel, the drawer and Home's today write the name
+ * themselves, so their chunks hold none of this file (gcal-10's size ruling);
+ * liveEvent.test.ts holds them equal.
+ */
+export const CALENDAR_CHANGED_EVENT = "onecamp:calendar-changed"
+
 /** What a live message says changed. */
 export interface CalendarLive {
   event_id: string
@@ -47,9 +56,35 @@ export function showsLive(key: unknown, c: CalendarLive, cached?: (key: string) 
   return Array.isArray(listed) && listed.some((e: { event_uuid?: unknown; id?: unknown }) => [e?.event_uuid, e?.id].some((x) => typeof x === "string" && seriesIdOf(x) === c.event_id))
 }
 
+// Who else hears a burst as it is read again: the range hook, for the months it
+// keeps off screen (a list with no reader on screen isn't read again here).
+const hearers = new Set<(these: CalendarLive[]) => void>()
+
+/** Hears each burst of live changes as it is read again; answers the way to stop hearing. */
+export function onCalendarLive(hear: (these: CalendarLive[]) => void): () => void {
+  hearers.add(hear)
+  return () => void hearers.delete(hear)
+}
+
+/** Every list of events, whenever: a change whose window isn't known here. */
+const ANYWHERE: CalendarLive = { event_id: "", from: -Infinity, to: Infinity }
+
+/**
+ * Events changed outside the calendar's own mutate (the event panel's save, an
+ * import): read again as a live burst is, never blanked (no data is given), and
+ * the months kept off screen are marked, read when next shown. Those two reach
+ * it through CALENDAR_CHANGED_EVENT, which useCalendarLive hears.
+ */
+export function eventsChanged(these: CalendarLive[] = [ANYWHERE]): void {
+  void appMutate((key) => these.some((c) => showsLive(key, c, cachedData)))
+  for (const hear of hearers) hear(these)
+}
+
 /**
  * While mounted, reads again what live changes touch, once for a burst (the
- * messages of the next waitMs go with the first).
+ * messages of the next waitMs go with the first), and tells onCalendarLive's
+ * hearers at that moment, both through eventsChanged. A change made outside the
+ * calendar (CALENDAR_CHANGED_EVENT) goes through eventsChanged at once.
  */
 export function useCalendarLive(waitMs = 300) {
   useEffect(() => {
@@ -63,12 +98,15 @@ export function useCalendarLive(waitMs = 300) {
         const these = waiting
         waiting = []
         timer = undefined
-        void appMutate((key) => these.some((c) => showsLive(key, c, cachedData)))
+        eventsChanged(these)
       }, waitMs)
     }
+    const changed = () => eventsChanged()
     window.addEventListener(CALENDAR_LIVE_EVENT, heard)
+    window.addEventListener(CALENDAR_CHANGED_EVENT, changed)
     return () => {
       window.removeEventListener(CALENDAR_LIVE_EVENT, heard)
+      window.removeEventListener(CALENDAR_CHANGED_EVENT, changed)
       if (timer) clearTimeout(timer)
     }
   }, [waitMs])

@@ -14,6 +14,7 @@ import { Loader2 } from "@/lib/icons"
 import { AgentAvatar } from "@/components/ui/graphics/PrincipalAvatar"
 import { DetailsSection } from "@/components/channel/details/detailsParts"
 import { toast } from "@/hooks/use-toast"
+import { useConfirm } from "@/hooks/useConfirm"
 import {
   getChannelAITeammates,
   setChannelAITeammate,
@@ -28,6 +29,7 @@ export default function ChannelAITeammates({ channelId }: ChannelAITeammatesProp
   const [options, setOptions] = React.useState<ChannelAgentOption[]>([])
   const [loading, setLoading] = React.useState(true)
   const [busy, setBusy] = React.useState<Record<string, boolean>>({})
+  const confirm = useConfirm()
 
   React.useEffect(() => {
     if (!channelId) return
@@ -48,7 +50,7 @@ export default function ChannelAITeammates({ channelId }: ChannelAITeammatesProp
     }
   }, [channelId])
 
-  const handleToggle = async (opt: ChannelAgentOption, next: boolean) => {
+  const save = async (opt: ChannelAgentOption, next: boolean) => {
     if (busy[opt.id]) return
     setBusy((b) => ({ ...b, [opt.id]: true }))
     // Optimistic.
@@ -58,12 +60,14 @@ export default function ChannelAITeammates({ channelId }: ChannelAITeammatesProp
       toast({
         title: next ? `${opt.name} added` : `${opt.name} removed`,
         description: next
-          ? "It now replies to @mentions in this channel."
+          ? opt.global
+            ? "It now replies to @mentions in this channel only."
+            : "It now replies to @mentions in this channel."
           : "It no longer replies in this channel.",
       })
     } catch (e) {
-      // Revert on failure.
-      setOptions((prev) => prev.map((o) => (o.id === opt.id ? { ...o, in_channel: !next } : o)))
+      // Revert on failure: the whole row as it was, its reach everywhere too.
+      setOptions((prev) => prev.map((o) => (o.id === opt.id ? opt : o)))
       toast({
         title: next ? `Couldn't add ${opt.name} to this channel` : `Couldn't take ${opt.name} out of this channel`,
         description: apiErrorMessage(e, "Try again in a moment."),
@@ -72,6 +76,21 @@ export default function ChannelAITeammates({ channelId }: ChannelAITeammatesProp
     } finally {
       setBusy((b) => ({ ...b, [opt.id]: false }))
     }
+  }
+
+  // An agent that replies everywhere already answers here, and adding it to a
+  // channel narrows it to the channels it's added to (agentService). So its
+  // switch asks first, for everyone in every other channel; Cancel leaves it
+  // replying everywhere (UX review A12).
+  const handleToggle = (opt: ChannelAgentOption, next: boolean) => {
+    if (!(opt.global && next)) return void save(opt, next)
+    confirm({
+      title: "Reply only in this channel?",
+      description: `${opt.name} replies to @mentions in every channel now. Turned on here, it replies only in this channel, and stops replying in the others for everyone.`,
+      confirmText: "This channel only",
+      cancelText: "Keep it everywhere",
+      onConfirm: () => save(opt, next),
+    })
   }
 
   if (loading) {

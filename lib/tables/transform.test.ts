@@ -9,7 +9,7 @@ vi.mock("@/services/tableService", async (orig) => ({ ...(await orig<typeof impo
 
 import { OWN_ERRORS } from "@/lib/axiosInstance"
 import { rulesToSpec } from "@/lib/tables/query"
-import { stepFields, stepKindsText, transformRows, viewNamed } from "@/lib/tables/transform"
+import { stepFields, stepKindsText, stepRefusal, transformRows, viewNamed } from "@/lib/tables/transform"
 import type { ViewRows } from "@/lib/tables/viewRows"
 
 const field = (id: string, type: TableField["type"], config: object = {}): TableField => ({ id, table_id: "t", name: id, type, config: JSON.stringify(config), position: 0 })
@@ -61,5 +61,27 @@ describe("a step over a view's rows (G2b, POST /tables/{id}/rows/transform)", ()
     expect(stepFields(more).map((f) => f.id)).toEqual(["name", "u", "l"])
     // Those kinds in words, as the field menu names them (a name in capitals kept so).
     expect(stepKindsText()).toBe("text, long text, URL, email and phone")
+  })
+})
+
+// CR-617 F2: a step the server refuses by a table's edit rule (403 with
+// locked: Replace all, or a trim, dedupe or split, reached a cell a rule locks
+// for its writer) is told in the rule's own words; a viewer's refusal (403 with
+// read_only) says they may only view the table; anything else, as ever.
+describe("a step the server refuses", () => {
+  const WHY = 'The "Stage" column is locked: only the people chosen for it edit it. The table\'s owner or an admin can change that.'
+
+  it("by an edit rule, in the rule's words, never that the reader may only view", () => {
+    expect(stepRefusal({ response: { status: 403, data: { msg: WHY, locked: true } } })).toBe(WHY)
+  })
+
+  it("for a reader who may only view the table, says so", () => {
+    expect(stepRefusal({ response: { status: 403, data: { msg: "You can view this table. Its owner chooses who edits it.", read_only: true } } })).toBe(
+      "You can view this table, not change it",
+    )
+  })
+
+  it("for anything else, in the server's words", () => {
+    expect(stepRefusal({ response: { status: 400, data: { msg: "That pattern isn't one the search reads." } } })).toBe("That pattern isn't one the search reads.")
   })
 })

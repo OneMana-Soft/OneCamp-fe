@@ -3,7 +3,8 @@
 import { FEATURE_AI, useFeature } from "@/hooks/useClientConfig";
 import { displayNameOf } from "@/lib/personName"
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { goBack } from "@/lib/navigation/back";
 import { PreJoin } from "@/components/livekit/PreJoin";
 import { JoinByCode } from "@/components/livekit/JoinByCode";
 import { joinLanguage } from "@/components/livekit/callState";
@@ -24,6 +25,7 @@ import { Loader2 } from "@/lib/icons";
  */
 export default function InstantMeetingPage() {
     const router = useRouter();
+    const pathname = usePathname();
     const [starting, setStarting] = useState(false);
     const [startError, setStartError] = useState<string | undefined>();
 
@@ -48,10 +50,8 @@ export default function InstantMeetingPage() {
         }
     };
 
-    const handleCancel = () => {
-        if (window.history.length > 1) router.back();
-        else router.push("/app/home");
-    };
+    // Back in the app, or up to Home when this is where they came in (lib/navigation/back): never out of the app.
+    const handleCancel = () => goBack(router, pathname ?? "");
 
     return (
         <div className="relative">

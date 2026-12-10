@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 
 import { ReportInsights } from "@/components/reports/ReportInsights"
@@ -43,8 +43,22 @@ const insights: Insights = {
 }
 const weeks = ["2026-09-21", "2026-09-28", "2026-10-05"]
 const now = Date.parse("2026-10-08T12:00:00Z")
+// The control chart's scatter comes the first time one shows (components/charts/scatterPart).
+const scatterDrawn = (container: HTMLElement) => waitFor(() => expect(container.querySelector("[data-scatter-chart]")).not.toBeNull())
 
 describe("ReportInsights", () => {
+  // First, in a module graph of its own: once a scatter's code has come, every later one draws at once.
+  it("keeps the control chart's room while its scatter's code comes, then draws the scatter there", async () => {
+    vi.resetModules()
+    const { ReportInsights: Fresh } = await import("@/components/reports/ReportInsights")
+    const { container } = render(<Fresh insights={insights} weeks={weeks} now={now} />)
+    expect(container.querySelector("[data-chart-room]")?.getAttribute("aria-busy")).toBe("true")
+    expect(screen.getAllByRole("definition")[0].textContent).toBe("30 h")
+    await scatterDrawn(container)
+    expect(container.querySelector("[data-chart-room]")).toBeNull()
+    expect(container.querySelectorAll("[data-scatter-point]")).toHaveLength(2)
+  })
+
   it("gives cycle, lead and triage time and the age of open work as medians, each with its 85th percentile", () => {
     render(<ReportInsights insights={insights} weeks={weeks} now={now} />)
     const tiles = screen.getAllByRole("definition").map((d) => d.textContent)
@@ -60,8 +74,9 @@ describe("ReportInsights", () => {
     ])
   })
 
-  it("plots each task done by its cycle time, or its lead time, against the median and 85th percentile", () => {
+  it("plots each task done by its cycle time, or its lead time, against the median and 85th percentile", async () => {
     const { container } = render(<ReportInsights insights={insights} weeks={weeks} now={now} />)
+    await scatterDrawn(container)
     // Cycle: the task never started has none, so two dots.
     expect(container.querySelectorAll("[data-scatter-point]")).toHaveLength(2)
     expect(screen.getByText("Median 30 h")).toBeTruthy()
@@ -73,8 +88,9 @@ describe("ReportInsights", () => {
     expect(screen.getByRole("link", { name: "Open task" }).getAttribute("href")).toMatch(/^\/app\/task\/t[123]$/)
   })
 
-  it("dates a dot's tip the way the axis under it and the rest of the app write a day, not by the browser's locale", () => {
+  it("dates a dot's tip the way the axis under it and the rest of the app write a day, not by the browser's locale", async () => {
     const { container } = render(<ReportInsights insights={insights} weeks={weeks} now={now} />)
+    await scatterDrawn(container)
     const details = [...container.querySelectorAll("[data-scatter-point] circle:last-child")].map((dot) => {
       fireEvent.click(dot)
       return within(screen.getByRole("tooltip")).getByText(/ · done /).textContent
@@ -93,8 +109,9 @@ describe("ReportInsights", () => {
     expect((container.querySelector('[data-in-status="todo"] [role=img] > div') as HTMLElement).style.width).toBe("50%")
   })
 
-  it("slices by project, person, priority or type, and a slice picked shows its own numbers and dots", () => {
+  it("slices by project, person, priority or type, and a slice picked shows its own numbers and dots", async () => {
     const { container } = render(<ReportInsights insights={insights} weeks={weeks} now={now} />)
+    await scatterDrawn(container)
     const table = () => container.querySelector("[data-insight-slices]") as HTMLElement
     // The busiest first.
     expect([...table().querySelectorAll("tbody th")].map((th) => th.textContent)).toEqual(["Q4 launch", "Website"])
@@ -109,10 +126,10 @@ describe("ReportInsights", () => {
     expect(container.querySelectorAll('[data-scatter-point="muted"]')).toHaveLength(0)
   })
 
-  it("names the work with nobody on it, and says so when a span holds nothing to measure", () => {
+  it("names the work with nobody on it, and says so when a span holds nothing to measure", async () => {
     const empty: Insights = { cycle: none, lead: none, triage: none, age: none, in_status: insights.in_status.map((s) => ({ ...s, ...none })), points: [], points_capped: false, slices: [] }
     render(<ReportInsights insights={empty} weeks={weeks} now={now} />)
-    expect(screen.getByText("No task was started and done in these weeks.")).toBeTruthy()
+    expect(await screen.findByText("No task was started and done in these weeks.")).toBeTruthy()
     expect(screen.getByText("No task done in these weeks spent time at a step.")).toBeTruthy()
     expect(screen.getByText("Nothing done or open to slice in these weeks.")).toBeTruthy()
     expect(screen.getAllByText("None")).toHaveLength(4)

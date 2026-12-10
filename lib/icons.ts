@@ -59,7 +59,7 @@ export type { LucideIcon } from "lucide-react";
 // connect/workflows:
 // connect/integrations:
 // connect/apps-webhooks:
-export { LogIn } from "lucide-react";
+export { LogIn, RotateCw, FileJson, ListChecks } from "lucide-react";
 
 // v3 admin slice: ai (AI & agents, agents and skills, assistants).
 export { CircleSlash } from "lucide-react"; // Cpu: with the chat icons

@@ -21,7 +21,9 @@ vi.mock("@/hooks/useFetch", () => ({
   useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "me", user_full_name: "Sam Rivera" } } }),
 }))
 vi.mock("@/hooks/useClientConfig", () => ({ useFeature: () => false, FEATURE_AI: "ai" }))
-vi.mock("@/hooks/useProjectsOverview", () => ({ useProjectsOverview: () => ({ projects: [] }) }))
+// The reader's projects, as a test sets them (a read that failed: nothing read, the failure, its retry).
+const projectsRead = vi.hoisted(() => ({ current: { projects: [] } as { projects?: unknown[]; isError?: unknown; mutate?: () => void } }))
+vi.mock("@/hooks/useProjectsOverview", () => ({ useProjectsOverview: () => projectsRead.current }))
 vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => ({ src: undefined }) }))
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: false, isDesktop: true }) }))
 
@@ -300,5 +302,35 @@ describe("a goal's dates", () => {
     expect(container.ownerDocument.querySelector("input[type=date]")).toBeNull()
     expect(screen.getByRole("button", { name: /^Due: / })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Starts: none" })).toBeTruthy()
+  })
+})
+
+// UX review A27 (CODE-REVIEWER-888 item 6 triage): with the projects unread, "Add a project" said "No project by that
+// name.", as if the reader had none. It says the failure, with Try again, and its no-match copy once they are read.
+describe("a new goal's project picker", () => {
+  afterEach(() => {
+    projectsRead.current = { projects: [] }
+  })
+  const openPicker = async () => {
+    const { GoalDialog } = await import("@/components/goals/GoalDialog")
+    render(<GoalDialog goals={[]} onClose={() => {}} onSaved={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add a project" }))
+  }
+
+  it("says the projects didn't load, with Try again, never 'No project by that name.'", async () => {
+    const mutate = vi.fn()
+    projectsRead.current = { projects: undefined, isError: new Error("Request failed with status code 500"), mutate }
+    await openPicker()
+    expect(await screen.findByText("Couldn't load your projects")).toBeTruthy()
+    expect(screen.queryByText("No project by that name.")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mutate).toHaveBeenCalledTimes(1)
+  })
+
+  it("says no project matches once they are read", async () => {
+    projectsRead.current = { projects: [], isError: undefined, mutate: vi.fn() }
+    await openPicker()
+    expect(await screen.findByText("No project by that name.")).toBeTruthy()
+    expect(screen.queryByText("Couldn't load your projects")).toBeNull()
   })
 })

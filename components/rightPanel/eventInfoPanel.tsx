@@ -67,6 +67,10 @@ import { deletedTitle, offerUndo, restoreBy } from "@/services/restoreService";
 import { useAppRouter } from "@/lib/navigation/appRouter";
 import type { CallToDelete } from "@/components/recording/callArtefactList";
 
+// lib/calendar/liveEvent's CALENDAR_CHANGED_EVENT, written here so the panel's chunk holds none of the calendar's
+// cache code (MAIN size ruling, gcal-10; liveEvent.test.ts holds the two equal, eventListsGuard.test.ts the import out).
+const CALENDAR_CHANGED = "onecamp:calendar-changed";
+
 // Google's G, shown only on its events: a chunk of its own, off the event page's first load.
 const GoogleMark = lazyPiece(() => import("@/components/ui/graphics/GoogleMark").then((m) => ({ default: m.GoogleMark })));
 const EventRecordings = lazyPiece(() => import("@/components/calendar/eventRecordings").then((m) => ({ default: m.EventRecordings })));
@@ -131,7 +135,7 @@ export default function EventInfoPanel({ eventUUID, onClose, editRequest }: Even
     const callActions = useEventCallActions(eventUUID, () => mutate());
     // The lobby switch as asked, until the event read again says so (meet-02).
     const [skipAsked, setSkipAsked] = useState<boolean | null>(null);
-    const { cache, mutate: globalMutate } = useSWRConfig();
+    const { cache } = useSWRConfig();
     const listed = React.useMemo(() => listedCopy(cache, eventUUID), [cache, eventUUID]);
     const gone = isUnavailable(isError);
     const found = eventRes?.data ?? (gone ? undefined : listed);
@@ -337,13 +341,10 @@ export default function EventInfoPanel({ eventUUID, onClose, editRequest }: Even
     const saveDraft = () => (draft && was ? saveChange(draft, was) : undefined);
     const handleClose = close;
 
-    // Every list of events on screen asks again: the calendar's ranges and Home's today.
+    // Every list of events asks again: the calendar's ranges and Home's today, the months kept off screen when shown.
+    // Told by a window event: an open calendar reads again through liveEvent's eventsChanged, Home's today its own.
     function refreshLists() {
-        void globalMutate(
-            (key) => typeof key === 'string' && key.startsWith(GetEndpointUrl.GoogleCalendarEvents),
-            undefined,
-            { revalidate: true }
-        );
+        window.dispatchEvent(new Event(CALENDAR_CHANGED));
     }
 
     // refreshEvents re-pulls the event and the calendar after a mutation (reschedule, etc.).
@@ -914,7 +915,8 @@ function EventPanelFrame({ inPanel, actions, footer, children }: { inPanel: bool
             ) : actions ? (
                 <div className="flex h-12 shrink-0 items-center justify-end gap-1 border-b border-border/60 px-3">{actions}</div>
             ) : null}
-            <ScrollArea className="min-h-0 flex-1">
+            {/* Block: Radix's display:table grew past the edge. */}
+            <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
                 <div className="px-6 pb-8 pt-5">{children}</div>
             </ScrollArea>
             {/* Pinned at the foot, a hairline above, however long the notes run:

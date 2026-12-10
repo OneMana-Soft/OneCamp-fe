@@ -3,7 +3,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import { defaultRangeExtractor, Range, useVirtualizer } from '@tanstack/react-virtual'
 import deepEqual from 'fast-deep-equal'
-import Image from 'next/image'
 
 import { useAddFrequentlyUsedReaction, useFrequentlyUsedReactions } from '@/hooks/reactions/useFrequentlyUsedReactions'
 import { useReactionsData } from '@/hooks/reactions/useReactionsData'
@@ -18,7 +17,10 @@ import {formatReactionData} from "@/lib/utils/reaction/formatReaction";
 import {notEmpty} from "@/lib/utils/validation/notEmpty";
 import {cn} from "@/lib/utils/helpers/cn";
 import {isStandardReaction} from "@/lib/utils/reaction/checker";
+import type { Get } from "@/lib/emoji/customEmoji"
 import {Input} from "@/components/ui/input";
+import Link from "next/link";
+import {Plus} from "@/lib/icons";
 
 
 const COLUMNS = 9
@@ -37,6 +39,12 @@ type RowType =
       type: 'reactions'
       size: number
       reactions: (StandardReaction | SyncCustomReaction)[]
+    }
+  // The Custom group's foot, for a reader who may add one (chat B25b): one
+  // cell the arrows reach like any other, Enter following its link.
+  | {
+      type: 'add'
+      size: number
     }
 
 function isReactionRow(
@@ -60,15 +68,18 @@ function isDownMove(e: React.KeyboardEvent) {
 
 interface DesktopReactionPickerProps {
   showCustomReactions?: boolean
+  /** Reads the workspace's own emoji for the Custom group (the API's get, from the code that loaded this). */
+  customFrom?: Get
   onReactionSelect: (reaction: StandardReaction | SyncCustomReaction) => void
 }
 
-export function DesktopReactionPicker({ showCustomReactions, onReactionSelect }: DesktopReactionPickerProps) {
+export function DesktopReactionPicker({ showCustomReactions, customFrom, onReactionSelect }: DesktopReactionPickerProps) {
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const scrollAreaRef = useRef<HTMLDivElement>(null)
   const activeStickyRowIndexRef = useRef<number>(0)
-  const reactionsData = useReactionsData()
+  const reactionsData = useReactionsData(showCustomReactions ? customFrom : undefined)
+  const mayAddCustom = !!showCustomReactions && !!reactionsData?.mayAddCustom
   const { addReactionIdToFrequents } = useAddFrequentlyUsedReaction()
   const { frequentlyUsedReactions } = useFrequentlyUsedReactions({ hideCustomReactions: !showCustomReactions })
   const activePositionRef = useRef(START_POSITION)
@@ -87,6 +98,7 @@ export function DesktopReactionPicker({ showCustomReactions, onReactionSelect }:
       // If we are searching, only show the `search` category
       if (query) return categoryId === 'frequent' ? { id: 'search', reactions: reactionSearchResults } : undefined
       if (categoryId === 'frequent') return { id: 'frequent', reactions: frequentlyUsedReactions }
+      if (categoryId === 'custom' && !showCustomReactions) return undefined
 
       const reactions = reactionsData?.categories
         .find((category) => category.id === categoryId)
@@ -104,13 +116,15 @@ export function DesktopReactionPicker({ showCustomReactions, onReactionSelect }:
     })
       .filter(notEmpty)
       // A search that finds nothing has no heading either: it says so instead (SD-BUG-4).
-      .filter(({ reactions }) => reactions.length > 0)
+      // The Custom group stays for a reader who may add one, for its way to.
+      .filter(({ id, reactions }) => reactions.length > 0 || (id === 'custom' && mayAddCustom))
 
     const rows = categories.reduce<RowType[]>((acc, { id, reactions }) => {
       acc.push({ type: 'header', id, size: HEADER_HEIGHT })
       for (let i = 0; i < reactions.length; i += COLUMNS) {
         acc.push({ type: 'reactions', reactions: reactions.slice(i, i + COLUMNS), size: REACTION_SIZE })
       }
+      if (id === 'custom' && mayAddCustom) acc.push({ type: 'add', size: REACTION_SIZE })
 
       return acc
     }, [])
@@ -123,10 +137,12 @@ export function DesktopReactionPicker({ showCustomReactions, onReactionSelect }:
     return { categories, rows, stickyRowIndexes }
   }, [
     query,
+    showCustomReactions,
     reactionSearchResults,
     frequentlyUsedReactions,
     reactionsData?.categories,
-    reactionsData?.reactions
+    reactionsData?.reactions,
+    mayAddCustom
   ])
 
   useEffect(() => {
@@ -192,6 +208,10 @@ export function DesktopReactionPicker({ showCustomReactions, onReactionSelect }:
 
       // Nothing to pick: a search that found nothing has no rows.
       if (!row || row.type === 'header') return
+      if (row.type === 'add') {
+        scrollAreaRef.current?.querySelector<HTMLElement>('[data-add-emoji]')?.click()
+        return
+      }
 
       handleReactionSelect(row.reactions[activePositionRef.current.column])
       return
@@ -362,20 +382,43 @@ export function DesktopReactionPicker({ showCustomReactions, onReactionSelect }:
                       ) : (
                         (() => {
                           const custom = reaction as SyncCustomReaction
+                          // A workspace's own emoji (chat B25b): its picture comes from this workspace's
+                          // server behind the member's session, which the image optimiser doesn't have.
                           return (
-                            <Image
-                              className='h-5 w-5 object-contain'
-                              src={custom.file_url || '/file.svg'}
-                              alt={custom.name}
-                              width={20}
-                              height={20}
-                            />
+                            // eslint-disable-next-line @next/next/no-img-element -- served by this workspace's server, behind its session
+                            <img className='h-5 w-5 object-contain' src={custom.file_url} alt={custom.name} width={20} height={20} loading='lazy' />
                           )
                         })()
                       )}
                     </button>
                   ))}
                 </div>
+              )
+            }
+
+            if (rowData.type === 'add') {
+              return (
+                <Link
+                  key={virtualRow.index}
+                  href='/app/settings/emoji'
+                  data-add-emoji=''
+                  data-row={virtualRow.index}
+                  data-column={0}
+                  tabIndex={-1}
+                  className='flex items-center gap-2 rounded-md px-1.5 text-ui text-ink-2 hover:bg-press hover:text-ink'
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: `${virtualRow.size}px`,
+                    transform: `translateY(${virtualRow.start}px)`,
+                    backgroundColor: `var(--active-position-${virtualRow.index}-0)`
+                  }}
+                >
+                  <Plus className='size-4 text-ink-3' aria-hidden='true' />
+                  Add emoji
+                </Link>
               )
             }
 

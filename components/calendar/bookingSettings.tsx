@@ -15,12 +15,16 @@ import { cn } from "@/lib/utils/helpers/cn"
 import { RESOURCE_ROW, ResourceListEmpty, ResourceListSkeleton } from "@/components/dialog/resourceListParts"
 import { lazyView } from "@/lib/lazy/lazyView"
 import { useFetch } from "@/hooks/useFetch"
+import { useMyId } from "@/hooks/useMyId"
 import { usePost } from "@/hooks/usePost"
 import { useToast } from "@/hooks/use-toast"
 import { useConfirm } from "@/hooks/useConfirm"
 import { CalendarGet, CalendarPost } from "@/services/endpoints/calendar"
-import { bookingPageUrl } from "@/services/bookingService"
+import { bookingPageUrl, type BookingQuestion } from "@/services/bookingService"
 import type { WorkingHours } from "@/lib/calendar/availability"
+import type { BookingHost, TeamMode } from "@/lib/booking/team"
+import { BookingHosting } from "@/components/calendar/bookingHosting"
+import { ErrorState } from "@/components/ui/error-state"
 
 export interface BookingPage {
   id?: string
@@ -35,6 +39,12 @@ export interface BookingPage {
   active: boolean
   /** Its bookings still to come (the server's count; absent from an older one). */
   upcoming_bookings?: number
+  /** What its booking form asks, in order (gcal-7 H3; absent from an older server). */
+  questions?: BookingQuestion[]
+  /** Yours alone, or hosted with members (gcal-7 H4; absent from an older server: solo). */
+  team_mode?: TeamMode
+  /** Who hosts it with you, the owner never among them. */
+  hosts?: BookingHost[]
 }
 
 /**
@@ -59,8 +69,10 @@ const warmEditor = () => void Editor.prefetch()
 type Editing = BookingPage | "new" | null
 
 export function BookingSettings() {
-  const { data, isLoading, mutate } = useFetch<{ data: BookingPage[] }>(CalendarGet.GetBookingPages)
+  const { data, isLoading, isError, mutate } = useFetch<{ data: BookingPage[] }>(CalendarGet.GetBookingPages)
   const [editing, setEditing] = React.useState<Editing>(null)
+  // Kept out of their own page's hosts; the shell has fetched it.
+  const me = useMyId()
   const pages = data?.data ?? []
 
   return (
@@ -91,6 +103,7 @@ export function BookingSettings() {
             render={(m) => (
               <m.BookingEditor
                 page={editing === "new" ? null : editing}
+                ownerId={me}
                 onCancel={() => setEditing(null)}
                 onSaved={async () => {
                   await mutate()
@@ -100,14 +113,17 @@ export function BookingSettings() {
             )}
           />
         ) : (
-          <PageList pages={pages} loading={isLoading} onEdit={setEditing} onChanged={() => void mutate()} />
+          <>
+            <BookingHosting />
+            <PageList pages={pages} loading={isLoading} failed={!!isError && !data} onEdit={setEditing} onChanged={() => void mutate()} />
+          </>
         )}
       </div>
     </div>
   )
 }
 
-function PageList({ pages, loading, onEdit, onChanged }: { pages: BookingPage[]; loading: boolean; onEdit: (p: BookingPage | "new") => void; onChanged: () => void }) {
+function PageList({ pages, loading, failed, onEdit, onChanged }: { pages: BookingPage[]; loading: boolean; failed: boolean; onEdit: (p: BookingPage | "new") => void; onChanged: () => void }) {
   const { makeRequest, isSubmitting } = usePost()
   const { toast } = useToast()
   const confirm = useConfirm()
@@ -147,6 +163,9 @@ function PageList({ pages, loading, onEdit, onChanged }: { pages: BookingPage[];
       <section className="rounded-[16px] bg-sheet p-2 shadow-e1 ring-1 ring-line" data-booking-list="">
         {loading ? (
           <ResourceListSkeleton label="Loading booking pages" rows={2} />
+        ) : failed ? (
+          // A failed read is said as one, with Try again: "No booking pages yet" told a host with five live pages they had none.
+          <ErrorState compact subject="your booking pages" onRetry={onChanged} />
         ) : pages.length === 0 ? (
           <div className="py-6">
             <ResourceListEmpty icon={Link2} title="No booking pages yet" description="Make one for intro calls, office hours or interviews." />

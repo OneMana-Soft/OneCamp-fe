@@ -24,6 +24,7 @@ export const GO_KEYS: { key: string; to: string; label: string }[] = [
   { key: "t", to: app_my_task_path, label: "My tasks" },
   // A kept alias: G A opened Activity, which is Inbox now (design v3, N1).
   { key: "a", to: app_inbox_path, label: "Inbox" },
+  { key: "f", to: `${app_inbox_path}?tab=threads`, label: "Threads" },
   { key: "e", to: app_mail_path, label: "Mail" },
   { key: "l", to: app_later_path, label: "Later" },
   { key: "d", to: app_doc_path, label: "Docs" },

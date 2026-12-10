@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, type ComponentType } from "react"
+import { useMemo, type ComponentType, type ReactNode } from "react"
 import { useDispatch, useStore } from "react-redux"
 import type { UnknownAction } from "@reduxjs/toolkit"
 import { useSWRConfig } from "swr"
@@ -12,10 +12,11 @@ import { LoadFailureState } from "@/components/ui/load-failure-state"
 import { useScheduleMessage } from "@/hooks/useScheduledMessages"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
 import { useToast } from "@/hooks/use-toast"
-import { useComposeOnArrival } from "@/hooks/useComposeOnArrival"
 import { useStableCallback } from "@/hooks/useStableCallback"
 import { useInSplitPane } from "@/hooks/useLinkTarget"
 import { useConversationMissing } from "@/hooks/useConversationMissing"
+import { useOpeningPageAhead } from "@/hooks/useConversation"
+import { useWarmNext } from "@/lib/conversation/warmNextAtIdle"
 import { removeEmptyPTags } from "@/lib/utils/removeEmptyPTags"
 import { NOT_SENT_TOAST, type Draft } from "@/lib/chat/unsentMessage"
 import { newLocalId } from "@/lib/chat/pendingSend"
@@ -51,11 +52,15 @@ export interface ConversationKind<M, P extends object, R> {
     /** The conversation's own id: the channel's, the other person's, the group's. */
     id: string
     /** The missing state's words, and where its Back goes. */
-    missing: { noun: string; back: { label: string; href: string }; noAccessDetail?: string }
+    missing: { noun: string; back: { label: string; href: string }; noAccessDetail?: string; goneDetail?: string }
     /** The newest page's key, refetched once a send lands. */
     latestKey: string
-    /** The address's parameter when a message was opened by its link. */
-    linkParam: "postId" | "messageId"
+    /**
+     * The address's parameter when a message was opened by its link: a send
+     * from there goes quietly, as the latest aren't loaded. Null for a kind
+     * whose send there goes into its list as any other (a group's).
+     */
+    linkParam: "postId" | "messageId" | null
     /** The send in flight (components/views/usePendingSend), but for what follows a send. */
     pending: Omit<PendingSendConfig<M, P, R>, "onSent">
     /** The message box's draft, read when sending, and the action that empties it. */
@@ -67,10 +72,16 @@ export interface ConversationKind<M, P extends object, R> {
     sending: (localId: string, send: SendBody & { draft: MessageInputState; self: UserProfileDataInterface }) => M
     /** Whether the person signed in has a message among those held. */
     hasMine: (state: RootState, self: string) => boolean
-    /** Send later's kind and target (hooks/useScheduledMessages). */
-    schedule: { kind: ScheduleKind; target: string }
+    /** Send later's kind and target (hooks/useScheduledMessages); null while it can't be scheduled (a group the server hasn't made). */
+    schedule: { kind: ScheduleKind; target: string } | null
+    /** Set for a group made here that the server hasn't made yet (its first message hasn't gone): no page of it is asked for ahead. */
+    notOnServer?: boolean
     /** Once a message is in the list, it is followed to the end. */
     afterSend: UnknownAction
+    /** What else a landed send changes (a DM's or group's place in the messages list), before its latest page is refetched. */
+    sent?: (message: M, res: R | undefined, at: { self?: UserProfileDataInterface; state: RootState }) => UnknownAction[]
+    /** Set when nobody here may write to it (a DM with someone outside the workspace): shown in place of its pages, and nothing is sent. */
+    closed?: ReactNode
     /** The kind's pages on a computer and a phone: components declared once, never made per render. */
     pages: { computer: ComponentType<ConversationPageProps>; phone: ComponentType<ConversationPageProps> }
 }
@@ -81,9 +92,10 @@ const EMPTY: MessageInputState = { inputTextHTML: "", filesUploaded: [], filePre
  * A conversation's body (chat A1 step 2, the channel's first): its missing
  * state, the send in flight and send later, the first message's
  * celebration, and the kind's page on a computer or a phone. A kind supplies
- * only what is its own (ConversationKind).
+ * only what is its own (ConversationKind). focusComposer: the message box
+ * takes the cursor (a channel a new member lands in, ChannelConversation).
  */
-export function ConversationBody<M, P extends object, R>({ kind }: { kind: ConversationKind<M, P, R> }) {
+export function ConversationBody<M, P extends object, R>({ kind, focusComposer = false }: { kind: ConversationKind<M, P, R>; focusComposer?: boolean }) {
     const { id, latestKey } = kind
     const scheduleMessage = useScheduleMessage()
     const { toast } = useToast()
@@ -93,16 +105,22 @@ export function ConversationBody<M, P extends object, R>({ kind }: { kind: Conve
     const inPane = useInSplitPane()
     const { cache } = useSWRConfig()
     const { missing, retry, retrying } = useConversationMissing(kind.kind, id)
+    // Its first page asked for beside that read, not after it (fluid-03): a
+    // channel's, a DM's and a group's alike, as each opens on this body.
+    useOpeningPageAhead(kind.kind, kind.notOnServer ? "" : id)
     const selfProfile = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
     const { isMobile, isDesktop } = useMedia()
-    // A new member lands here with the message box ready (lib/landing.ts).
-    const focusComposer = useComposeOnArrival(id)
+    // The conversations likely next, read ahead on the pointer's notice and at idle (fluid-03).
+    useWarmNext(kind.kind, id, selfProfile.data?.data?.user_uuid, !isMobile)
 
     // A message is in the conversation the moment Send is pressed (lib/chat/pendingSend).
     const { send, actions } = usePendingSend<M, P, R>({
         ...kind.pending,
         // The cached latest page has it next time the conversation opens.
-        onSent: () => void appMutate(latestKey),
+        onSent: (message, res) => {
+            for (const action of kind.sent?.(message, res, { self: selfProfile.data?.data, state: store.getState() }) ?? []) dispatch(action)
+            void appMutate(latestKey)
+        },
     })
 
     const sendBody = (draft: MessageInputState, latestContent?: string): SendBody | null => {
@@ -118,7 +136,7 @@ export function ConversationBody<M, P extends object, R>({ kind }: { kind: Conve
     // Send later: the same body Send would post, handed to the scheduler.
     const handleSchedule = useStableCallback(async (latestContent: string | undefined, at: Date) => {
         const body = sendBody(kind.draftOf(store.getState()) || EMPTY, latestContent)
-        if (!body) return false
+        if (!body || kind.closed || !kind.schedule) return false
         const ok = await scheduleMessage(kind.schedule.kind, kind.bodyOf(body) as Record<string, unknown>, at)
         if (ok) dispatch(kind.clearDraft)
         return ok
@@ -131,13 +149,13 @@ export function ConversationBody<M, P extends object, R>({ kind }: { kind: Conve
         // the view re-rendered on every change to it while typing.
         const draft = kind.draftOf(store.getState()) || EMPTY
         const body = sendBody(draft, latestContent)
-        if (!body) return false
+        if (!body || kind.closed) return false
         dispatch(kind.clearDraft)
 
         // Parked on an older message from a link, the latest messages aren't
         // loaded, so there is nowhere to show it yet: it is sent as it is, and
         // goes back in the box if it doesn't go.
-        if (!inPane && viewingLinkedMessage(kind.linkParam)) {
+        if (!inPane && kind.linkParam && viewingLinkedMessage(kind.linkParam)) {
             const unsent: Draft = { html: body.html, files: body.files, previews: draft.filePreview, replyToUuid: body.replyToUuid, replyToAuthorName: draft.replyToAuthorName, replyToText: draft.replyToText }
             axiosInstance.post(kind.pending.endpoint, kind.bodyOf(body), SEND_QUIETLY).then(() => void appMutate(latestKey), () => {
                 dispatch(kind.pending.restore(unsent))
@@ -161,7 +179,7 @@ export function ConversationBody<M, P extends object, R>({ kind }: { kind: Conve
         return first
     })
 
-    const schedule = useMemo(() => ({ ...kind.schedule, schedule: handleSchedule }), [kind.schedule, handleSchedule])
+    const schedule = useMemo(() => (kind.schedule ? { ...kind.schedule, schedule: handleSchedule } : null), [kind.schedule, handleSchedule])
 
     if (!id) return null
 
@@ -176,9 +194,11 @@ export function ConversationBody<M, P extends object, R>({ kind }: { kind: Conve
                 retrying={retrying}
                 back={inPane ? undefined : kind.missing.back}
                 noAccessDetail={kind.missing.noAccessDetail}
+                goneDetail={kind.missing.goneDetail}
             />
         )
     }
+    if (kind.closed) return <>{kind.closed}</>
 
     const { computer: Computer, phone: Phone } = kind.pages
     return (

@@ -22,7 +22,7 @@ vi.mock("react-redux", () => ({
 let answer: SearchResult[] = []
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) => {
-    if (url.startsWith("/search/unifiedSearch/")) return { data: { data: { page: answer } }, isLoading: false }
+    if (url === "/search/unifiedSearch") return { data: { data: { page: answer } }, isLoading: false }
     return { data: { data: { user_uuid: "me", user_is_admin: false } }, isLoading: false }
   },
   useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "me" } } }),

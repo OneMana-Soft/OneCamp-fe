@@ -7,6 +7,9 @@ import { SaveDot } from "@/components/docEditor/SaveDot"
 import { OfflineNotice } from "@/components/error/OfflineNotice"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
+// The recovered edits' Dismiss asks first before any copy (recoveredEditsBanner.test); answered yes here.
+vi.mock("@/hooks/useConfirm", () => ({ useConfirm: () => (o: { onConfirm: () => unknown }) => o.onConfirm() }))
+
 afterEach(() => {
   cleanup()
   vi.useRealTimers()

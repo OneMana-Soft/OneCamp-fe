@@ -18,17 +18,19 @@ interface PageState<T> {
   page: ListPage<T> | undefined
   isLoading: boolean
   isError: boolean
+  /** The failed read's own error, for a caller that tells one failure from another (a 404's "gone"). */
+  error: unknown
   retry: () => void
 }
 
 /** One page, subscribed to its own cached answer. Renders nothing. */
-function PageLoader<T, D>({ url, index, read, onPage }: { url: string; index: number; read: (data: D) => ListPage<T>; onPage: (index: number, page: PageState<T>) => void }) {
+function PageLoader<T, D>({ url, index, cursor, read, onPage }: { url: string; index: number; cursor?: string; read: (data: D, cursor?: string) => ListPage<T>; onPage: (index: number, page: PageState<T>) => void }) {
   // The page says a failure itself (an error state, "Try again"), so the
   // read stays quiet (OWN_ERRORS).
   const { data, isLoading, isError, mutate } = useFetch<D>(url, undefined, { revalidateOnFocus: false }, OWN_ERRORS)
-  const page = React.useMemo(() => (data === undefined ? undefined : read(data)), [data, read])
+  const page = React.useMemo(() => (data === undefined ? undefined : read(data, cursor)), [data, read, cursor])
   React.useEffect(() => {
-    onPage(index, { page, isLoading, isError: !!isError, retry: () => void mutate() })
+    onPage(index, { page, isLoading, isError: !!isError, error: isError, retry: () => void mutate() })
   }, [page, isLoading, isError, mutate, index, onPage])
   return null
 }
@@ -56,11 +58,13 @@ function joinPages<T>(pages: Array<T[] | undefined>, idOf: (row: T) => string): 
  * change made to a cached page (a rename, a delete: lib/docCache) reaches the
  * list (N31). The next page is asked for with the cursor the last one gave.
  *
- * keyOf(cursor) names a page's answer; null asks for nothing. Give the hook's
+ * keyOf(cursor) names a page's answer; null asks for nothing. read(data,
+ * cursor) reads a page's answer, given the cursor that asked for it (a list
+ * read by page number works out the next one from it). Give the hook's
  * caller a React key that changes with what is listed (a scope, a sort), so a
  * new list starts from its first page.
  */
-export function usePagedList<T, D>(keyOf: (cursor?: string) => string | null, read: (data: D) => ListPage<T>, idOf: (row: T) => string) {
+export function usePagedList<T, D>(keyOf: (cursor?: string) => string | null, read: (data: D, cursor?: string) => ListPage<T>, idOf: (row: T) => string) {
   const [cursors, setCursors] = React.useState<Array<string | undefined>>([undefined])
   const [pages, setPages] = React.useState<Record<number, PageState<T>>>({})
   const onPage = React.useCallback((index: number, page: PageState<T>) => {
@@ -73,7 +77,7 @@ export function usePagedList<T, D>(keyOf: (cursor?: string) => string | null, re
 
   const loaders = cursors.map((cursor, i) => {
     const url = keyOf(cursor)
-    return url ? <PageLoader<T, D> key={`${i}:${url}`} url={url} index={i} read={read} onPage={onPage} /> : null
+    return url ? <PageLoader<T, D> key={`${i}:${url}`} url={url} index={i} cursor={cursor} read={read} onPage={onPage} /> : null
   })
 
   const ordered = cursors.map((_, i) => pages[i])
@@ -99,6 +103,8 @@ export function usePagedList<T, D>(keyOf: (cursor?: string) => string | null, re
     count: first?.page?.count,
     isLoading,
     isError,
+    /** The first page's failed read, as its error (isError says whether there is one). */
+    error: isError ? first?.error : undefined,
     retry: () => first?.retry(),
     hasMore,
     loadMore,

@@ -3,7 +3,6 @@
 import React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils/helpers/cn";
-import { normalizeChartSpec, type NormalizedChart } from "@/lib/utils/chartSpec";
 import AgentHtmlArtifact from "@/components/ai/AgentHtmlArtifact";
 import { normalizeQueryPlan, type NormalizedQueryPlan } from "@/lib/utils/queryPlanSpec";
 import { lazyPart } from "@/lib/lazy/lazyPart";
@@ -18,20 +17,27 @@ import { PieceUnavailable } from "@/lib/lazy/pieceUnavailable";
 // come says so in its own place, with Try again, instead of taking the page
 // with it.
 const BlockRoom = () => <div aria-hidden data-block-room="" className="my-2 h-40 w-full rounded-lg bg-muted/60" />;
-// A block that can't come says so in the shared failed row (lib/lazy/pieceUnavailable), in the room it keeps.
+// A block that can't come says so in the shared failed row (lib/lazy/pieceUnavailable), in the room it keeps. A column, so
+// the row takes the room's width and its words wrap, Try again in view: in a row it ran as wide as its words.
 const blockFailed = (what: string) =>
     function BlockFailed({ retry }: { retry: () => void }) {
         return (
-            <div data-block-failed="" className="my-2 flex min-h-40 w-full items-center">
+            <div data-block-failed="" className="my-2 flex min-h-40 w-full flex-col justify-center">
                 <PieceUnavailable what={`this ${what}`} retry={retry} />
             </div>
         );
     };
-const chartPart = lazyPart<{ chart: NormalizedChart }>(() => import("@/components/charts/SvgChart").then((m) => m.default), {
+// The chart's chunk reads the fence's spec too (V-1303): a page that shows AI
+// text carries no chart code until an answer has one. A spec that isn't a
+// chart draws as the plain code block the part is handed, once that code is in.
+type ChartBlockProps = { spec: string; fallback: React.ReactNode };
+const chartPart = lazyPart<ChartBlockProps>(() => import("@/components/charts/SvgChart").then((m) => m.SpecChart), {
     placeholder: BlockRoom,
     failed: blockFailed("chart"),
 });
-const planPart = lazyPart<{ plan: NormalizedQueryPlan }>(() => import("@/components/ai/AgentQueryPlan").then((m) => m.default), {
+// A plan draws its result's chart through the app's one chart loader (components/charts/svgChartPart, V-1320): the chart's
+// chunk, the same module this file's chart block loads, is asked for beside the plan's.
+const planPart = lazyPart<{ plan: NormalizedQueryPlan }>(() => Promise.all([import("@/components/ai/AgentQueryPlan"), chartPart.warm()]).then(([m]) => m.default), {
     placeholder: BlockRoom,
     failed: blockFailed("query plan"),
 });
@@ -281,15 +287,13 @@ function parseBlocks(src: string): React.ReactNode[] {
 
             // ```chart blocks carry a small JSON spec that renders as an inline
             // SVG chart. We only attempt this once the fence is CLOSED (so a
-            // still-streaming, half-written spec doesn't flash a broken chart)
-            // and the JSON normalizes to a safe, bounded chart. Anything else
-            // falls through to the plain code block below — no error, no flicker.
+            // still-streaming, half-written spec doesn't flash a broken chart).
+            // The chart's chunk draws it when the JSON normalizes to a safe,
+            // bounded chart; anything else draws as the plain code block — no error.
             if (fence[1] === "chart" && closed) {
-                const chart = normalizeChartSpec(code.join("\n"));
-                if (chart) {
-                    blocks.push(<chartPart.Part key={key++} chart={chart} />);
-                    continue;
-                }
+                const spec = code.join("\n");
+                blocks.push(<chartPart.Part key={key++} spec={spec} fallback={<CodeBlock language={fence[1]} code={spec} />} />);
+                continue;
             }
 
             // ```queryplan blocks carry the { table, plan } an agent ran to

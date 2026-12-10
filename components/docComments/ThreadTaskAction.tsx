@@ -1,8 +1,10 @@
 "use client"
 
-// A thread's task (docs C5-2): the chip to the task it became, or, for
-// someone who may resolve it, "Make a task" (the card's own button) and the
-// task dialog. Apart from ThreadCard so a doc's first load carries none of it.
+// A thread's task (docs C5-2; a table row's, gsheets-collab-02): the chip to
+// the task it became, or, for someone who may resolve it, "Make a task" (the
+// card's own button) and the task dialog, the task linking back to the thread
+// (threadLink; none where it can't, a row's thread with no table known).
+// Apart from ThreadCard so a first load carries none of it, threadLink too.
 
 import * as React from "react"
 import dynamic from "next/dynamic"
@@ -12,10 +14,11 @@ import { ListTodo } from "@/lib/icons"
 import { taskDraftFromMessage } from "@/lib/task/messageToTask"
 import { userDisplayName } from "@/lib/utils/userDisplayName"
 import type { ThreadView } from "@/components/threads/types"
+import { threadLink } from "@/components/threads/threadLink"
 
 const CreateTaskDialog = dynamic(() => import("@/components/dialog/createTaskDialog"), { ssr: false })
 
-export function ThreadTaskAction({ thread, docId, onLinked, children }: { thread: ThreadView; docId: string; onLinked(): void; children: (start: () => void) => React.ReactNode }) {
+export function ThreadTaskAction({ thread, tableId, onLinked, children }: { thread: ThreadView; tableId?: string; onLinked(): void; children: (start: () => void) => React.ReactNode }) {
   const [making, setMaking] = React.useState(false)
   if (thread.task_uuid) {
     return (
@@ -29,10 +32,13 @@ export function ThreadTaskAction({ thread, docId, onLinked, children }: { thread
       </Link>
     )
   }
+  // Drawn in a browser alone (ThreadCard loads it with ssr off), so the link has its origin.
+  const link = threadLink(window.location.origin, thread, { tableId })
+  if (!link) return null
   const first = thread.comments[0]
   const source = {
     threadID: thread.id,
-    link: typeof window !== "undefined" ? `${window.location.origin}/app/doc/${encodeURIComponent(docId)}?thread=${encodeURIComponent(thread.id)}` : "",
+    link,
     authorName: userDisplayName(first?.comment_by) || undefined,
   }
   return (

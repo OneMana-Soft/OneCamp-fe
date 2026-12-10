@@ -64,3 +64,17 @@ describe("chat history", () => {
     expect(await screen.findByText("No earlier chats")).toBeTruthy()
   })
 })
+
+// UX review A27 (CODE-REVIEWER-888 item 6): a failed read set the list to none and said "No earlier chats" under a toast.
+describe("chat history on a failed read", () => {
+  it("says the failure in place with Try again, never 'No earlier chats', and reads again", async () => {
+    list.mockRejectedValueOnce(new Error("500")).mockResolvedValue([{ id: "a", title: "Launch status", created_at: ago(0), updated_at: ago(0), message_count: 4 }])
+    render(<ChatHistoryMenu onResume={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Past conversations" }))
+    expect(await screen.findByText(/Couldn't load your earlier chats/)).toBeTruthy()
+    expect(screen.queryByText("No earlier chats")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByText("Launch status")).toBeTruthy()
+    expect(screen.queryByText(/Couldn't load your earlier chats/)).toBeNull()
+  })
+})

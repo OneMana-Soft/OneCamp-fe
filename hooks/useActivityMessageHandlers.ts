@@ -4,7 +4,7 @@ import mqttService, { msgActivityInterface } from "@/services/mqttService"
 import { appMutate } from "@/lib/swrMutate"
 import { showsEvent } from "@/lib/calendar/eventCache"
 import { inboxArrived } from "@/lib/activity/inboxArrived"
-import { recountInbox } from "@/services/unreadCache"
+import { recountInbox } from "@/lib/activity/inboxRecount"
 import { useLiveAgain } from "@/hooks/useLiveAgain"
 
 interface UseActivityMessageHandlersProps {

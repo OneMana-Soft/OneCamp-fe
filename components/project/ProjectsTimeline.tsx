@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useMemo, useRef, useState } from "react"
-import { startOfDay } from "date-fns"
+import { addDays, startOfDay } from "date-fns"
 import { OffViewChips } from "@/components/project/timeline/OffViewChips"
 import { TimelineHeader } from "@/components/project/timeline/TimelineHeader"
 import { ZoomSwitch } from "@/components/project/timeline/ZoomSwitch"
@@ -18,7 +18,7 @@ import { useStoredState } from "@/hooks/useStoredState"
 import { useTimelineView } from "@/hooks/useTimelineView"
 import { healthOf } from "@/lib/projectUpdates"
 import { progressOf, type ProjectOverview } from "@/lib/projectsOverview"
-import { DAY_WIDTH, ZOOMS, barBox, offsetOf, spanLabel, timelineRange, type Zoom } from "@/lib/timeline"
+import { DAY_WIDTH, ZOOMS, barBox, offsetOf, spanLabel, timelineRange, type Range, type Zoom } from "@/lib/timeline"
 import { cn } from "@/lib/utils/helpers/cn"
 import { HUE_CLASS } from "@/components/ui/graphics/hues"
 import { app_project_path } from "@/types/paths"
@@ -33,6 +33,12 @@ import { endOf, planSpanOf, planWords } from "@/lib/work/planOverview"
 import { PRIORITY_NAMES, priorityLevel } from "@/lib/tasks/priority"
 import { isTouchScreen } from "@/lib/ui/touchScreen"
 import { avatarSeed } from "@/lib/utils/getAvatarColor"
+import { AwayMark } from "@/components/ui/AwayMark"
+import { displayNameOf, firstNameOf } from "@/lib/personName"
+import { awayByPerson, wholeDays } from "@/lib/timeOff"
+import { andList } from "@/lib/utils/andList"
+// The workload's shape only: its fetch stays with the overview (hooks/useWorkload).
+import type { WorkloadData } from "@/lib/workload"
 
 // The diamonds come in a chunk of their own: the overview's first load carries only their days.
 const MilestoneMarks = dynamic(() => import("@/components/work/milestones/MilestoneMarks").then((m) => m.MilestoneMarks), { ssr: false })
@@ -52,18 +58,23 @@ const timelineOf = (p: ProjectOverview) => `${app_project_path}/${p.project_uuid
  * Its lead's face sits at the bar's end (linear-15); its lead, priority and
  * labels are in the bar's tip under a pointer, and a tap on a touch screen,
  * where nothing hovers, opens them in a peek (a sheet on a phone) that leads
- * on to the project's timeline.
+ * on to the project's timeline. Who is away sits on the row as a sky band
+ * across those days, behind the bar, named for them (V-1704), from the
+ * workload the overview reads while this view is shown (workload). This
+ * chunk reads nothing itself: a read would bring the shared core into it.
  */
 export function ProjectsTimeline({
   projects,
   compact = false,
   tools,
   milestones,
+  workload,
 }: {
   projects: ProjectOverview[]
   compact?: boolean
   tools?: ReactNode
   milestones?: Map<string, Milestone[]>
+  workload?: WorkloadData
 }) {
   const [zoom, setZoom, zoomReady] = useStoredState<Zoom>("oc_projects_timeline_zoom", "week", isZoom)
   const projectHues = useProjectHues()
@@ -90,6 +101,9 @@ export function ProjectsTimeline({
     const days = [...targets.values()].flat().map(({ day }) => ({ start: day, end: day }))
     return timelineRange(days.length > 0 ? [...spans, ...days] : spans, today, zoom)
   }, [spans, targets, today, zoom])
+  // Who is away on each row, from the overview's read of the workload. It is on the side: while it
+  // loads, or when it fails, the rows draw without it and nothing says so.
+  const away = useMemo(() => awayBands(projects, workload, range), [projects, workload, range])
   const gridWidth = range.days * dayWidth
   const scrollRef = useRef<HTMLDivElement>(null)
   const { onScroll, goToday, goTo, scrollerRef } = useTimelineView({ scrollRef, range, dayWidth, nameWidth, spans, today, ready: zoomReady })
@@ -140,6 +154,7 @@ export function ProjectsTimeline({
                     </Link>
                   </div>
                   <div className="relative transition-colors group-hover/prow:bg-hover" style={{ width: gridWidth }}>
+                    {away.get(p.project_uuid)?.map((b) => <AwayBand key={b.start.getTime()} band={b} box={barBox(b, range, dayWidth)} today={today} />)}
                     {box ? (
                       <>
                         <Popover open={peek === p.project_uuid} onOpenChange={(open) => setPeek(open ? p.project_uuid : null)}>
@@ -196,6 +211,98 @@ export function ProjectsTimeline({
         </div>
       </div>
     </div>
+  )
+}
+
+/** Time off on a project's row: who is away, from its first day to its last (both drawn). */
+type AwayOnRow = { start: Date; end: Date; names: string[] }
+
+/** The least a band's label takes, so a day's time off still shows the mark and a first name (a phone's 390 too). */
+const AWAY_LABEL_MIN = 56
+
+/**
+ * Who is away on each project, by its id, inside the days the timeline shows
+ * (V-1704). A project's people are its lead and the people its tasks are given
+ * to in the workload; their time off is what that read sends, which is only
+ * what the reader may see of it (their own; others' while the workspace shows
+ * busy times and they haven't kept theirs private). People whose time off
+ * overlaps on a project share one band, named in the order their time off starts.
+ */
+function awayBands(projects: ProjectOverview[], data: WorkloadData | undefined, range: Range): Map<string, AwayOnRow[]> {
+  const out = new Map<string, AwayOnRow[]>()
+  if (!data?.away?.length) return out
+  const away = awayByPerson(data)
+  const names = new Map(data.people.map((u) => [u.user_uuid, displayNameOf(u)]))
+  const given = new Map<string, Set<string>>()
+  for (const t of data.tasks) {
+    if (!t.assignee_uuid) continue
+    const key = t.project_uuid.toLowerCase()
+    given.set(key, (given.get(key) ?? new Set<string>()).add(t.assignee_uuid))
+  }
+  const shownTo = addDays(range.from, range.days)
+  for (const p of projects) {
+    const lead = p.plan?.lead
+    const people = new Set(given.get(p.project_uuid.toLowerCase()))
+    if (lead) people.add(lead.user_uuid)
+    const spans: { start: Date; end: Date; name: string }[] = []
+    for (const uuid of people) {
+      const name = names.get(uuid) || (uuid === lead?.user_uuid ? lead.name : "")
+      if (!name) continue
+      for (const s of away.get(uuid) ?? []) {
+        const days = wholeDays(s.start, s.end)
+        if (days.end > range.from && days.start < shownTo) spans.push({ ...days, name })
+      }
+    }
+    spans.sort((a, b) => a.start.getTime() - b.start.getTime())
+    // Whole days, the end exclusive: a span that starts before the band's end overlaps it.
+    const runs: { start: Date; end: Date; names: string[] }[] = []
+    for (const s of spans) {
+      const run = runs.at(-1)
+      if (run && s.start < run.end) {
+        if (s.end > run.end) run.end = s.end
+        if (!run.names.includes(s.name)) run.names.push(s.name)
+      } else runs.push({ start: s.start, end: s.end, names: [s.name] })
+    }
+    if (runs.length > 0) out.set(p.project_uuid, runs.map((r) => ({ ...r, end: addDays(r.end, -1) })))
+  }
+  return out
+}
+
+/**
+ * Time off on a project's row: a sky band across the days, behind the bar,
+ * with the away mark and the first names along its foot (and the dates where
+ * there is room for them, not on a phone). Its name, and its tip under a
+ * pointer, say who in full and when: "Jonas Berg away 3 Dec to 5 Dec".
+ * The first names are an element of their own that never truncates and the
+ * date words a truncating one beside them in the label's flex row, so a band
+ * too narrow for its dates gives the dates up and still names its people
+ * whole (one truncating span read "Jon…" on a 3-day band at Weeks zoom). It
+ * is layout alone: no band measures itself, as a timeline may draw hundreds.
+ * The flex row's gap is the space drawn between the names and "away": a flex
+ * item drops the space its text starts with, which stays in the label's text,
+ * so it reads "Jonas away 3 Dec to 5 Dec".
+ * The band is placed by its own absolute box and its tip sits on the fill
+ * inside it: work-tip sets position: relative, and Tailwind writes .work-tip
+ * after .absolute, so on the band itself it won and the band, an inline span
+ * whose width was ignored, was drawn nowhere.
+ */
+function AwayBand({ band, box, today }: { band: AwayOnRow; box: { left: number; width: number }; today: Date }) {
+  const dates = spanLabel(band, today)
+  const words = `${andList(band.names)} away ${dates}`
+  return (
+    <span data-away-band="" role="img" aria-label={words} className="absolute inset-y-0" style={{ left: box.left, width: box.width }}>
+      <span data-tip={words} className="work-tip block size-full rounded-sm bg-camp-sky-tint">
+        <span
+          aria-hidden
+          className="absolute bottom-px left-0 flex h-2.5 items-center gap-0.5 px-1 text-3xs font-[510] leading-none text-camp-sky-ink"
+          style={{ width: Math.max(box.width, AWAY_LABEL_MIN) }}
+        >
+          <AwayMark className="size-2.5 shrink-0" />
+          <span data-away-names="" className="flex-none">{band.names.map(firstNameOf).join(", ")}</span>
+          <span data-away-dates="" className="min-w-0 truncate max-sm:hidden"> away {dates}</span>
+        </span>
+      </span>
+    </span>
   )
 }
 

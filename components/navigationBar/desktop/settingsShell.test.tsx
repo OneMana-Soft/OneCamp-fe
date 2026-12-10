@@ -1,5 +1,7 @@
+// First: it counts what React draws (lib/testing/reactRenders), so it loads before React does.
+import { renders } from "@/lib/testing/reactRenders"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -115,12 +117,93 @@ describe("the settings shell", () => {
     expect(chip).toMatch(/box-shadow:\s*var\(--e-sel\)/)
   })
 
+  // fluid-14: the chip took its first place inside the navigation's commit: a layout effect read the row's
+  // offsetTop (a forced style and layout, 17 ms on a computer) and its state drew the nav again in that commit.
+  // Its ResizeObserver's callbacks run once the rows are laid out and before they paint: the chip is placed
+  // there, through its refs. Until then the current row draws its own, so no frame is without it.
+  describe("the chip", () => {
+    const observed: ResizeObserverCallback[] = []
+    const Stub = globalThis.ResizeObserver
+    const laidOut = () => act(() => observed.at(-1)!([], {} as ResizeObserver))
+    beforeEach(() => {
+      observed.length = 0
+      globalThis.ResizeObserver = class {
+        constructor(callback: ResizeObserverCallback) {
+          observed.push(callback)
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver
+      nav.pathname = "/app/settings/profile"
+      nav.params = new URLSearchParams()
+    })
+    afterEach(() => {
+      globalThis.ResizeObserver = Stub
+      vi.restoreAllMocks()
+    })
+    // Each current row a row lower: the profile 64 px down, notifications 96.
+    const tops = () =>
+      vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute("aria-current") === "page" ? (this.getAttribute("href")?.includes("notifications") ? 96 : 64) : 0
+      })
+
+    it("takes its first place once the rows are laid out, reading no layout in the commit", () => {
+      const read = tops()
+      render(<SettingsNav isAdmin={false} />)
+      const rows = screen.getByRole("navigation", { name: "Settings" })
+      const chip = rows.querySelector<HTMLElement>(".snav-chip")!
+      expect(read).not.toHaveBeenCalled()
+      expect(rows.hasAttribute("data-chip")).toBe(false)
+      expect(chip.style.opacity).toBe("0")
+      laidOut()
+      expect(chip.style.transform).toBe("translateY(64px)")
+      expect(chip.style.opacity).toBe("1")
+      expect(chip.dataset.instant).toBe("true")
+      expect(rows.hasAttribute("data-chip")).toBe(true)
+    })
+
+    it("slides to the next section's row, and appears in place when a search gives the rows back", () => {
+      tops()
+      const { rerender } = render(<SettingsNav isAdmin={false} />)
+      laidOut()
+      const rows = screen.getByRole("navigation", { name: "Settings" })
+      const chip = rows.querySelector<HTMLElement>(".snav-chip")!
+      nav.pathname = "/app/settings/notifications"
+      rerender(<SettingsNav isAdmin={false} />)
+      laidOut()
+      expect(chip.style.transform).toBe("translateY(96px)")
+      expect(chip.dataset.instant).toBe("false")
+      expect(rows.hasAttribute("data-chip")).toBe(true)
+      // A search draws its hits instead of the rows; cleared, the rows come back with a chip of their own,
+      // which appears at the row rather than sliding down from the top.
+      const search = screen.getByRole("searchbox")
+      fireEvent.change(search, { target: { value: "pass" } })
+      fireEvent.change(search, { target: { value: "" } })
+      laidOut()
+      const again = screen.getByRole("navigation", { name: "Settings" }).querySelector<HTMLElement>(".snav-chip")!
+      expect(again).not.toBe(chip)
+      expect(again.style.transform).toBe("translateY(96px)")
+      expect(again.dataset.instant).toBe("true")
+    })
+  })
+
   it("goes back to the last place outside settings, by its link and by Esc", () => {
     rememberAppRoute("/app/channel/abc")
     render(<SettingsNav isAdmin />)
     expect(screen.getByRole("link", { name: "Back to app" }).getAttribute("href")).toBe("/app/channel/abc")
     fireEvent.keyDown(window, { key: "Escape" })
     expect(nav.push).toHaveBeenCalledWith("/app/channel/abc")
+  })
+
+  // Opening Settings draws the nav once (fluid-14): Back to app's place is read as the nav draws, not set
+  // after it mounts, which drew the nav again before the first paint.
+  it("draws once as it opens, with Back to app's place already in it", () => {
+    rememberAppRoute("/app/channel/abc")
+    renders.reset()
+    render(<SettingsNav isAdmin={false} />)
+    expect(screen.getByRole("link", { name: "Back to app" }).getAttribute("href")).toBe("/app/channel/abc")
+    expect(renders.of("SettingsNav"), renders.top()).toBe(1)
   })
 
   // Page modes (one press, one thing: lib/keys/escape). Going back uses the

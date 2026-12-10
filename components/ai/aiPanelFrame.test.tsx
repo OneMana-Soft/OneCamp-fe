@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import React from "react"
@@ -9,11 +9,13 @@ import React from "react"
 // column, and the accent kept for the one action.
 
 let mobile = false
+const dispatch = vi.fn()
+const back = vi.fn()
 vi.mock("react-redux", () => ({
-  useDispatch: () => vi.fn(),
+  useDispatch: () => dispatch,
   useSelector: (pick: (s: unknown) => unknown) => pick({ rightPanel: { rightPanelState: { data: { aiContextType: "" } } } }),
 }))
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), back }) }))
 vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: mobile }) }))
 vi.mock("@/components/common/withFeature", () => ({ withAI: <P extends object>(C: React.ComponentType<P>) => C }))
 vi.mock("@/hooks/useFetch", () => ({ useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "me-1" } } }) }))
@@ -54,10 +56,13 @@ vi.mock("@/services/aiService", async (orig) => ({
 if (!Element.prototype.scrollTo) Element.prototype.scrollTo = () => {}
 
 const { default: AiChatPanel } = await import("@/components/ai/AiChatPanel")
+const { closeRightPanel } = await import("@/store/slice/desktopRightPanelSlice")
 
 afterEach(() => {
   cleanup()
   mobile = false
+  dispatch.mockReset()
+  back.mockReset()
 })
 
 describe("the AI panel's frame (hub.md AI1, AI2, AI4, AI5, AI10)", () => {
@@ -74,6 +79,14 @@ describe("the AI panel's frame (hub.md AI1, AI2, AI4, AI5, AI10)", () => {
     expect(header.querySelector('[data-testid="model"]')).toBeTruthy()
     expect(screen.queryByTestId("usage")).toBeNull()
     expect(screen.getByRole("button", { name: "Close panel" })).toBeTruthy()
+  })
+
+  it("on a phone, its Close closes the side panel's sheet, never the page under it (UX-REVIEW 7 Dec A25)", () => {
+    mobile = true
+    render(<AiChatPanel />)
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }))
+    expect(dispatch).toHaveBeenCalledWith(closeRightPanel())
+    expect(back).not.toHaveBeenCalled()
   })
 
   it("on the computer's page, has nothing to close and keeps a 720px column", async () => {

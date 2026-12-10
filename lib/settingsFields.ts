@@ -8,7 +8,8 @@
  *
  * Loaded with the search, never with the shell: lib/adminSections is on the
  * settings nav's first load. settingsFields.test.ts holds every worded row of
- * every settings place to this list, and every entry to a row that exists.
+ * every settings place to this list, and every entry to a row that exists;
+ * settingsFieldsGuard.test.ts holds every row with an id to it, by that id.
  */
 import { settingIdOf } from "@/lib/settingsIds"
 import { AI_CARD_TAB } from "@/components/admin/ai/aiTabs"
@@ -40,6 +41,8 @@ export const SETTINGS_FIELDS: SettingsField[] = [
   row("notifications", "Activity digest", "digest", { keywords: ["summary", "daily", "weekly"] }),
   row("notifications", "Hold notifications during quiet hours", "quiet_hours_enabled", { keywords: ["do not disturb", "dnd", "night"] }),
   row("notifications", "Test notifications", "notify_test", { keywords: ["send me a test", "why", "not getting", "push"] }),
+  row("notifications", "Push on this device", "push_device", { keywords: ["push", "this device", "browser", "phone"] }),
+  row("notifications", "Push to my phone while I'm in OneCamp", "push_delay", { keywords: ["push", "wait", "delay", "phone"] }),
   row("notifications", "Send and see read receipts", "read-receipts", { keywords: ["seen"] }),
   row("notifications", "Record my views", "record-views", { keywords: ["viewed by", "page views", "privacy"] }),
   row("notifications", "Keywords", "notify-keywords", { keywords: ["alert", "words"] }),
@@ -50,7 +53,12 @@ export const SETTINGS_FIELDS: SettingsField[] = [
   row("email-settings", "Subject", "subject"),
   row("settings", "Largest file a member can upload", "upload-limit", { keywords: ["upload", "file size", "attachment"] }),
   row("settings", "Who can join without an invitation", "allowed-users", { keywords: ["domain", "sign up", "join"] }),
+  row("settings", "Archive quiet channels", "quiet-channels", { keywords: ["idle", "inactive", "unused channels"] }),
+  row("settings", "Days without a message", "quiet-channels-days", { keywords: ["idle", "inactive", "archive"] }),
   sw("settings", "Allow read receipts", { keywords: ["seen"] }),
+  row("settings", "Join and leave lines in large channels", "chat-join-lines", { keywords: ["join", "leave", "member lines"] }),
+  row("settings", "Link previews in messages", "chat-link-previews", { keywords: ["unfurl", "link card", "preview", "embed"] }),
+  row("settings", "Only admins add custom emoji", "chat-custom-emoji-admins-only", { keywords: ["emoji", "custom emoji", "reactions", "upload emoji"] }),
   row("settings", "Turn off push notifications", "push-turn-off", { keywords: ["push"] }),
   sw("permissions", "Members see when others are busy", { keywords: ["calendar", "free busy", "availability"] }),
   sw("permissions", "Members can show a calendar in another app", { keywords: ["calendar", "feed", "ics", "subscribe", "link", "google calendar", "outlook"] }),

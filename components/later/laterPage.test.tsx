@@ -15,6 +15,7 @@ vi.mock("@/hooks/useLater", () => ({
   useLaterActions: () => ({ done, remove, save: vi.fn(), remind: vi.fn(), refresh: vi.fn() }),
 }))
 let lastToast: { title?: string; action?: ReactElement } | null = null
+const toastTitle = () => lastToast?.title
 const dismissed = vi.fn()
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({
@@ -175,3 +176,79 @@ describe("a reminder in Later", () => {
   })
 })
 
+
+// UX-REVIEW 7 Dec A30: the tools promised "Mark done (E)" and "Remove (⌫)",
+// and no key did anything. With a row focused, E marks it done, Backspace or
+// Delete removes it, J and K move, as Home's needs list has them.
+describe("Later's keys", () => {
+  const rows = () => [...document.querySelectorAll<HTMLElement>("[data-later-row]")]
+
+  it("E marks the focused row done, and the focus goes on to the next", () => {
+    mount("open")
+    rows()[0].focus()
+    fireEvent.keyDown(rows()[0], { key: "e" })
+    expect(done).toHaveBeenCalledWith("a", true)
+    expect(screen.queryByText("Q4 launch plan")).toBeNull()
+    expect(document.activeElement?.hasAttribute("data-later-row")).toBe(true)
+    expect(document.activeElement?.textContent).toContain("Launch sync notes")
+  })
+
+  it("Backspace removes the focused row, behind its Undo; Delete too", () => {
+    mount("open")
+    fireEvent.keyDown(rows()[1], { key: "Backspace" })
+    expect(lastToast?.title).toBe("Removed from Later")
+    expect(screen.queryByText("Launch sync notes")).toBeNull()
+    lastToast = null
+    fireEvent.keyDown(rows()[0], { key: "Delete" })
+    // Read through a function: after the line above, TypeScript takes lastToast for null for good.
+    expect(toastTitle()).toBe("Removed from Later")
+  })
+
+  it("J and K move between rows; a key typed in a control inside the row is the control's", () => {
+    mount("open")
+    rows()[0].focus()
+    fireEvent.keyDown(rows()[0], { key: "j" })
+    expect(document.activeElement).toBe(rows()[1])
+    fireEvent.keyDown(rows()[1], { key: "k" })
+    expect(document.activeElement).toBe(rows()[0])
+    const tool = rows()[0].querySelector("button")!
+    fireEvent.keyDown(tool, { key: "e" })
+    expect(done).not.toHaveBeenCalled()
+  })
+
+  it("E does nothing on the Done tab, where a row is done already", () => {
+    mount("done")
+    fireEvent.keyDown(rows()[0], { key: "e" })
+    expect(done).not.toHaveBeenCalled()
+  })
+
+  it("leaves a key held with Ctrl, Cmd or Alt to the browser and the app", () => {
+    mount("open")
+    rows()[0].focus()
+    fireEvent.keyDown(rows()[0], { key: "e", ctrlKey: true })
+    fireEvent.keyDown(rows()[0], { key: "Backspace", metaKey: true })
+    fireEvent.keyDown(rows()[0], { key: "e", altKey: true })
+    fireEvent.keyDown(rows()[1], { key: "Delete", ctrlKey: true })
+    expect(done).not.toHaveBeenCalled()
+    expect(lastToast).toBeNull()
+    expect(rows()).toHaveLength(2)
+  })
+
+  // CR 4929 (5): a held key repeats, and the focus goes on to the next row as
+  // each leaves, so a held Backspace removed row after row; only the last
+  // three kept an Undo (hooks/use-toast TOAST_LIMIT).
+  it("a held Backspace or E acts on the row it was pressed on, and no further", () => {
+    items = [item("a", "Q4 launch plan"), item("b", "Launch sync notes"), item("c", "Board review"), item("d", "Hiring loop")]
+    mount("open")
+    rows()[0].focus()
+    fireEvent.keyDown(rows()[0], { key: "Backspace" })
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Backspace", repeat: true })
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Backspace", repeat: true })
+    expect(screen.queryByText("Q4 launch plan")).toBeNull()
+    expect(screen.getByText("Launch sync notes")).toBeTruthy()
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "e" })
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "e", repeat: true })
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(screen.getByText("Board review")).toBeTruthy()
+  })
+})

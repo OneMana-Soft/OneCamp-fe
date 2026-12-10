@@ -234,7 +234,7 @@ test("a delete undone on a hidden layer stays hidden and on the server, through 
   const all = () => Array.from(on.collab.doc(NAME).getMap("elements").values()) as Shared[]
   const before = new Set(all().map((e) => e.id))
   const placed = () => all().filter((e) => !before.has(e.id) && !e.isDeleted).length
-  await page.getByRole("button", { name: "Templates" }).click()
+  await page.getByRole("button", { name: "Templates", exact: true }).click()
   await page.getByRole("combobox", { name: "Find a template" }).fill("continue")
   await page.getByRole("option", { name: /Start, stop, continue/ }).click()
   await expect.poll(placed, { timeout: 15_000 }).toBeGreaterThan(0)
@@ -258,7 +258,7 @@ test("a template's frames land locked, its notes free", async ({ browser }) => {
   const { context, page } = await openMember(browser, "computer", on)
   const all = () => Array.from(on.collab.doc(NAME).getMap("elements").values()) as Shared[]
   const before = new Set(all().map((e) => e.id))
-  await page.getByRole("button", { name: "Templates" }).click()
+  await page.getByRole("button", { name: "Templates", exact: true }).click()
   await page.getByRole("combobox", { name: "Find a template" }).fill("continue")
   await page.getByRole("option", { name: /Start, stop, continue/ }).click()
   const placed = () => all().filter((e) => !before.has(e.id))

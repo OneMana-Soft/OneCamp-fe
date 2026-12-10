@@ -2,8 +2,14 @@
 
 import React from "react";
 import { cn } from "@/lib/utils/helpers/cn";
-import { niceTicks, type NormalizedChart } from "@/lib/utils/chartSpec";
+import { niceTicks, normalizeChartSpec, type NormalizedChart } from "@/lib/utils/chartSpec";
 import { useGrow } from "@/hooks/useGrow";
+import { ScatterPart } from "@/components/charts/scatterPart";
+
+// The app's one chart, and the spec it reads, come as ONE chunk (V-1320): every page draws it through
+// components/charts/svgChartPart, which fetches this module the first time a chart is drawn (or sooner, warmed beside the
+// page's own code), and nothing else imports this file's code or chartSpec's (lib/lazy/svgChartGuard). Imported by seven
+// files, it was copied into sixteen chunks, and every byte here cost sixteen times over.
 
 /**
  * SvgChart — a tiny, dependency-free, theme-aware SVG chart. It draws charts in AI
@@ -176,7 +182,52 @@ function valueBounds(chart: NormalizedChart): { min: number; max: number } {
     return { min, max };
 }
 
-interface SvgChartProps {
+// The room a right-hand axis's labels take from the plot.
+const RIGHT_ROOM = 40;
+
+/** A value axis's round ticks over a chart's series, whole numbers when every value is one. */
+function axisTicks(chart: NormalizedChart): number[] {
+    const { min, max } = valueBounds(chart);
+    return niceTicks(min, max, 4, chart.series.every((s) => s.values.every((v) => Number.isInteger(v))));
+}
+
+/**
+ * A scatter of a chart's points: x on round ticks, each point's tip its name and its two numbers. It's drawn by the app's
+ * one scatter, fetched the first time one shows (components/charts/scatterPart).
+ */
+const ScatterOf: React.FC<{ chart: NormalizedChart; className?: string; empty?: React.ReactNode }> = ({ chart, className, empty }) => {
+    const pts = chart.points ?? [];
+    const xs = pts.map((p) => p.x);
+    const ticks = niceTicks(Math.min(...xs), Math.max(...xs), 4, xs.every((x) => Number.isInteger(x)));
+    const across = chart.xLabel || "x";
+    const up = chart.yLabel || "y";
+    return (
+        <ScatterPart
+            className={className}
+            title={chart.title}
+            subtitle={chart.xLabel && chart.yLabel ? `${up} up, ${across} across` : undefined}
+            points={pts.map((p, i) => ({ id: String(i), x: p.x, y: p.y, label: p.label || `${fmtNumber(p.x)}, ${fmtNumber(p.y)}`, detail: `${across} ${fmtNumber(p.x)} · ${up} ${fmtNumber(p.y)}` }))}
+            xDomain={[ticks[0], ticks[ticks.length - 1]]}
+            xTicks={ticks.map((t) => ({ at: t, label: fmtNumber(t) }))}
+            yFormat={fmtNumber}
+            summary={`${chart.title || "Scatter"}: ${pts.length} points`}
+            empty={typeof empty === "string" ? empty : "Nothing to plot"}
+        />
+    );
+};
+
+/** One figure, large, with what it is under it. */
+const NumberOf: React.FC<{ chart: NormalizedChart; className?: string; subtitle?: React.ReactNode }> = ({ chart, className, subtitle }) => (
+    <figure className={cn("flex min-h-[12rem] flex-col items-center justify-center gap-1 px-4 py-8 text-center", className)} aria-label={chart.title || undefined}>
+        <span data-chart-number="" className="max-w-full truncate text-[clamp(2rem,9vw,3.5rem)] font-semibold leading-none tracking-tight text-ink tabular-nums">
+            {(chart.series[0]?.values[0] ?? 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}
+        </span>
+        {chart.title ? <figcaption className="text-body text-ink-2">{chart.title}</figcaption> : null}
+        {subtitle ? <p className="text-meta text-ink-3">{subtitle}</p> : null}
+    </figure>
+);
+
+export interface SvgChartProps {
     chart: NormalizedChart;
     className?: string;
     /** Series colours in order, as CSS colours; the app's chart order (SERIES_HUES) when left out. */
@@ -193,7 +244,17 @@ interface SvgChartProps {
     variant?: Variant;
 }
 
-const SvgChart: React.FC<SvgChartProps> = ({ chart, className, palette, subtitle, empty, variant = "sheet" }) => {
+// The app's one chart: a single number and a scatter by their own parts, the rest on an x/y grid or as a pie.
+const SvgChart: React.FC<SvgChartProps> = (props) =>
+    props.chart.type === "number" ? (
+        <NumberOf chart={props.chart} className={props.className} subtitle={props.subtitle} />
+    ) : props.chart.type === "scatter" ? (
+        <ScatterOf chart={props.chart} className={props.className} empty={props.empty} />
+    ) : (
+        <PlotChart {...props} />
+    );
+
+const PlotChart: React.FC<SvgChartProps> = ({ chart, className, palette, subtitle, empty, variant = "sheet" }) => {
     const isPie = chart.type === "pie";
     const box = React.useRef<HTMLDivElement>(null);
     const g = geoFor(useWidth(box));
@@ -327,24 +388,46 @@ function stackedTotals(chart: NormalizedChart): number[][] {
     return out;
 }
 
+// stackOn is where a stacked bar's segment of value v stands: on the values of its own sign before it, so positives
+// stack up from 0 and negatives down from 0, as Sheets and Vega draw them. Over a whole column it's that side's total.
+function stackOn(values: number[], v: number): number {
+    return values.reduce((sum, u) => ((u < 0) === (v < 0) ? sum + u : sum), 0);
+}
+
 // CartesianChart draws bar / line / area on a shared x/y grid.
 const CartesianChart: React.FC<{ chart: NormalizedChart; g: Geo }> = ({ chart, g }) => {
-    const PLOT_W = g.plotW;
+    // A measure of another scale (a combo's line) reads against an axis of its own at the right, in room taken from the plot.
+    const rightSeries = chart.series.filter((s) => s.axis === "right");
+    const right = rightSeries.length > 0 && rightSeries.length < chart.series.length;
+    const left: NormalizedChart = right ? { ...chart, series: chart.series.filter((s) => s.axis !== "right") } : chart;
+    const PLOT_W = g.plotW - (right ? RIGHT_ROOM : 0);
     const PLOT_H = g.plotH;
-    const stacked = chart.type === "area" && !!chart.stacked && chart.series.length > 0;
+    const stacked = (chart.type === "area" || chart.type === "bar") && !!chart.stacked && chart.series.length > 0;
+    // A stacked bar's axis reaches each column's positive total and its negative one.
     const bounds = stacked
-        ? valueBounds({ ...chart, series: [{ ...chart.series[0], values: stackedTotals(chart)[chart.series.length - 1] }] })
-        : valueBounds(chart);
+        ? valueBounds({
+              ...chart,
+              series: [{
+                  ...chart.series[0],
+                  values: chart.type === "bar"
+                      ? chart.labels.flatMap((_, i) => [1, -1].map((d) => stackOn(chart.series.map((s) => s.values[i] ?? 0), d)))
+                      : stackedTotals(chart)[chart.series.length - 1],
+              }],
+          })
+        : valueBounds(left);
+    const rightTicks = right ? axisTicks({ ...chart, series: rightSeries }) : null;
     const n = chart.labels.length;
     // Round ticks, and the axis runs from the first to the last of them.
     // A dashed guide (an ideal pace) doesn't make a count's axis fractional.
-    const integers = chart.series.every((s) => s.dashed || s.values.every((v) => Number.isInteger(v)));
+    const integers = left.series.every((s) => s.dashed || s.values.every((v) => Number.isInteger(v)));
     const ticks = niceTicks(bounds.min, bounds.max, 4, integers);
     const min = ticks[0];
     const max = ticks[ticks.length - 1];
 
     // Map a value to a y pixel (top-down SVG coords).
     const yOf = (v: number) => PAD.top + PLOT_H - ((v - min) / (max - min)) * PLOT_H;
+    const yOfRight = (v: number) => (rightTicks ? PAD.top + PLOT_H - ((v - rightTicks[0]) / (rightTicks[rightTicks.length - 1] - rightTicks[0])) * PLOT_H : yOf(v));
+    const yOfSeries = (si: number) => (chart.series[si]?.axis === "right" ? yOfRight : yOf);
     // Category slot geometry along x.
     const slotW = PLOT_W / Math.max(n, 1);
     const xCenter = (i: number) => PAD.left + slotW * (i + 0.5);
@@ -391,6 +474,13 @@ const CartesianChart: React.FC<{ chart: NormalizedChart; g: Geo }> = ({ chart, g
                 );
             })}
 
+            {/* The right-hand axis of a measure of another scale. */}
+            {rightTicks?.map((t, i) => (
+                <text key={`yr-${i}`} data-axis="right" x={PAD.left + PLOT_W + 8} y={yOfRight(t)} dominantBaseline="middle" className="fill-ink-3 tabular-nums" fontSize={11.5}>
+                    {fmtNumber(t)}
+                </text>
+            ))}
+
             {/* What the value axis counts, above it. */}
             {chart.unit ? (
                 <text x={PAD.left - 8} y={PAD.top - 12} textAnchor="start" className="fill-ink-3" fontSize={11.5}>
@@ -419,10 +509,10 @@ const CartesianChart: React.FC<{ chart: NormalizedChart; g: Geo }> = ({ chart, g
             {chart.type === "bar" && (
                 <BarSeries chart={chart} slotW={slotW} xCenter={xCenter} yOf={yOf} baselineY={baselineY} />
             )}
-            {stacked ? (
+            {stacked && chart.type === "area" ? (
                 <StackedAreaSeries chart={chart} xCenter={xCenter} yOf={yOf} baselineY={baselineY} />
-            ) : (chart.type === "line" || chart.type === "area") && (
-                <LineSeries chart={chart} xCenter={xCenter} yOf={yOf} baselineY={baselineY} area={chart.type === "area"} />
+            ) : (chart.type === "line" || chart.type === "area" || chart.series.some((s) => s.kind === "line")) && (
+                <LineSeries chart={chart} xCenter={xCenter} yOf={yOfSeries} baselineY={baselineY} area={chart.type === "area"} />
             )}
 
             <HoverBands n={n} slotW={slotW} top={PAD.top} height={PLOT_H} />
@@ -478,7 +568,10 @@ const BarSeries: React.FC<{
     const palette = React.useContext(PaletteContext);
     const st = React.useContext(ChartStateContext);
     const { maxW, gap, radius, share } = BARS[st.variant];
-    const groups = chart.series.length;
+    // A combo's line series are drawn by LineSeries; stacked series share one column, each on the ones before it.
+    const bars = chart.series.map((s, si) => ({ s, si })).filter(({ s }) => s.kind !== "line");
+    const stacked = !!chart.stacked;
+    const groups = stacked ? 1 : bars.length;
     // A group takes at most `share` of its slot; each bar is capped at
     // maxW, and neighbours in a group stand `gap` apart.
     const barW = Math.max(1, Math.min(maxW, (slotW * share - gap * (groups - 1)) / groups));
@@ -489,18 +582,21 @@ const BarSeries: React.FC<{
                 // One band's bars: pointing at them hovers the band, as its
                 // full-height target does.
                 <g key={`bg-${i}`} data-bar-group={i} onMouseEnter={() => st.setHover(i)}>
-                    {chart.series.map((s, si) => {
+                    {bars.map(({ s, si }, bi) => {
                         const v = s.values[i] ?? 0;
-                        const x = xCenter(i) - groupW / 2 + (barW + gap) * si;
-                        const y = yOf(v);
-                        const h = Math.abs(baselineY - y);
+                        const x = xCenter(i) - groupW / 2 + (barW + gap) * (stacked ? 0 : bi);
+                        // A stacked segment stands on the ones of its sign before it (stackOn), and only the last one, at its end, is rounded.
+                        const under = stacked ? stackOn(bars.slice(0, bi).map((b) => b.s.values[i] ?? 0), v) : 0;
+                        const baseY = stacked ? yOf(under) : baselineY;
+                        const h = Math.abs(baseY - yOf(under + v));
                         return (
                             <path
                                 key={`b-${si}-${i}`}
                                 data-bar=""
                                 data-grow=""
+                                data-x={x}
                                 aria-label={`${s.name}${label ? ` · ${label}` : ""}: ${fmtNumber(v)}`}
-                                d={barPath(x, baselineY, barW, h, v < 0, radius)}
+                                d={barPath(x, baseY, barW, h, v < 0, stacked && bi < bars.length - 1 ? 0 : radius)}
                                 fill={seriesColor(chart, si, palette)}
                                 fillOpacity={strength(st, si, i)}
                                 // Grows from the baseline on its first reveal in a
@@ -555,15 +651,19 @@ const StackedAreaSeries: React.FC<{
 const LineSeries: React.FC<{
     chart: NormalizedChart;
     xCenter: (i: number) => number;
-    yOf: (v: number) => number;
+    /** Each series' y: a combo's line may read against the right-hand axis. */
+    yOf: (si: number) => (v: number) => number;
     baselineY: number;
     area: boolean;
-}> = ({ chart, xCenter, yOf, baselineY, area }) => {
+}> = ({ chart, xCenter, yOf: yOfSeries, baselineY, area }) => {
     const palette = React.useContext(PaletteContext);
     const st = React.useContext(ChartStateContext);
     return (
         <>
             {chart.series.map((s, si) => {
+                // On a bar chart only a combo's line series are lines: the bars are BarSeries'.
+                if (chart.type === "bar" && s.kind !== "line") return null;
+                const yOf = yOfSeries(si);
                 // A series that hasn't happened past upTo yet stops there.
                 const shown = s.values.slice(0, s.upTo ?? s.values.length);
                 if (shown.length === 0) return null;
@@ -573,7 +673,7 @@ const LineSeries: React.FC<{
                 const draw = st.grow && !s.dashed;
                 const last = shown.length - 1;
                 return (
-                    <g key={`ln-${si}`} opacity={strength(st, si)} className="transition-opacity duration-[140ms]">
+                    <g key={`ln-${si}`} data-series-line={s.name} opacity={strength(st, si)} className="transition-opacity duration-[140ms]">
                         {area && !s.dashed && (
                             <path d={areaPath} fill={seriesColor(chart, si, palette)} fillOpacity={0.12} />
                         )}
@@ -733,5 +833,29 @@ const Legend: React.FC<{ chart: NormalizedChart; isolated: number | null; onIsol
 
 const Swatch: React.FC<{ color: string; dashed?: boolean }> = ({ color, dashed }) =>
     dashed ? <span className="inline-block w-3 border-t-2 border-dashed" style={{ borderColor: color }} /> : <span className="inline-block size-2 rounded-[2px]" style={{ backgroundColor: color }} />;
+
+export type SpecChartProps = Omit<SvgChartProps, "chart"> & {
+    /** A chart as written (a doc's chart block, an AI answer's ```chart fence, a table view's numbers): JSON text or an object. */
+    spec: unknown;
+    /** Drawn when the spec is no chart (nothing at all by default). */
+    fallback?: React.ReactNode;
+};
+
+/**
+ * A chart from its spec, read here in the chart's own chunk, so a page with a spec to draw carries none of chartSpec's code
+ * (V-1303's chart block, V-1320's one chunk); a spec that isn't a chart draws `fallback`.
+ */
+export function SpecChart({ spec, fallback = null, ...props }: SpecChartProps) {
+    const chart = React.useMemo(() => normalizeChartSpec(spec), [spec]);
+    return chart ? <SvgChart chart={chart} {...props} /> : <>{fallback}</>;
+}
+
+/** What components/charts/svgChartPart draws: a chart as SvgChart takes it, or a spec as written. */
+export type ChartPartProps = SvgChartProps | SpecChartProps;
+
+/** svgChartPart's one part: SvgChart for a chart, SpecChart for a spec. */
+export function ChartOf(props: ChartPartProps) {
+    return "spec" in props ? <SpecChart {...props} /> : <SvgChart {...props} />;
+}
 
 export default SvgChart;

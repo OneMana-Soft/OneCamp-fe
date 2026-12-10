@@ -18,7 +18,7 @@ import { pinTestClock } from "@/lib/testing/testClock"
 
 const calls = vi.hoisted(() => ({ arrived: 0, recount: 0 }))
 vi.mock("@/lib/activity/inboxArrived", () => ({ inboxArrived: () => void calls.arrived++ }))
-vi.mock("@/services/unreadCache", () => ({ recountInbox: () => void calls.recount++ }))
+vi.mock("@/lib/activity/inboxRecount", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/activity/inboxRecount")>()), recountInbox: () => void calls.recount++ }))
 
 const { applyNudgeMessage } = await import("@/lib/ai/nudgeMessage")
 

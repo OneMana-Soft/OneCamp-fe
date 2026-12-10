@@ -2,6 +2,7 @@ import { expect, test, type Locator } from "@playwright/test"
 
 import { SAM } from "../stubbedApp"
 import { TableServer } from "./tableServer"
+import { toast } from "../toasts"
 
 // TABLES-LEAD-26: an AI column's fill took at most 200 cells, and no one
 // could undo it. Now it takes the whole column in the background, asking
@@ -41,7 +42,7 @@ for (const device of devices) {
     await expect(ask).toContainText("Fill 3,200 cells with your workspace's model? That's 3,200 AI calls")
     server.aiFill = { ...started }
     await press(ask.getByRole("button", { name: "Fill 3,200 cells" }))
-    await expect(page.getByText("Filling in the background").first()).toBeVisible()
+    await expect(toast(page, "Filling in the background").first()).toBeVisible()
     expect(server.fillAsks).toEqual([{ confirm: false }, { confirm: true }])
 
     // The header says how far the fill has got, and keeps up as it goes on.
@@ -57,8 +58,8 @@ for (const device of devices) {
     // Stop: the header lets go of it at once, and its person is offered Undo.
     await press(header.getByRole("button", { name: /^Stop filling Summary/ }))
     await expect(header.getByRole("status")).toHaveCount(0)
-    await expect(page.getByText("AI fill stopped").first()).toBeVisible()
-    await expect(page.getByText("Filled 1,190 cells, skipped 10; 2,000 left unfilled.").first()).toBeVisible()
+    await expect(toast(page, "AI fill stopped").first()).toBeVisible()
+    await expect(toast(page, "Filled 1,190 cells, skipped 10; 2,000 left unfilled.").first()).toBeVisible()
     await press(page.getByRole("button", { name: "Undo fill" }).first())
     await expect.poll(() => server.undos).toEqual(["cs1"])
     await sam.close()

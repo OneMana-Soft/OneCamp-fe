@@ -177,6 +177,6 @@ registerAction({
 })
 
 registerSlot({ slot: "foot", id: "subpage.inside", edition: "both", load: () => import("../subpage/PagesInside") })
-registerDialog({ id: PICK_PROJECT, edition: "both", load: () => import("./ProjectPickerDialog") })
-registerDialog({ id: PICK_PAGE, edition: "both", load: () => import("./PagePickerDialog") })
-registerDialog({ id: PICK_BOARD, edition: "both", load: () => import("./BoardPickerDialog") })
+registerDialog({ id: PICK_PROJECT, what: "the project picker", edition: "both", load: () => import("./ProjectPickerDialog") })
+registerDialog({ id: PICK_PAGE, what: "the page picker", edition: "both", load: () => import("./PagePickerDialog") })
+registerDialog({ id: PICK_BOARD, what: "the board picker", edition: "both", load: () => import("./BoardPickerDialog") })

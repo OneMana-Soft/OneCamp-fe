@@ -37,6 +37,7 @@ describe("Notifications as a sheet", () => {
   it("chooses at a tap", async () => {
     render(<FollowDialog docId="d1" onClose={() => {}} />)
     fireEvent.click(screen.getByRole("radio", { name: /All activity/ }))
-    await waitFor(() => expect(setFollow).toHaveBeenCalledWith("d1", "all"))
+    // One follow service for every kind: a doc's choice names its kind.
+    await waitFor(() => expect(setFollow).toHaveBeenCalledWith("d1", "all", "doc"))
   })
 })

@@ -16,7 +16,19 @@ import { app_channel_path } from "@/types/paths"
  * reacted to, so it's drawn as a line, without a message's actions.
  */
 
-export const SYSTEM_KIND = "system"
+/**
+ * The kind and its test are defined once, in the import-free leaf
+ * lib/conversation/systemKind (the chat layout's first load reads it), and
+ * re-exported here so every importer of this file keeps working.
+ */
+export { SYSTEM_KIND, isSystemLine } from "@/lib/conversation/systemKind"
+
+/**
+ * Written into a DM when someone writes to a member who is away: its words
+ * are the web's, the actor's first name and the day back in the calendar's
+ * words (lib/calendar/awayWords), so a day is never the server's raw date.
+ */
+export const PERSON_AWAY = "person.away"
 
 /** The kinds the server writes today; a kind added later still draws as a line, without a link. */
 type SystemLineKind =
@@ -27,6 +39,9 @@ type SystemLineKind =
   | "group.channel"
   | "channel.from_group"
   | "message.pinned"
+  | "person.away"
+  | "tab.added"
+  | "tab.removed"
 
 /** A line's facts, as the server wrote them: people by their uuids. */
 export interface SystemLineFacts {
@@ -37,11 +52,8 @@ export interface SystemLineFacts {
   to?: string
   name?: string
   count?: number
-}
-
-/** Whether a row's kind is a system line's. Pure. */
-export function isSystemLine(kind: string | null | undefined): boolean {
-  return kind === SYSTEM_KIND
+  /** A person-away line's day back, "YYYY-MM-DD" (calendar basecamp-37). */
+  back?: string
 }
 
 /** A line's facts, or null when there are none it can read. Never throws. Pure. */
@@ -65,6 +77,7 @@ export function readSystemLine(json: string | null | undefined): SystemLineFacts
     to: text(r.to),
     name: text(r.name),
     count: typeof r.count === "number" && Number.isFinite(r.count) ? r.count : undefined,
+    back: text(r.back),
   }
 }
 
@@ -89,6 +102,10 @@ export function systemLineLink(facts: SystemLineFacts | null, viewerUUID: string
     case "message.pinned":
       // The message pinned, in the conversation the line is in (chat B25).
       return facts.to && here ? { href: route({ conversation: here, message: facts.to }), label: "See the message" } : null
+    case "tab.added":
+      // The tab added, opened in the conversation the line is in (chat B16). A
+      // reader who can't open its item finds it locked there, never named.
+      return facts.to && here && here.kind !== "dm" ? { href: `${route({ conversation: here })}?tab=${encodeURIComponent(facts.to)}`, label: "Open the tab" } : null
     case "group.continued": {
       const href = facts.to ? chatPath(facts.to, viewerUUID) : null
       return href ? { href, label: "Open the new conversation" } : null

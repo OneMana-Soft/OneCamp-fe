@@ -42,9 +42,9 @@ describe("no field zooms the page on a touch screen", () => {
   it("raises any field set under 16px, on touch screens only", () => {
     const css = readFileSync("app/globals.css", "utf8")
     const block = css.slice(css.indexOf("NO ZOOM ON FOCUS"))
-    expect(block).toMatch(/@media \(pointer: coarse\) \{\s*:is\(input:not\([^)]*\), textarea, select\):is\(\.text-sm, \.text-xs, \.text-2xs, \.text-3xs, [^)]*\) \{\s*font-size: 1rem;/)
+    expect(block).toMatch(/@media \(pointer: coarse\) \{\s*:is\(input:not\([^)]*\), textarea, select(?:, \[data-field-mirror\])?\):is\(\.text-sm, \.text-xs, \.text-2xs, \.text-3xs, [^)]*\) \{\s*font-size: 1rem;/)
     // The shared Input steps down to md:text-sm at 768, an iPad's width.
-    const sizes = block.match(/textarea, select\):is\(([^)]*)\)/)?.[1] ?? ""
+    const sizes = block.match(/textarea, select(?:, \[data-field-mirror\])?\):is\(([^)]*)\)/)?.[1] ?? ""
     for (const cls of ["md\\:text-sm", "sm\\:text-sm", "lg\\:text-sm", "md\\:text-xs"]) expect(sizes).toContain(`.${cls}`)
   })
 
@@ -55,7 +55,7 @@ describe("no field zooms the page on a touch screen", () => {
   it("raises a field in any size of the type scale under 16px, at every width", () => {
     const css = readFileSync("app/globals.css", "utf8")
     const block = css.slice(css.indexOf("NO ZOOM ON FOCUS"))
-    const raised = (block.match(/textarea, select\):is\(([^)]*)\)/)?.[1] ?? "").split(",").map((c) => c.trim())
+    const raised = (block.match(/textarea, select(?:, \[data-field-mirror\])?\):is\(([^)]*)\)/)?.[1] ?? "").split(",").map((c) => c.trim())
     const small = [...css.matchAll(/--text-([a-z0-9]+(?:-[a-z0-9]+)*): ([0-9.]+)rem;/g)].filter(([, , rem]) => Number(rem) < 1).map(([, name]) => name)
     expect(small).toEqual(expect.arrayContaining(["sm", "xs", "ui", "ui-sm", "meta", "micro", "body"]))
     for (const name of small) {

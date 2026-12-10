@@ -124,7 +124,7 @@ export default function TaskVisibilityDialog({
         {restricted && !withTask ? (
           <div className="grid gap-2">
             <ShareHeading>People added</ShareHeading>
-            {may ? <ShareTokenInvite search={search} roles={SEE} defaultRole="see" existing={existing} onInvite={async (picked) => save(true, [...people, ...picked.map((u) => u.user_uuid)])} /> : null}
+            {may ? <ShareTokenInvite search={search} from="project" roles={SEE} defaultRole="see" existing={existing} onInvite={async (picked) => save(true, [...people, ...picked.map((p) => p.id)])} /> : null}
             {people.length === 0 ? (
               <p className="text-ui-sm text-ink-3">{may ? "No one else yet. Add people from the project." : "No one else."}</p>
             ) : (

@@ -4,6 +4,8 @@ import { useCallback, type ForwardedRef } from "react"
 // phone (app/overlay.css 8): a :has() tried every element for them. It says
 // "closing" once every float up has begun to leave (app/phone.css C9).
 const floats = new Set<HTMLElement>()
+// Radix's popper swaps an open float's ref at each render, in one commit: no new placement.
+const letGo = new Set<HTMLElement>()
 
 function mark() {
   const html = document.documentElement
@@ -30,9 +32,11 @@ export function useFloatRef<T extends HTMLElement>(ref: ForwardedRef<T>) {
       const set = (n: T | null) => (typeof ref === "function" ? ref(n) : ref && (ref.current = n))
       set(node)
       if (!node) return
-      node.parentElement?.setAttribute("data-overlay-wrapper", "")
-      // Finish a box's grow-in before the float is placed in it (e2e/newTaskTemplate).
-      for (const a of holdingAnimationsAbove(node)) a.finish()
+      if (!letGo.delete(node)) {
+        node.parentElement?.setAttribute("data-overlay-wrapper", "")
+        // Finish a box's grow-in before the float is placed in it (e2e/newTaskTemplate).
+        for (const a of holdingAnimationsAbove(node)) a.finish()
+      }
       floats.add(node)
       mark()
       const leaving = new MutationObserver(mark)
@@ -42,6 +46,8 @@ export function useFloatRef<T extends HTMLElement>(ref: ForwardedRef<T>) {
         leaving.disconnect()
         floats.delete(node)
         mark()
+        letGo.add(node)
+        queueMicrotask(() => letGo.delete(node))
       }
     },
     [ref],

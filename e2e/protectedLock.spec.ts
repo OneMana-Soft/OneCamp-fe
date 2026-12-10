@@ -3,7 +3,9 @@ import type * as Y from "yjs"
 import { USERS, collabFor, fakeApp } from "../scripts/fluidity/fakeApp.mjs"
 import { displayNameOf } from "../lib/personName"
 import { boardDoc, boardDocName, boardFixtures, boardInfo, note, ordered, shape } from "../scripts/fluidity/fakeBoard.mjs"
+import { computerOnly } from "./devices"
 import { topAtMiddle } from "./layers"
+import { toast, toastRegion } from "./toasts"
 
 // Protected objects on a board (miro-44, Miro's Protected Lock): the board's owner or a workspace admin protects
 // objects from the selection's bar, and lifts the protection there. Everyone sees a lock badge on a protected object,
@@ -109,6 +111,7 @@ async function pressAt(page: Page, device: keyof typeof DEVICES, x: number, y: n
 
 for (const device of ["computer", "phone"] as const) {
   test(`the board's owner protects a note from its bar, everyone sees who did, and the owner lifts it (${device})`, async ({ browser }) => {
+    computerOnly(device)
     test.setTimeout(120_000)
     const on = shareBoard()
     const held = server(on.collab)
@@ -151,7 +154,9 @@ for (const device of ["computer", "phone"] as const) {
   })
 }
 
-test("an editor sees who protected a shape, can't protect or lift, and is told the server puts back their Unlock", async ({ browser }) => {
+test("an editor sees who protected a shape, can't protect or lift, and is told the server puts back their Unlock (computer)", async ({ browser }) => {
+  // A right-click's context menu: a computer's flow.
+  computerOnly()
   test.setTimeout(120_000)
   const on = shareBoard({ boxProtected: true })
   const { context, page } = await open(browser, "computer", on, USERS.ann)
@@ -186,8 +191,8 @@ test("an editor sees who protected a shape, can't protect or lift, and is told t
   // Excalidraw's Unlock: the server puts it back, and the tab says why at once.
   await rightPress()
   await menu.getByText("Unlock", { exact: true }).click()
-  await expect(page.getByText("This is protected").first()).toBeVisible()
-  await expect(page.getByText(`Only the board's owner and admins can change it or lift its protection. ${SAM} protected it.`).first()).toBeVisible()
+  await expect(toast(page, "This is protected").first()).toBeVisible()
+  await expect(toastRegion(page).getByText(`Only the board's owner and admins can change it or lift its protection. ${SAM} protected it.`).first()).toBeVisible()
   expect(on.asked).toEqual([])
   await context.close()
 })

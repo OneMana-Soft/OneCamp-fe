@@ -7,7 +7,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { SCREENS, putOnScreen, type ScreenName } from "@/lib/testing/screens"
 import { SHEET_QUERY } from "@/components/ui/overlayMode"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { MenuOnDemand } from "@/components/ui/menuOnDemand"
+import { loadMenuOnDemand, MenuOnDemand } from "@/components/ui/menuOnDemandLazy"
+
+// Its code is in before the first press (a press made earlier: menuOnDemandLazy.test.tsx).
+await loadMenuOnDemand()
 
 // On a phone a menu is a bottom sheet (app/overlay.css §8) that rises under the
 // finger that opened it. Radix opens a menu on pointerdown, so the sheet was up

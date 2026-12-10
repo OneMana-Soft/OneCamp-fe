@@ -470,7 +470,9 @@
   height: 44px;
 }
 /* The Library's own buttons (Excalidraw's sidebar: Browse libraries and its
-   menu, 32px) take a finger (V-1106). A mouse keeps Excalidraw's 32px. */
+   menu, 32px) take a finger (V-1106), and so does its header: the search and
+   library tabs and Close, drawn from Excalidraw's own --lg-button-size (36px),
+   are drawn 44px from it (V-1296). A mouse keeps Excalidraw's sizes. */
 @media (pointer: coarse) {
   [data-board-page] .excalidraw .default-sidebar :is(.library-menu-browse-button, .dropdown-menu-button) {
     min-height: var(--m-hit);
@@ -478,6 +480,27 @@
   [data-board-page] .excalidraw .default-sidebar .dropdown-menu-button {
     min-width: var(--m-hit);
   }
+  [data-board-page] .excalidraw .default-sidebar .sidebar__header {
+    --lg-button-size: var(--m-hit);
+  }
+}
+/* The Library sheet opens under the board's toolbar (V-1317). Excalidraw draws
+   it down the canvas's whole right edge, and the board's top cluster (the
+   board page's top-3, a ChromeCluster's h-10) lies over its header at the
+   page's layer, so its search and library tabs and Close were out of a
+   mouse's reach. Raised over the cluster instead, it would hide the
+   cluster's right half (Share, Comments, Ask AI) while it is open; so it
+   starts the same gap under the cluster and takes the cluster's right inset,
+   a floating sheet on the line the board's own panels open on (Find,
+   Frames, Add from OneCamp: boardSidePanel's right-3 top-16). A narrow
+   window's docked band already starts the canvas under it, and a phone's
+   Library (Excalidraw's own UI there) keeps its place. */
+[data-board-page]:not([data-board-docked]) .excalidraw:not(.excalidraw--mobile) .default-sidebar {
+  top: calc(var(--spacing) * (3 + 10 + 3));
+  right: calc(var(--spacing) * 3);
+  bottom: calc(var(--spacing) * 3);
+  border: 0;
+  border-radius: var(--border-radius-lg);
 }
 /* Excalidraw's style panel (Edit, or the notes bar's More) under a finger
    (V-1175): its buttons, the fonts among them, its radios' labels and its

@@ -190,6 +190,7 @@ export function OptionsEditor<O extends ChoiceOption>({
                   <p>{note}</p>
                   <div className="flex gap-1.5">
                     <Button
+                      type="button"
                       size="xs"
                       variant="secondary"
                       disabled={busy}
@@ -200,7 +201,7 @@ export function OptionsEditor<O extends ChoiceOption>({
                     >
                       Remove option
                     </Button>
-                    <Button size="xs" variant="ghost" onClick={() => setRemoving(null)}>
+                    <Button type="button" size="xs" variant="ghost" onClick={() => setRemoving(null)}>
                       Keep it
                     </Button>
                   </div>

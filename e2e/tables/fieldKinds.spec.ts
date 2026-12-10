@@ -155,12 +155,15 @@ test("at 390 under a finger, a long text opens in a sheet with Cancel and Save u
   await expect(sheet).toBeVisible()
   const box = sheet.getByRole("textbox", { name: "Notes" })
   await expect(box).toHaveValue("Venue opens at nine\nKeys by eight")
+  // The sheet keeps a phone's keyboard down as it opens (UX-REVIEW A15, 8 Dec): a person taps the box to write.
+  await expect(box).not.toBeFocused()
   const footer = sheet.locator("[data-sheet-footer]")
   for (const name of ["Cancel", "Save"]) {
     const b = (await footer.getByRole("button", { name }).boundingBox())!
     expectTouchSize(b.height, `${name} under a finger`)
   }
   // Cancel puts it back, and nothing is written.
+  await box.tap()
   await box.fill("Venue opens at ten")
   await footer.getByRole("button", { name: "Cancel" }).tap()
   await expect(sheet).toHaveCount(0)
@@ -169,7 +172,8 @@ test("at 390 under a finger, a long text opens in a sheet with Cancel and Save u
 
   // Save writes it.
   await notes.tap()
-  await sheet.getByRole("textbox", { name: "Notes" }).fill("Venue opens at ten\nKeys by eight")
+  await box.tap()
+  await box.fill("Venue opens at ten\nKeys by eight")
   await sheet.locator("[data-sheet-footer]").getByRole("button", { name: "Save" }).tap()
   await expect.poll(() => server.valuesOf(0).notes).toBe("Venue opens at ten\nKeys by eight")
   await expect(page.getByRole("button", { name: "Notes: Venue opens at ten" })).toBeVisible()
@@ -197,7 +201,9 @@ test("at 390 under a finger, a long text's sheet answers at once while the picke
     await notes.tap()
     const sheet = page.getByRole("dialog", { name: "Notes" })
     await expect(sheet).toBeVisible()
-    await sheet.getByRole("textbox", { name: "Notes" }).fill("Venue opens at ten")
+    const box = sheet.getByRole("textbox", { name: "Notes" })
+    await box.tap()
+    await box.fill("Venue opens at ten")
     await sheet.locator("[data-sheet-footer]").getByRole("button", { name: "Save" }).tap()
     await expect.poll(() => server.valuesOf(0).notes).toBe("Venue opens at ten")
   } finally {

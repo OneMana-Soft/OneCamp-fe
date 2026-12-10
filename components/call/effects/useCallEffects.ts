@@ -19,6 +19,9 @@ export interface CallEffectsControl {
   setNoise: (n: NoiseLevel) => void
   setTouchUp: (t: TouchUp) => void
   setLowLight: (on: boolean) => void
+  setStudio: (on: boolean) => void
+  /** Whether Studio sound is rebuilding this microphone's highs now (it is narrowband), not only chosen. */
+  studioActing?: boolean
   /** Which effect is being put on now: the camera's look, or the microphone's. */
   busy: "camera" | "noise" | null
   /** Whether the CPU watch has made the effects lighter, until the person chooses again. */
@@ -34,12 +37,13 @@ const cameraOf = (room: Room) => room.localParticipant.getTrackPublication?.(Tra
 const micOf = (room: Room) => room.localParticipant.getTrackPublication?.(Track.Source.Microphone)?.track as LocalAudioTrack | undefined
 
 /** Whether a choice has anything for the runner to do. Pure. */
-export const anyEffect = (e: CallEffects) => cameraOn(lookOf(e)) || e.noise !== "standard"
+export const anyEffect = (e: CallEffects) => cameraOn(lookOf(e)) || e.noise !== "standard" || e.studio
 
 export function useCallEffects(room: Room): CallEffectsControl {
   const [effects, setEffects] = useState<CallEffects>(() => (typeof window === "undefined" ? NO_EFFECTS : readEffects()))
   const [busy, setBusy] = useState<CallEffectsControl["busy"]>(null)
   const [lightened, setLightened] = useState(false)
+  const [studioActing, setStudioActing] = useState(false)
   const want = useRef(effects)
   want.current = effects
 
@@ -54,6 +58,7 @@ export function useCallEffects(room: Room): CallEffectsControl {
         busy: setBusy,
         choose: (e) => choose.current(e),
         lightened: () => setLightened(true),
+        studioActing: setStudioActing,
       }),
     )
     return runner.current
@@ -67,12 +72,18 @@ export function useCallEffects(room: Room): CallEffectsControl {
     const onPublished = (pub: LocalTrackPublication) => {
       if (!pub.track || (!anyEffect(want.current) && !runner.current)) return
       if (pub.source === Track.Source.Camera) void run().then((r) => r.camera(pub.track as LocalVideoTrack, lookOf(want.current)))
-      if (pub.source === Track.Source.Microphone) void run().then((r) => r.noise(pub.track as LocalAudioTrack, want.current.noise))
+      if (pub.source === Track.Source.Microphone)
+        void run().then(async (r) => {
+          await r.noise(pub.track as LocalAudioTrack, want.current.noise)
+          r.studio(pub.track as LocalAudioTrack, want.current.studio)
+        })
     }
     lp.on(ParticipantEvent.LocalTrackPublished, onPublished)
     for (const pub of lp.trackPublications?.values() ?? []) onPublished(pub as LocalTrackPublication)
     return () => {
       lp.off(ParticipantEvent.LocalTrackPublished, onPublished)
+      // Studio sound's ear stops with the call.
+      void runner.current?.then((r) => r.studio(null, false))
     }
   }, [room, run])
 
@@ -91,6 +102,7 @@ export function useCallEffects(room: Room): CallEffectsControl {
       if (camera && !sameLook(lookOf(was), look) && (cameraOn(look) || runner.current)) void run().then((r) => r.camera(camera, look))
       const mic = micOf(room)
       if (mic && was.noise !== next.noise && (next.noise !== "standard" || runner.current)) void run().then((r) => r.noise(mic, next.noise))
+      if (mic && was.studio !== next.studio && (next.studio || runner.current)) void run().then((r) => r.studio(mic, next.studio))
     },
     [room, run],
   )
@@ -98,7 +110,7 @@ export function useCallEffects(room: Room): CallEffectsControl {
   const set = useMemo(() => settersFor(change), [change])
 
   // The strain watch, while something heavy is on.
-  const heavy = cameraOn(lookOf(effects)) || effects.noise === "strong"
+  const heavy = cameraOn(lookOf(effects)) || effects.noise === "strong" || studioActing
   useEffect(() => {
     if (!heavy) return
     let stop: (() => void) | null = null
@@ -112,5 +124,5 @@ export function useCallEffects(room: Room): CallEffectsControl {
     }
   }, [heavy, run])
 
-  return useMemo(() => ({ effects, ...set, busy, lightened, unavailable }), [effects, set, busy, lightened])
+  return useMemo(() => ({ effects, ...set, busy, lightened, studioActing, unavailable }), [effects, set, busy, lightened, studioActing])
 }

@@ -17,6 +17,8 @@ vi.mock("@/components/calendar/quickCreateCard", async () => ({ QuickCreateCard:
 vi.mock("@/components/calendar/goToDate", async () => ({ GoToDate: () => null }))
 vi.mock("@/components/calendar/eventMenu", async () => ({ EventMenu: () => null }))
 vi.mock("@/components/calendar/eventPopover", async () => ({ EventPopover: () => null }))
+// The month read ahead when idle (hooks/useCalendarRange.ts, through axiosInstance): never answered here.
+vi.mock("@/lib/axiosInstance", async () => (await import("@/lib/testing/axiosInstance")).axiosInstanceModule({ default: { get: () => new Promise(() => {}) } }))
 vi.mock("@/hooks/useFetch", () => ({
   useFetch: (url: string) => ({ data: url.includes("/event/getEvents") ? { data: [] } : { data: { isConnected: false } }, isLoading: false, mutate: vi.fn() }),
   useFetchOnlyOnce: () => ({ data: { data: { user_uuid: "me" } } }),

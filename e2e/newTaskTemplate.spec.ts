@@ -41,7 +41,7 @@ const field = (id: string, name: string, kind: string, position: number, options
 /** Stubs the project, its templates and make: the first make is refused for the Customer and Area it asks for, and each says what the project couldn't take. */
 async function stub(page: Page, testInfo: TestInfo, made: Record<string, unknown>[]) {
   await stubBackend(page, testInfo, {
-    "/project/projectListByAdminUID": { msg: "ok", data: [project] },
+    "/project/forNewTask": { msg: "ok", data: [project] },
     [`/project/taskList/${P}`]: { msg: "ok", data: { ...project, project_task_count: 0, project_tasks: [] }, pageCount: 1 },
     [`/project/info/${P}`]: { msg: "ok", data: project },
     [`/project/membersInfo/${P}`]: { msg: "ok", data: project },

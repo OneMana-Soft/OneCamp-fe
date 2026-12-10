@@ -136,6 +136,8 @@ export default function BoardExport({
   title,
   boardId,
   onClose,
+  format: initial = "pdf",
+  deck = false,
 }: {
   api: ExcalidrawImperativeAPI
   provider: HocuspocusProvider
@@ -143,9 +145,13 @@ export default function BoardExport({
   /** The board, its exports are told under in the admin log. */
   boardId: string
   onClose: () => void
+  /** The format chosen as it opens: the deck (Export deck (PDF), claude-boards-09 2) is this export with PDF. */
+  format?: Format
+  /** Opened as the deck: named so, the frames' PDF chosen; the label rule holds as for any export. */
+  deck?: boolean
 }) {
   const { toast } = useToast()
-  const [format, setFormat] = React.useState<Format>("pdf")
+  const [format, setFormat] = React.useState<Format>(initial)
   const [busy, setBusy] = React.useState(false)
   // A label that holds exports back (miro-44 L): the server refuses the export's tell in its own words, so no file is
   // made; the dialog says so before anyone tries.
@@ -167,7 +173,7 @@ export default function BoardExport({
 
   return (
     <ResponsiveDialog
-      title="Export this board"
+      title={deck ? "Export the deck" : "Export this board"}
       description="A copy to keep or share. It is made here, in this browser."
       onClose={onClose}
       footer={

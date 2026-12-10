@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 const teams = { data: [{ team_uuid: "team-1", team_name: "Studio" }] }
-vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: teams, isLoading: false }) }))
+// Its teams' states have their own tests (createProjectTeams.test.tsx).
+vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: teams, isLoading: false }), useFetchOnlyOnce: () => ({}) }))
 
 const sent: Record<string, unknown>[] = []
 let reply: unknown = { project_uuid: "p-1", project_name: "Acme site" }

@@ -30,6 +30,25 @@ export async function previewFormula(tableId: string, formula: string, fieldId?:
   return res.data?.data as FormulaPreview
 }
 
+/** The AI's formula for a field: why it works it out so, and its preview on the first rows, checked by the server. */
+export interface FormulaSuggestion {
+  formula: string
+  why: string
+  preview: FormulaPreview
+}
+
+/**
+ * The AI writes a formula from words (ask), or fixes one that doesn't read (formula, with no ask), for a table's
+ * manager (POST /tables/{id}/formula/assist, the AI edition). Nothing is saved. Its failures are the caller's to
+ * say, in the server's words. It waits as long as the model takes (timeout 0, which the client keeps as a
+ * request's own), and its path is written here, not in services/endpoints or lib/http/requestTimeout, which every
+ * route's first load carries.
+ */
+export async function assistFormula(tableId: string, ask: string, formula: string, fieldId?: string): Promise<FormulaSuggestion> {
+  const res = await axiosInstance.post(inZone(`/tables/${tableId}/formula/assist`), { ask, formula, field_id: fieldId }, { ...OWN_ERRORS, timeout: 0 })
+  return res.data?.data as FormulaSuggestion
+}
+
 /** What changing a field's type would do to its cells: kept as they are, converted, and values cleared. */
 export interface ConvertCounts {
   kept: number

@@ -8,8 +8,14 @@
 // null for anything it can't turn into a safe, bounded chart, so a malformed or
 // still-streaming block simply falls back to a plain code block. All limits are
 // hard caps so a hostile/huge spec can't blow up the DOM or the render cost.
+//
+// Its code comes with SvgChart's, as one chunk (V-1320, lib/lazy/svgChartGuard): only SvgChart imports more than its types,
+// and a caller with a spec to draw hands it to components/charts/svgChartPart's SpecChartPart, which normalizes it there.
 
-export type ChartType = "bar" | "line" | "area" | "pie";
+import { MAX_DOTS } from "@/lib/utils/chartLimits";
+
+/** "number" is one figure (its first series' first value); "scatter" is points, not series. */
+export type ChartType = "bar" | "line" | "area" | "pie" | "number" | "scatter";
 
 export interface ChartSeries {
     /** Optional series label, shown in the legend. */
@@ -25,6 +31,12 @@ interface ChartSpecInput {
     series?: unknown;
     /** Convenience: a single unnamed series may be given as `values` directly. */
     values?: unknown;
+    /** Bar and area charts: each series on the ones before it. */
+    stacked?: unknown;
+    /** A scatter's points, {x, y, label}, and what its two axes measure. */
+    points?: unknown;
+    xLabel?: unknown;
+    yLabel?: unknown;
 }
 
 /** A series ready to draw. Charts the app builds itself may also set how it's
@@ -38,6 +50,17 @@ export interface NormalizedSeries extends Required<ChartSeries> {
     /** A CSS colour of the app's own, where a series means something (a
      * status). Otherwise the theme's chart colours, in turn. */
     color?: string;
+    /** A bar chart's series drawn as a line over its bars (a combo chart). */
+    kind?: "line";
+    /** Drawn against an axis of its own at the right, for a measure of another scale. */
+    axis?: "right";
+}
+
+/** One point of a scatter: its two numbers and its name. */
+export interface ChartPoint {
+    x: number;
+    y: number;
+    label: string;
 }
 
 /** A validated, bounded, render-ready chart. Every series has the same length
@@ -47,10 +70,13 @@ export interface NormalizedChart {
     title: string;
     labels: string[];
     series: NormalizedSeries[];
-    /** Area charts the app builds: each series a band on top of the ones
-     * before it (the first at the bottom), as a cumulative flow is drawn. An
-     * agent's spec can't set it. */
+    /** Area and bar charts: each series a band (a segment) on top of the ones
+     * before it (the first at the bottom), as a cumulative flow is drawn. */
     stacked?: boolean;
+    /** A scatter's points (at most MAX_DOTS) and what its axes measure. */
+    points?: ChartPoint[];
+    xLabel?: string;
+    yLabel?: string;
     /** What the value axis counts ("Tasks", "Hours"), written above it when
      * the title alone doesn't say. Charts the app builds set it; an agent's
      * spec can't. */
@@ -64,8 +90,9 @@ const MAX_SERIES = 8;
 const MAX_TITLE = 120;
 const MAX_LABEL = 40;
 const MAX_NAME = 40;
+export { MAX_DOTS };
 
-const CHART_TYPES: ReadonlySet<string> = new Set(["bar", "line", "area", "pie"]);
+const CHART_TYPES: ReadonlySet<string> = new Set(["bar", "line", "area", "pie", "number", "scatter"]);
 
 function clampString(v: unknown, max: number): string {
     if (typeof v !== "string") return "";
@@ -95,8 +122,8 @@ function asArray(v: unknown): unknown[] | null {
 // might reasonably produce: an explicit `series` array of {name, values}, or a
 // bare `values` array (a single unnamed series). A `series` given as a flat
 // number array is also accepted as one unnamed series.
-function extractRawSeries(input: ChartSpecInput): { name?: unknown; values: unknown[] }[] {
-    const out: { name?: unknown; values: unknown[] }[] = [];
+function extractRawSeries(input: ChartSpecInput): { name?: unknown; values: unknown[]; kind?: unknown; axis?: unknown }[] {
+    const out: { name?: unknown; values: unknown[]; kind?: unknown; axis?: unknown }[] = [];
 
     const series = input.series;
     if (Array.isArray(series)) {
@@ -107,9 +134,9 @@ function extractRawSeries(input: ChartSpecInput): { name?: unknown; values: unkn
         } else {
             for (const entry of series) {
                 if (entry && typeof entry === "object") {
-                    const e = entry as { name?: unknown; values?: unknown };
+                    const e = entry as { name?: unknown; values?: unknown; kind?: unknown; axis?: unknown };
                     const values = asArray(e.values);
-                    if (values) out.push({ name: e.name, values });
+                    if (values) out.push({ name: e.name, values, kind: e.kind, axis: e.axis });
                 }
             }
         }
@@ -144,12 +171,23 @@ export function normalizeChartSpec(raw: unknown): NormalizedChart | null {
     }
     if (!input || typeof input !== "object") return null;
 
-    const rawSeries = extractRawSeries(input);
-    if (rawSeries.length === 0) return null;
-
     const type: ChartType = CHART_TYPES.has(String(input.type).toLowerCase())
         ? (String(input.type).toLowerCase() as ChartType)
         : "bar";
+    const title = clampString(input.title, MAX_TITLE);
+    if (type === "scatter") {
+        const points: ChartPoint[] = [];
+        for (const p of asArray(input.points) ?? []) {
+            const o = (p ?? {}) as { x?: unknown; y?: unknown; label?: unknown };
+            const x = toFiniteNumber(o.x);
+            const y = toFiniteNumber(o.y);
+            if (x !== null && y !== null && points.length < MAX_DOTS) points.push({ x, y, label: clampString(o.label, MAX_LABEL) });
+        }
+        return points.length ? { type, title, labels: [], series: [], points, xLabel: clampString(input.xLabel, MAX_NAME), yLabel: clampString(input.yLabel, MAX_NAME) } : null;
+    }
+
+    const rawSeries = extractRawSeries(input);
+    if (rawSeries.length === 0) return null;
 
     // Determine the number of points from the raw labels and the longest series.
     const rawLabels = asArray(input.labels) ?? [];
@@ -168,7 +206,7 @@ export function normalizeChartSpec(raw: unknown): NormalizedChart | null {
 
     // Series: coerce every value to a finite number (non-finite/blank => 0) and
     // pad/truncate to `points`. Drop a series that has no finite value at all.
-    const series: Required<ChartSeries>[] = [];
+    const series: NormalizedSeries[] = [];
     for (let si = 0; si < rawSeries.length && series.length < MAX_SERIES; si++) {
         const rs = rawSeries[si];
         const values: number[] = [];
@@ -182,18 +220,21 @@ export function normalizeChartSpec(raw: unknown): NormalizedChart | null {
         series.push({
             name: clampString(rs.name, MAX_NAME) || `Series ${series.length + 1}`,
             values,
+            ...(rs.kind === "line" ? { kind: "line" as const } : {}),
+            ...(rs.axis === "right" ? { axis: "right" as const } : {}),
         });
     }
     if (series.length === 0) return null;
 
     // A pie chart is single-series by definition; keep only the first.
-    const finalSeries = type === "pie" ? series.slice(0, 1) : series;
+    const finalSeries = type === "pie" || type === "number" ? series.slice(0, 1) : series;
 
     return {
         type,
-        title: clampString(input.title, MAX_TITLE),
+        title,
         labels,
         series: finalSeries,
+        ...(input.stacked === true && (type === "bar" || type === "area") ? { stacked: true } : {}),
     };
 }
 

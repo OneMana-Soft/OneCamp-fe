@@ -179,8 +179,9 @@ describe("the composer", () => {
 describe("the scene's tile in the picker", () => {
   const base = {
     controls: PICKER_CONTROLS,
-    effects: { background: { kind: "none" as const }, noise: "standard" as const, touchUp: "off" as const, lowLight: false },
+    effects: { background: { kind: "none" as const }, noise: "standard" as const, touchUp: "off" as const, lowLight: false, studio: true },
     onNoise: vi.fn(),
+    onStudio: vi.fn(),
     onTouchUp: vi.fn(),
     onLowLight: vi.fn(),
     backdrop: vi.fn(async (id: string) => `blob:${id}`),
@@ -222,11 +223,12 @@ describe("the scene's tile in the picker", () => {
 
 describe("the chooser, with a scene made from words", () => {
   const control = (background: { kind: string } = { kind: "none" }) => ({
-    effects: { background, noise: "standard", touchUp: "off", lowLight: false },
+    effects: { background, noise: "standard", touchUp: "off", lowLight: false, studio: true },
     setBackground: vi.fn(),
     setNoise: vi.fn(),
     setTouchUp: vi.fn(),
     setLowLight: vi.fn(),
+    setStudio: vi.fn(),
     busy: null,
     unavailable: async () => null,
   })

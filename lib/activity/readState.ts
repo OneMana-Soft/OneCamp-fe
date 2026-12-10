@@ -10,7 +10,7 @@
  * after it: the rows it counted are kept here (counted) until read here, or
  * where they are (CR-B10 M1).
  */
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { activityKey } from "@/lib/activity/feedPages"
 import type { UnifiedActivityItem } from "@/types/activity"
@@ -68,15 +68,24 @@ export function isUnread(
   return was !== undefined && !(item.priority === "low" && was !== "low")
 }
 
-type Marks = { read: ReadonlySet<string>; unread: ReadonlySet<string>; counted: ReadonlyMap<string, string> }
+export type Marks = { read: ReadonlySet<string>; unread: ReadonlySet<string>; counted: ReadonlyMap<string, string> }
+
+const still = () => () => {}
+const onClient = () => true
+const onServer = () => false
+const kept = (prev: Marks): Marks => ({ read: new Set([...load(READ), ...prev.read]), unread: new Set([...load(UNREAD), ...prev.unread]), counted: new Map([...loadCounted(), ...prev.counted]) })
 
 export function useReadState() {
-  const [marks, setMarks] = useState<Marks>(() => ({ read: new Set(), unread: new Set(), counted: new Map() }))
+  // Drawn here, not hydrating, it starts from what's kept: no second render
+  // of the Inbox to read it in (fluid-02).
+  const hydrating = !useSyncExternalStore(still, onClient, onServer)
+  const [marks, setMarks] = useState<Marks>(() => {
+    const none: Marks = { read: new Set(), unread: new Set(), counted: new Map() }
+    return hydrating ? none : kept(none)
+  })
+  const readAfter = useRef(hydrating)
   // After the first paint (the server's has no storage); anything kept before it stays.
-  useEffect(
-    () => setMarks((prev) => ({ read: new Set([...load(READ), ...prev.read]), unread: new Set([...load(UNREAD), ...prev.unread]), counted: new Map([...loadCounted(), ...prev.counted]) })),
-    [],
-  )
+  useEffect(() => void (readAfter.current && setMarks(kept)), [])
 
   /** Read here (opened, or marked) or unread again; read drops it from counted. Over what's stored, as keep(). */
   const mark = useCallback((keys: string[], asRead: boolean) => {
@@ -101,6 +110,30 @@ export function useReadState() {
     })
   }, [])
 
+  /**
+   * Takes back a mark(keys, true): each key's read, unread and counted as they
+   * were in `was`, the marks before it (UX review A20, Mark all read's Undo). A
+   * row it read comes back as it showed then: a counted row demoted to low since
+   * got no dot, and gets none (CODE-REVIEWER-893), where marking it unread drew one.
+   */
+  const unmark = useCallback((keys: string[], was: Marks) => {
+    setMarks((prev) => {
+      const read = new Set([...load(READ), ...prev.read])
+      const unread = new Set([...load(UNREAD), ...prev.unread])
+      const counted = new Map([...loadCounted(), ...prev.counted])
+      for (const k of keys) {
+        if (!was.read.has(k)) read.delete(k)
+        if (was.unread.has(k)) unread.add(k)
+        const priority = was.counted.get(k)
+        if (priority !== undefined) counted.set(k, priority)
+      }
+      save(READ, read)
+      save(UNREAD, unread)
+      save(COUNTED, counted)
+      return { read, unread, counted }
+    })
+  }, [])
+
   /** The rows the server marks unread now, kept as counted (the newest 500). */
   const keep = useCallback((items: UnifiedActivityItem[]) => {
     setMarks((prev) => {
@@ -113,5 +146,5 @@ export function useReadState() {
     })
   }, [])
 
-  return { read: marks.read, markedUnread: marks.unread, counted: marks.counted, mark, keep }
+  return { read: marks.read, markedUnread: marks.unread, counted: marks.counted, mark, unmark, keep }
 }

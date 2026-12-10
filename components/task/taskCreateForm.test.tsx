@@ -31,8 +31,16 @@ let typeList: { data: { id: string; builtin?: string; name: string; icon: string
 let fieldList: { data: { fields: { id: string; name: string; type: string; options: []; hidden?: boolean }[]; can_edit: boolean } } | undefined
 const routed = (key: string) =>
   key.endsWith("/statuses") ? statuses : key.endsWith("/task-templates") ? templateList : key.endsWith("/types") ? typeList : key.endsWith("/fields") ? fieldList : key ? projects : undefined
+// The statuses' read failing (UX review A27): nothing read, the failure, and its retry.
+const statusRead = vi.hoisted(() => ({ fails: false, retry: vi.fn(), config: undefined as unknown }))
 vi.mock("@/hooks/useFetch", () => ({
-  useFetch: (key: string) => ({ data: routed(key), isLoading: false, mutate: () => {} }),
+  useFetch: (key: string, _schema?: unknown, _swr?: unknown, request?: unknown) => {
+    // The statuses' read's own request config: OWN_ERRORS when the form says the failure itself.
+    if (key.endsWith("/statuses")) statusRead.config = request
+    return key.endsWith("/statuses") && statusRead.fails
+      ? { data: undefined, isLoading: false, isError: new Error("Request failed with status code 500"), mutate: statusRead.retry }
+      : { data: routed(key), isLoading: false, mutate: () => {} }
+  },
   useFetchOnlyOnce: () => ({ data: selfProfile }),
 }))
 // The project's types as the template pieces read its Task type for a default (components/task/taskTemplateParts).
@@ -62,6 +70,7 @@ vi.mock("@/context/MediaQueryContext", () => ({ useMedia: () => ({ isMobile: fal
 
 import store from "@/store/store"
 import TaskCreateForm from "./taskCreateForm"
+import { OWN_ERRORS } from "@/lib/http/ownErrors"
 import { placeAddress, type PlacedAddress } from "@/lib/task/newTaskAddress"
 
 const form = (props: { defaultProjectId?: string; assignToMe?: boolean; address?: PlacedAddress } = {}) => (
@@ -338,6 +347,46 @@ describe("the composer", () => {
     expect((screen.getByLabelText("Task title") as HTMLInputElement).value).toBe("")
     expect(screen.getByRole("button", { name: /Launch/ })).toBeTruthy()
     expect(await screen.findByRole("status")).toBeTruthy()
+  })
+})
+
+// UX review A27 (MAIN 20:3x 8 Dec): with the project's statuses unread, the picker offered the six built-in
+// statuses as the project's. It says the failure in place, with Try again, and lists the project's once read.
+describe("the status picker when the project's statuses didn't load", () => {
+  beforeEach(() => {
+    projects = { data: [project("p1", "Launch", ["Maya"])] }
+    statusRead.fails = true
+    statusRead.retry.mockReset()
+    statusRead.config = undefined
+  })
+  afterEach(() => {
+    statusRead.fails = false
+  })
+
+  it("says so with Try again, and offers no status as the project's", async () => {
+    render(form({ defaultProjectId: "p1" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Status/ }))
+    expect(await screen.findByText("Couldn't load this project's statuses")).toBeTruthy()
+    expect(screen.queryByPlaceholderText("Change status…")).toBeNull()
+    expect(screen.queryByRole("option", { name: /In progress/ })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(statusRead.retry).toHaveBeenCalledTimes(1)
+  })
+
+  // DESIGN-REVIEWER-1 (9 Dec, uxa6 #2): the menu said the failure, and a toast said it again at the same
+  // time ("Something went wrong / The server hit a problem…"). The picker draws it, so its read is quiet
+  // (OWN_ERRORS), as the Type menu's is (taskTemplateParts' TypeChip).
+  it("reads the statuses quietly: the picker is the one that says a failure", () => {
+    render(form({ defaultProjectId: "p1" }))
+    expect(statusRead.config).toEqual(OWN_ERRORS)
+  })
+
+  it("lists the statuses once they are read", async () => {
+    statusRead.fails = false
+    render(form({ defaultProjectId: "p1" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Status/ }))
+    expect(await screen.findByPlaceholderText("Change status…")).toBeTruthy()
+    expect(screen.queryByText("Couldn't load this project's statuses")).toBeNull()
   })
 })
 
@@ -785,5 +834,96 @@ describe("a new task from a template (linear-09)", () => {
     nameIt("Plain bug")
     await create()
     await waitFor(() => expect(toasts.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive", title: expect.stringMatching(/type/i) })))
+  })
+})
+
+describe("sending a message to a project's triage (the chat door)", () => {
+  const message = { kind: "post" as const, id: "m1" }
+  const triaged = (uuid: string, name: string) => ({ ...project(uuid, name), project_triage: { on: true } })
+  const sendButton = () => screen.queryByRole("button", { name: "Send to triage" })
+  beforeEach(() => {
+    projects = { data: [triaged("p1", "Helpdesk"), project("p2", "Roadmap")] }
+    toasts.toast.mockReset()
+  })
+
+  it("is offered beside Create only for a message, where the project picked takes triage", () => {
+    const { unmount } = render(<Provider store={store}><TaskCreateForm defaultProjectId="p2" sendToTriage={message} /></Provider>)
+    expect(sendButton()).toBeNull()
+    unmount()
+    const again = render(<Provider store={store}><TaskCreateForm defaultProjectId="p1" /></Provider>)
+    expect(sendButton()).toBeNull()
+    again.unmount()
+    render(<Provider store={store}><TaskCreateForm defaultProjectId="p1" sendToTriage={message} /></Provider>)
+    expect(sendButton()).not.toBeNull()
+    expect(screen.getByRole("button", { name: "Create task" })).toBeTruthy()
+  })
+
+  it("sends the message with the task, puts nothing on the lists ahead of the server, and says it waits", async () => {
+    send.mockResolvedValue({ task_uuid: "t1", triage: true })
+    const onCreated = vi.fn()
+    render(<Provider store={store}><TaskCreateForm defaultProjectId="p1" sendToTriage={message} onCreated={onCreated} /></Provider>)
+    nameIt()
+    await act(async () => void fireEvent.click(sendButton()!))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(sentPayload()).toMatchObject({ task_project_uuid: "p1", task_send_to_triage: message })
+    expect(lists.create).not.toHaveBeenCalled()
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ taskUUID: "t1", name: "Write the launch notes", triage: true }))
+    // Its words come in a chunk of their own, fetched with the request (lib/task/sentToTriage).
+    await waitFor(() => expect(toasts.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Sent to triage", description: "It waits in Helpdesk's triage until someone takes it up." })))
+  })
+
+  it("says so when a full triage made it the team's work at once, and Create still makes it on the board", async () => {
+    send.mockResolvedValue({ task_uuid: "t2", triage: false })
+    render(<Provider store={store}><TaskCreateForm defaultProjectId="p1" sendToTriage={message} /></Provider>)
+    nameIt()
+    await act(async () => void fireEvent.click(sendButton()!))
+    await waitFor(() => expect(toasts.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Made a task" })))
+    nameIt("Another")
+    await create()
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(sentPayload().task_send_to_triage).toBeUndefined()
+    expect(lists.create).toHaveBeenCalled()
+  })
+
+  // A Send to triage the form refuses (no name) leaves nothing behind: the next Create, by click or by keys, makes the task on the board.
+  it("makes the task on the board with Create after the form refused Send to triage for an empty name", async () => {
+    send.mockResolvedValue({ task_uuid: "t9", triage: false })
+    render(<Provider store={store}><TaskCreateForm defaultProjectId="p1" sendToTriage={message} /></Provider>)
+    nameIt("")
+    await act(async () => void fireEvent.click(sendButton()!))
+    expect(send).not.toHaveBeenCalled()
+    nameIt()
+    await create()
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(sentPayload().task_send_to_triage).toBeUndefined()
+  })
+
+  it("makes the task on the board with Ctrl and Enter after the form refused Send to triage for an empty name", async () => {
+    send.mockResolvedValue({ task_uuid: "t9", triage: false })
+    render(<Provider store={store}><TaskCreateForm defaultProjectId="p1" sendToTriage={message} /></Provider>)
+    nameIt("")
+    await act(async () => void fireEvent.click(sendButton()!))
+    expect(send).not.toHaveBeenCalled()
+    nameIt()
+    await act(async () => void fireEvent.keyDown(screen.getByLabelText("Task title"), { key: "Enter", ctrlKey: true }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(sentPayload().task_send_to_triage).toBeUndefined()
+  })
+
+  // One payload and one follow-up for both buttons: what Create would make is what waits in triage.
+  it("sends what Create sends, and what follows is a made task's: its estimate set once it exists, its type", async () => {
+    send.mockResolvedValue({ task_uuid: "t3", triage: true })
+    keys.setType.mockReset().mockResolvedValue(undefined)
+    render(<Provider store={store}><TaskCreateForm defaultProjectId="p1" sendToTriage={message} address={placeAddress("title=Toner+is+out&priority=high&estimate=2h")} /></Provider>)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Estimate: 2h" })).toBeTruthy())
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Type: Task" })))
+    await pick(/^Bug/)
+    await act(async () => void fireEvent.click(sendButton()!))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    const [made, estimate] = send.mock.calls.map((c) => c[0] as { apiEndpoint: string; payload: Record<string, unknown> })
+    expect(made.payload).toMatchObject({ task_name: "Toner is out", task_priority: "high", task_project_uuid: "p1", task_send_to_triage: message })
+    expect(estimate.payload).toEqual({ task_uuid: "t3", task_estimate_minutes: 120 })
+    await waitFor(() => expect(keys.setType).toHaveBeenCalledWith("t3", expect.any(String)))
+    expect(lists.create).not.toHaveBeenCalled()
   })
 })

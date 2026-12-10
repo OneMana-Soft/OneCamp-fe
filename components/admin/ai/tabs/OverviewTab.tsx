@@ -15,6 +15,7 @@ import { useConfigSwitch } from "@/components/admin/ai/aiSwitch"
 import { SelfTestRows, useSelfTest } from "@/components/admin/ai/AISelfTestSection"
 import AgentActiveWorkPanel from "@/components/admin/AgentActiveWorkPanel"
 import { useFetch } from "@/hooks/useFetch"
+import { ErrorState } from "@/components/ui/error-state"
 import { AdminGet } from "@/services/endpoints/admin"
 import { getAIUsage, setAIEnabled, type AIConfig, type AIUsage } from "@/services/aiModelService"
 import { getAgentInventory } from "@/services/agentService"
@@ -205,14 +206,21 @@ export default function OverviewTab({ onOpenTab }: { onOpenTab?: (t: AISubTab) =
           value={ws.limit > 0 ? `${pct}%` : ws.used.toLocaleString()}
           label={ws.limit > 0 ? "of today's token budget" : "tokens today, no daily budget"}
         />
-        <StatTile loading={activity.isLoading} value={counts.runsToday.toLocaleString()} label="agent runs today" />
-        <StatTile
-          loading={activity.isLoading}
-          value={counts.refusalsWeek.toLocaleString()}
-          label={counts.refusalsWeek === 1 ? "refusal this week" : "refusals this week"}
-          tone={counts.refusalsWeek > 0 ? "danger" : undefined}
-          href={REFUSALS_HREF}
-        />
+        {activity.isError && !activity.data ? (
+          // A failed read of the runs is said as one, with Try again: two zeros said nothing had run and nothing was refused.
+          <ErrorState compact className="sm:col-span-2" subject="today's runs and refusals" onRetry={() => void activity.mutate()} />
+        ) : (
+          <>
+            <StatTile loading={activity.isLoading} value={counts.runsToday.toLocaleString()} label="agent runs today" />
+            <StatTile
+              loading={activity.isLoading}
+              value={counts.refusalsWeek.toLocaleString()}
+              label={counts.refusalsWeek === 1 ? "refusal this week" : "refusals this week"}
+              tone={counts.refusalsWeek > 0 ? "danger" : undefined}
+              href={REFUSALS_HREF}
+            />
+          </>
+        )}
       </div>
 
       {/* The agents at work now; the panel hides itself when none is. */}

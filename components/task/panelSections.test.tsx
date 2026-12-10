@@ -19,6 +19,7 @@ const subtasks = (isAdmin: boolean) => (
     projectMembers={[]}
     onToggleStatus={noop}
     onRename={noop}
+    onDropRename={noop}
     onUpdateStart={noop}
     onUpdateDue={noop}
     onUpdateAssignee={noop}

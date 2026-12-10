@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { ReactNode } from "react"
+import { openUI } from "@/store/slice/uiSlice"
 
 /**
  * The Inbox's Threads tab (chat P2): fourth of Priority, All, Mentions,
@@ -32,7 +33,20 @@ const THREADS = [
   },
 ]
 
-const { search, post, keys, answers } = vi.hoisted(() => ({ search: { current: "tab=threads" }, post: vi.fn(), keys: new Set<string>(), answers: new Map<string, unknown>() }))
+const { search, post, keys, answers, asked } = vi.hoisted(() => ({ search: { current: "tab=threads" }, post: vi.fn(), keys: new Set<string>(), answers: new Map<string, unknown>(), asked: [] as { title: string; description: string; confirmText?: string; destructive?: boolean; onConfirm: () => unknown }[] }))
+// The app's confirm, opened through the UI slice (openUI's confirmAlert, its type written out in
+// components/activity/activityListTabs): what it asks is recorded, and each action it sends.
+type Sent = { type?: string; payload?: { key?: string; data?: unknown } }
+const { ask, sent } = vi.hoisted(() => {
+  const sent: Sent[] = []
+  return {
+    sent,
+    ask: (a: Sent) => {
+      sent.push(a)
+      if (a?.type === "ui/openUI" && a.payload?.key === "confirmAlert") asked.push(a.payload.data as (typeof asked)[number])
+    },
+  }
+})
 vi.mock("@/hooks/useFetch", () => ({
   // One answer per key, the same object each render, as SWR's cache gives.
   useFetch: (key: string) => {
@@ -61,13 +75,13 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search.current),
 }))
 vi.mock("react-redux", () => ({
-  useDispatch: () => vi.fn(),
+  useDispatch: () => ask,
   useSelector: (pick: (s: unknown) => unknown) => pick({ rightPanel: { rightPanelState: { isOpen: false, data: {} } } }),
 }))
 vi.mock("@/hooks/usePhone", () => ({ usePhone: () => false }))
 vi.mock("@/components/navigationBar/tablet/useShellBand", () => ({ usePanelPlacement: () => "beside", useShellBand: () => "desktop" }))
 vi.mock("@/components/later/SaveForLater", () => ({ SaveForLaterButton: () => null }))
-vi.mock("@/services/unreadCache", () => ({ recountInbox: () => {} }))
+vi.mock("@/lib/activity/inboxRecount", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/activity/inboxRecount")>()), recountInbox: () => {} }))
 vi.mock("@/services/activityService", () => ({ markActivitySeen: async () => 0 }))
 vi.mock("@/components/ai/InboxNudges", () => ({ default: () => null }))
 vi.mock("@/components/ai/MyAIActivityCard", () => ({ default: () => <p>The agents record</p> }))
@@ -93,6 +107,8 @@ beforeEach(() => {
   keys.clear()
   answers.clear()
   localStorage.clear()
+  asked.length = 0
+  sent.length = 0
 })
 afterEach(cleanup)
 
@@ -125,11 +141,22 @@ describe("the Threads tab", () => {
     expect(await screen.findByRole("link", { name: /^Jonas Weber in #engineering/ })).toBeTruthy()
   })
 
-  it("marks every thread you follow read", async () => {
+  // UX review A20: one tap read every thread. A thread is marked unread only
+  // at its latest reply, one at a time, so no Undo could put back what was new:
+  // it asks first, saying how many and for whom.
+  it("asks, then marks every thread you follow read", async () => {
     render(<ActivityListTabs />)
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Mark all read" }))
     })
+    expect(post).not.toHaveBeenCalled()
+    expect(asked[0]).toMatchObject({ title: "Mark all 2 threads read?", confirmText: "Mark all read" })
+    expect(asked[0].description).toContain("for you on every device")
+    // The list writes openUI's action out by hand (no import of the slice's export): it must stay the
+    // slice's, its type and its payload's shape both (dispatch takes any action, so tsc can't see it).
+    const action = sent.find((a) => a.type === "ui/openUI")!
+    expect(action).toEqual(openUI({ key: "confirmAlert", data: action.payload!.data as never }))
+    await act(async () => void asked[0].onConfirm())
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/chat-threads/read-all", {}, { suppressErrorToast: true }))
   })
 })

@@ -21,6 +21,7 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils/helpers/cn"
+import { useConfirm } from "@/hooks/useConfirm"
 
 interface MemberPropInfoInterface {
     userInfo: UserProfileDataInterface
@@ -55,12 +56,28 @@ const MemberInfo: React.FC<MemberPropInfoInterface> = ({
         selfProfile.data?.data &&
         selfProfile.data?.data.user_uuid === userInfo.user_uuid
 
+    // The crown changes what someone may do in the team, so one click on a
+    // 16 px glyph asks first, naming them and what the role lets them do
+    // (UX review A20). The server still checks the asker.
+    const confirm = useConfirm()
     const handleCrownClick = () => {
         if (!isAdmin || blockedUUID) return
+        const name = displayNameOf(userInfo)
         if (userInfo.user_is_admin) {
-            handleRemoveAdmin(userInfo.user_uuid)
+            confirm({
+                title: `Remove ${name} as a team admin?`,
+                description: "They stay in the team, but can no longer add or remove its members or admins.",
+                confirmText: "Remove admin",
+                destructive: true,
+                onConfirm: () => handleRemoveAdmin(userInfo.user_uuid),
+            })
         } else {
-            handleMakeAdmin(userInfo.user_uuid)
+            confirm({
+                title: `Make ${name} a team admin?`,
+                description: "They can add and remove the team's members, and make others admins or take it away.",
+                confirmText: "Make admin",
+                onConfirm: () => handleMakeAdmin(userInfo.user_uuid),
+            })
         }
     }
 

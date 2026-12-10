@@ -349,6 +349,31 @@ function kanban(p, url) {
   out.project_tasks_canceled_count = (by.canceled ?? []).length
   return ok(out)
 }
+/**
+ * The project's glance, as GET /project/{id}/glance answers (domain/Project
+ * glanceDomain): over the tasks the board holds, open (not done, not
+ * cancelled), done, and the open ones due before the reader's today or in the
+ * seven days from it, days in ?tz= (UTC when none).
+ */
+function glance(p, url) {
+  const tz = url?.searchParams.get("tz") || "UTC"
+  const dayOf = (at) => {
+    const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(at).split("-").map(Number)
+    return Date.UTC(y, m - 1, d) / DAY
+  }
+  const today = dayOf(new Date())
+  const g = { open: 0, done: 0, overdue: 0, due_this_week: 0 }
+  for (const t of allTasks(p)) {
+    if (t.task_status === "done") g.done++
+    if (t.task_status === "done" || t.task_status === "canceled") continue
+    g.open++
+    if (t.task_due_date === NONE) continue
+    const day = dayOf(new Date(t.task_due_date))
+    if (day < today) g.overdue++
+    else if (day < today + 7) g.due_this_week++
+  }
+  return ok(g)
+}
 /** A list page: ?pageSize=&pageIndex= (from 0), with the page count the reader turns pages by. */
 function listPage(p, url) {
   const size = Number(url?.searchParams.get("pageSize") || 500)
@@ -395,6 +420,7 @@ const projectIdOf = (path) => path.match(/\/project\/([^/]+)\/statuses/)?.[1] ??
 export function workFixtures() {
   return [
     [/\/project\/taskListForKanban\/[^/]+$/, (path, url) => kanban(projectOf(path) ?? BIG_PROJECT, url)],
+    [/\/project\/[^/]+\/glance$/, (path, url) => glance(projectOf(path) ?? BIG_PROJECT, url)],
     [/\/project\/taskList\/[^/]+$/, (path, url) => listPage(projectOf(path) ?? BIG_PROJECT, url)],
     [/\/project\/[^/]+\/timeline$/, (path) => timeline(projectOf(path) ?? BIG_PROJECT)],
     [/\/project\/(info|membersInfo|memberWithAdminFlag)\/[^/]+$/, (path) => ok(projectInfo(projectOf(path) ?? BIG_PROJECT))],
@@ -816,6 +842,8 @@ export function shellFixtures() {
   return [
     [/\/activity\/unified$/, (path, url) => activityPage(url)],
     [/\/search\/unifiedSearch\/.+$/, (path) => searchAnswer(decodeURIComponent(path.split("/unifiedSearch/")[1] || ""))],
+    // The same search with its text in the body, at one address (POST, as the server answers both).
+    [/\/search\/unifiedSearch$/, (path, url, req) => (req.method() === "POST" ? searchAnswer(String(req.postDataJSON()?.global_search_text ?? "")) : undefined)],
     [/\/query\/search$/, (path, url, req) => (req.method() === "POST" ? queryAnswer(req) : undefined)],
     [
       /\/user\/assignedTaskList$/,

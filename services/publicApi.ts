@@ -2,6 +2,8 @@
 // so the signed-in axios instance (refresh, CSRF, logout) is never involved,
 // as with guest links. Failures carry the server's message, written for people.
 
+import { retryAfterSeconds } from "@/lib/http/retryAfter"
+
 /** The server public calls go to (no trailing slash). */
 export const backendBase = (process.env.NEXT_PUBLIC_BACKEND_URL || "").replace(/\/$/, "")
 
@@ -58,15 +60,6 @@ export function sendFailedText(res: { status: number; msg: string }): string {
     default:
       return res.msg
   }
-}
-
-/** A Retry-After header (seconds or a date) in seconds, or undefined. Pure. */
-export function retryAfterSeconds(header: string | null, now = Date.now()): number | undefined {
-  if (!header) return undefined
-  const h = header.trim()
-  if (/^\d+$/.test(h)) return Number(h)
-  const at = Date.parse(h)
-  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - now) / 1000))
 }
 
 const RETRY_MIN_MS = 5_000

@@ -31,6 +31,8 @@ const HELP = "Fields go in braces, like {Price}; a linked table's, after the lin
 
 /** Every function the editor knows, by name. */
 const BY_NAME = new Map<string, FormulaFunction>(FORMULA_FUNCTIONS.flatMap((g) => g.items.map((f) => [f.name, f] as const)))
+/** The functions that read other rows' columns, offered only where a formula may (otherRows). */
+const OTHER_ROWS = new Set(FORMULA_FUNCTIONS.filter((g) => g.otherRows).flatMap((g) => g.items.map((f) => f.name)))
 
 /** How many suggestions show at once. */
 const MAX_SUGGESTIONS = 8
@@ -52,6 +54,14 @@ const GIVES: Record<FormulaResult, string> = {
   checkbox: "a yes or no",
 }
 
+/** A formula the editor holds, for what the editor's owner draws beside it (assist): its text, why it can't be read, and how to put another in the box. */
+export interface FormulaAt {
+  formula: string
+  /** Why the preview says it can't be read; none while it reads. */
+  error?: string
+  apply: (formula: string) => void
+}
+
 function asWord(s: FormulaShown): string {
   switch (s.kind) {
     case "blank":
@@ -63,6 +73,13 @@ function asWord(s: FormulaShown): string {
     default:
       return s.text
   }
+}
+
+/** What a preview says: what the formula gives and its first values (noSamples, with none), or why it can't be read. */
+export function previewWords(preview: FormulaPreview, write: FormulaWriter, noSamples?: string): string {
+  if (preview.error) return preview.error
+  const values = preview.values.map((v) => asWord(showFormulaValue(v, preview.result, write))).join(", ")
+  return `Gives ${GIVES[preview.result]}${values ? `: ${values}` : noSamples ? `. ${noSamples}` : ""}`
 }
 
 /**
@@ -134,6 +151,8 @@ export function FormulaEditor({
   help = HELP,
   noSamples,
   useLinked = noLinks,
+  otherRows,
+  assist,
   fieldId,
   value,
   onChange,
@@ -150,6 +169,10 @@ export function FormulaEditor({
   noSamples?: string
   /** A linked input's fields, by its linked id (none: no links); a hook, the same one every render. */
   useLinked?: (linked: string | undefined) => FormulaInput[]
+  /** Whether a formula may read other rows' columns (ALL, SUMIF): a table's may, a task's reads its own task. */
+  otherRows?: boolean
+  /** What the AI offers under the preview (a table's, for its managers: components/table/FormulaAssist); none, a task's editor. */
+  assist?: (at: FormulaAt) => React.ReactNode
   /** The formula field being edited; none for a new one. */
   fieldId?: string
   value: string
@@ -250,10 +273,10 @@ export function FormulaEditor({
     if (kind === "linked") return ofFields(linkedInputs)
     const prefix = partial.toUpperCase()
     return [...BY_NAME.values()]
-      .filter((f) => f.name.startsWith(prefix) && f.name !== prefix)
+      .filter((f) => f.name.startsWith(prefix) && f.name !== prefix && (otherRows || !OTHER_ROWS.has(f.name)))
       .slice(0, MAX_SUGGESTIONS)
       .map((f) => ({ key: f.name, label: f.name, hint: f.about, insert: `${f.name}(` }))
-  }, [kind, partial, dismissed, others, linkedInputs])
+  }, [kind, partial, dismissed, others, linkedInputs, otherRows])
   const shown = suggestions.length > 0
   const choose = (sg: Suggestion) => {
     if (!ctx) return
@@ -284,13 +307,9 @@ export function FormulaEditor({
   const listId = React.useId()
   const message = !value.trim()
     ? help
-    : preview?.error
-      ? preview.error
-      : preview
-        ? `Gives ${GIVES[preview.result]}${
-            preview.values.length ? `: ${preview.values.map((v) => asWord(showFormulaValue(v, preview.result, write))).join(", ")}` : noSamples ? `. ${noSamples}` : ""
-          }`
-        : checking
+    : preview
+      ? previewWords(preview, write, noSamples)
+      : checking
           ? "Checking…"
           : failed
             ? "This formula couldn't be checked just now. It's kept as typed."
@@ -305,6 +324,8 @@ export function FormulaEditor({
         <div
           ref={backdrop}
           aria-hidden="true"
+          // Raised to 16px with the box on a touch screen (app/globals.css NO ZOOM ON FOCUS), so the caret stays on its text.
+          data-field-mirror=""
           className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-ui-sm leading-[21px] text-ink-2"
         >
           {highlightFormula(value, pair ?? [])}
@@ -375,6 +396,8 @@ export function FormulaEditor({
         {preview?.error ? <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden /> : null}
         <span>{message}</span>
       </p>
+      {/* Applied as typed text: focus goes back where the AI's dialog was opened from, never to the box (a phone's keys). */}
+      {assist?.({ formula: value, error: preview?.error, apply: onChange })}
       {others.length > 0 && (
         <div className="space-y-1">
           <p className="text-meta font-medium text-ink-3">Fields</p>
@@ -409,7 +432,7 @@ export function FormulaEditor({
         </button>
         {showFunctions && (
           <div className="mt-1 max-h-48 space-y-2 overflow-y-auto rounded-lg bg-sunken p-1.5">
-            {FORMULA_FUNCTIONS.map((g) => (
+            {FORMULA_FUNCTIONS.filter((g) => otherRows || !g.otherRows).map((g) => (
               <div key={g.group}>
                 <p className="px-1 pb-0.5 text-meta font-medium text-ink-3">{g.group}</p>
                 {g.items.map((fn) => (

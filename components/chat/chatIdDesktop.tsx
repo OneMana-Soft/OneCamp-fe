@@ -6,6 +6,7 @@ import { PRESENCE_WORDS, presenceOf } from "@/lib/presence";
 import { searchWithinHref } from "@/lib/search/within";
 import { displayNameOf } from "@/lib/personName";
 import { useFetchOnlyOnce } from "@/hooks/useFetch";
+import { takeAheadOf } from "@/lib/http/readAhead";
 import { GetEndpointUrl } from "@/services/endPoints";
 import { HEADER_ICON, HuddleBanner, HuddleButton, NotificationSubmenu } from "@/components/channel/conversationHeaderParts";
 import { ChatFace } from "@/components/message/chatFace";
@@ -43,7 +44,9 @@ import { AGENT_PEER_LINE, isAgentPeer, mayCallPeer } from "@/lib/botCopy"
 export const ChatIdDesktop = ({chatId, handleSend}: {chatId: string, handleSend: (latestContent?: string) => boolean | void}) => {
     const dispatch = useDispatch()
     const list = useDmList(chatId)
-    const otherUserInfo  = useFetchOnlyOnce<UserProfileInterface>(`${GetEndpointUrl.SelfProfile}/${chatId}`)
+    // The first of the DM's readers to ask: it takes the answer read before the open, if any (lib/conversation/warmNext).
+    const otherKey = `${GetEndpointUrl.SelfProfile}/${chatId}`
+    const otherUserInfo  = useFetchOnlyOnce<UserProfileInterface>(otherKey, undefined, undefined, takeAheadOf(otherKey))
     const selfProfile = useFetchOnlyOnce<UserProfileInterface>(GetEndpointUrl.SelfProfile)
     // A DM's level: one write for its header and a phone's sheet (hooks/useConversationNotification).
     const notification = useChatNotification(chatId, otherUserInfo.data?.data?.notification_type)
@@ -89,7 +92,7 @@ export const ChatIdDesktop = ({chatId, handleSend}: {chatId: string, handleSend:
     const isOnline = presence === "active";
 
     return (
-        <div className='flex flex-col h-full relative'>
+        <div data-conversation={`dm:${dmWith(chatId, selfProfile.data?.data?.user_uuid)?.id ?? ""}`} className='flex flex-col h-full relative'>
             {/* A DM's header (design v3 chat, C02): 52px on the sheet, the
                 28px face with presence, the name at 15/590 and the status after
                 a hairline. An agent shows its provenance where a person's

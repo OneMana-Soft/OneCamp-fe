@@ -123,6 +123,10 @@ export function InviteForm({ asAdmin, emailOn = true, seats, known, name = "emai
   const sending = sendingOne || round.sending
   const [single, setSingle] = useState<{ answer: InvitationAnswer; email: string } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  // The field takes focus with a mouse only: on a touch screen focus throws the
+  // keyboard up over the sheet before it is read (as Dialog's first field,
+  // components/ui/dialog), and at the time zoomed the page (UX-REVIEW 7 Dec A15).
+  const [finePointer] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches)
   const knownSet = useMemo(() => known ?? new Set<string>(), [known])
 
   const add = (text: string) => {
@@ -316,7 +320,7 @@ export function InviteForm({ asAdmin, emailOn = true, seats, known, name = "emai
                   setDraft("")
                 }
               }}
-              autoFocus
+              autoFocus={finePointer}
               aria-describedby={[refusal && `invite-${name}-refusal`, invalid.length > 0 && `invite-${name}-invalid`, seatNote && seatNoteId].filter(Boolean).join(" ") || undefined}
             />
           </div>

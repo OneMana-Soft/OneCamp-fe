@@ -22,6 +22,9 @@ const AUDIT_TAB_OTHERS = {
   "/admin/plan": { msg: "ok", data: { plan: "free", used: 2, limit: 25, free_plan: true, locked: [], controls: [] } },
 }
 const RAVI = { user_uuid: "8c1f4b2e-0d3a-4f5e-9b6c-7a8d9e0f1a2b", user_name: "Ravi Iyer", user_email_id: "ravi@example.com" }
+/** The card's people: the admin's members list, every page of it (components/admin/everyMember.ts), which keeps departed people as a hold does. */
+const MEMBERS = "/admin/getAllUsersList"
+const MEMBERS_PAGE = { msg: "ok", data: [ADMIN, RAVI], has_more: false }
 const RULE = { kind: "calendar", label: "calendar events", help: "Events that ended this many days ago are removed for good.", days: 0, min: 0, max: 3650 }
 /** Boards, Retention's second kind (miro-44 R): a rule of their own, and a hold's search and export of its own. */
 const BOARDS_RULE = { kind: "boards", label: "boards", help: "Boards in the trash this many days are removed for good.", days: 0, min: 0, max: 3650 }
@@ -122,7 +125,7 @@ for (const scheme of SCHEMES) {
         const ws = workspace()
         await stubBackend(page, testInfo, {
           "/user/profile": { msg: "ok", data: ADMIN },
-          "/user/allUsers": { msg: "ok", users: [ADMIN, RAVI] },
+          [MEMBERS]: MEMBERS_PAGE,
           "/admin/retention/rules": ws.rules,
           "/admin/retention/holds": ws.retention,
           ...AUDIT_TAB_OTHERS,
@@ -344,9 +347,9 @@ for (const scheme of SCHEMES) {
         let read = 0
         await stubBackend(page, testInfo, {
           "/user/profile": { msg: "ok", data: ADMIN },
-          "/user/allUsers": () => {
+          [MEMBERS]: () => {
             read += 1
-            return down ? withStatus(503, { msg: "The server is busy." }) : { msg: "ok", users: [ADMIN, RAVI] }
+            return down ? withStatus(503, { msg: "The server is busy." }) : MEMBERS_PAGE
           },
           "/admin/retention/rules": ws.rules,
           "/admin/retention/holds": ws.retention,

@@ -6,51 +6,19 @@
  * fitToContent only zooms out, so a frame smaller than the canvas stays at
  * 100%, and its fitToViewport floors the zoom to tenths, which can leave a
  * slide a tenth short: the zoom is worked out here and pinned.
- * Loaded with the stage's slides and a board's (components/board/boardSlides;
+ * A slide's move is no jump (lib/board/cameraJump): a presentation, or a follow, remembers the camera once, as it
+ * starts. Loaded with the stage's slides and a board's (components/board/boardSlides;
  * a follower's usePresenterFollow asks for it once a slide comes), so no
  * route's first load carries it.
  */
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import { CONTAINER, PHONE_FOOTER, TOOL_ROW, ZOOM_CLUSTER, watchParts } from "./excalidrawPart"
+import { BOARD_BARS, BOARD_SCREEN, BOARD_SIDES, canvasInsets, type CanvasInsets } from "@/lib/board/canvasRoom"
+import { moveToContent } from "@/lib/board/cameraJump"
 
 /** How much of the free room a slide covers on the axis that binds: a little of the stage shows round it. */
 export const SLIDE_COVER = 0.92
 
-/** Room to keep clear at each edge of a board's canvas, in CSS px from that edge (Excalidraw's canvasOffsets). */
-export interface CanvasInsets {
-  top: number
-  right: number
-  bottom: number
-  left: number
-}
-
-/**
- * What's drawn over the canvas inside `host`, at its top and at its foot:
- * Excalidraw's tool row, its phone footer and its zoom cluster (the one
- * registry, ./excalidrawPart), and whatever `over` matches (a caller's own
- * bar on the board), each taken off the edge it sits nearer. Measured from
- * the canvas, which needn't start at the top of `host`. A part that isn't
- * drawn takes nothing, and one outside the canvas (a phone's row of pills
- * above it) reaches no further than its edge, so it takes nothing either.
- * At the sides only what `beside` matches is taken (a panel open over the
- * canvas, as a board's side panels on a computer), off the side it sits
- * nearer; elsewhere a slide keeps its own margin there.
- */
-export function canvasInsets(host: Element | null | undefined, over?: string, beside?: string): CanvasInsets {
-  const insets = { top: 0, right: 0, bottom: 0, left: 0 }
-  const canvas = host?.querySelector(CONTAINER)?.getBoundingClientRect()
-  if (!host || !canvas || canvas.height === 0) return insets
-  const drawn = (selector: string) => Array.from(host.querySelectorAll(selector), (part) => part.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
-  for (const r of drawn([TOOL_ROW, PHONE_FOOTER, ZOOM_CLUSTER, over].filter(Boolean).join(", "))) {
-    if (r.top + r.height / 2 < canvas.top + canvas.height / 2) insets.top = Math.max(insets.top, r.bottom - canvas.top)
-    else insets.bottom = Math.max(insets.bottom, canvas.bottom - r.top)
-  }
-  for (const r of beside ? drawn(beside) : []) {
-    if (r.left + r.width / 2 > canvas.left + canvas.width / 2) insets.right = Math.max(insets.right, canvas.right - r.left)
-    else insets.left = Math.max(insets.left, r.right - canvas.left)
-  }
-  return insets
-}
 
 /** What showing a frame uses of Excalidraw's API (a test passes a stand-in). */
 export type FrameCamera = Pick<ExcalidrawImperativeAPI, "getSceneElements" | "getAppState" | "scrollToContent">
@@ -66,33 +34,13 @@ export function presentFrame(api: FrameCamera, id: string, insets: CanvasInsets,
   const { width, height } = api.getAppState()
   const zoom = Math.min((width - insets.left - insets.right) / frame.width, (height - insets.top - insets.bottom) / frame.height) * SLIDE_COVER
   if (Number.isFinite(zoom) && zoom > 0) {
-    api.scrollToContent(frame, { fitToViewport: true, viewportZoomFactor: SLIDE_COVER, canvasOffsets: insets, minZoom: zoom, maxZoom: zoom, animate })
+    moveToContent(api, frame, { fitToViewport: true, viewportZoomFactor: SLIDE_COVER, canvasOffsets: insets, minZoom: zoom, maxZoom: zoom, animate })
   } else {
-    api.scrollToContent(frame, { fitToContent: true, animate })
+    moveToContent(api, frame, { fitToContent: true, animate })
   }
   return true
 }
 
-/** A board's screen, a member's or a share link's guest's: a slide's room on it is measured in it. */
-export const BOARD_SCREEN = "[data-board-page], [data-guest-board]"
-/**
- * What a board draws over its canvas at its top and its foot, besides Excalidraw's parts: a computer's top row of
- * clusters (a viewer has no tool row there), the facilitation bar, and the slides' bar or a follower's chip.
- */
-export const BOARD_BARS = "[data-board-top], [data-facilitation], [data-board-slides]"
-/**
- * Where what's drawn over a board's canvas at its top ends, on the page (canvasInsets' top, with BOARD_BARS): on a
- * phone the board's cluster, since its tool row went to the foot (design-22 4). A phone's Find opens the board under
- * it (V-1110). Undefined without a board's canvas.
- */
-export function boardTopFoot(): number | undefined {
-  const canvas = document.querySelector(CONTAINER)
-  const host = canvas?.closest(BOARD_SCREEN)
-  if (!canvas || !host) return undefined
-  return canvas.getBoundingClientRect().top + canvasInsets(host, BOARD_BARS).top
-}
-/** A board's side panel open over its canvas on a computer (the outline, Frames, Find): a slide moves beside it. */
-export const BOARD_SIDES = "[data-board-side]"
 
 /**
  * Holds a frame shown as a slide on a board's own screen (miro-28: presenting a board's frames outside a call), the

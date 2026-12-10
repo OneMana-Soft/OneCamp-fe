@@ -25,7 +25,8 @@ import { useSWRConfig } from "swr"
 import { DrawerItem } from "@/components/drawers/drawerItem"
 import { ViewOptionRows } from "@/components/calendar/viewOptions"
 import { lazyView } from "@/lib/lazy/lazyView"
-import { syncLine, syncNext, useCalendarSync, useConnectorLink } from "@/lib/calendar/calendarSync"
+import { syncLine, syncNext, useCalendarSync, useConnectorLink, type CalendarSync, type SyncProvider } from "@/lib/calendar/calendarSync"
+import { conflictCount, useSyncConflicts } from "@/lib/calendar/syncConflicts"
 import { OutlookMark } from "@/components/ui/graphics/OutlookMark"
 import { OutlookOff, OutlookUnloaded } from "@/components/calendar/outlookOff"
 import { useFetchOnlyOnce } from "@/hooks/useFetch"
@@ -46,6 +47,13 @@ const ShareCalendar = lazyView(() => import("@/components/calendar/sharing/share
 const FeedCalendar = lazyView(() => import("@/components/calendar/sharing/feedDialog"))
 // A calendar by its address (B8), as the panel's Other calendars offers it.
 const Subscribe = lazyView(() => import("@/components/calendar/sharing/subscribeDialog"))
+const Conflicts = lazyView(() => import("@/components/calendar/SyncConflictNotice"))
+
+// An import or a move changed events: told by lib/calendar/liveEvent's CALENDAR_CHANGED_EVENT, written here so the
+// drawer's chunk holds none of the calendar's cache code (MAIN size ruling, gcal-10; liveEvent.test.ts holds the two
+// equal, eventListsGuard.test.ts the import out). An open calendar reads every list again through eventsChanged.
+const CALENDAR_CHANGED = "onecamp:calendar-changed"
+const tellEventsChanged = () => void window.dispatchEvent(new Event(CALENDAR_CHANGED))
 
 /** A group's name over its card, as the computer's panel names it (the group already says it to a screen reader). */
 function SheetCaption({ children }: { children: React.ReactNode }) {
@@ -75,7 +83,7 @@ export function CalendarOptionsDrawer({ drawerOpenState, setOpenState }: Calenda
     const [isToggling, setIsToggling] = React.useState(false)
     const confirm = useConfirm()
     // The dialog open over the drawer, if any: the drawer stays mounted under it.
-    const [dialog, setDialog] = React.useState<"move" | "share" | "feed" | "subscribe" | "defaults" | "trash" | null>(null)
+    const [dialog, setDialog] = React.useState<"move" | "share" | "feed" | "subscribe" | "defaults" | "trash" | `conflicts-${SyncProvider}` | null>(null)
     const moving = dialog !== null
     // The calendar the feed dialog shows elsewhere: your own when none.
     const [feedOf, setFeedOf] = React.useState<{ id: string; name: string } | undefined>(undefined)
@@ -86,7 +94,7 @@ export function CalendarOptionsDrawer({ drawerOpenState, setOpenState }: Calenda
     // A finished move brought events and calendars: both are read again, so its calendars are there to pick.
     const onMoved = React.useCallback(() => {
         void globalMutate(calendarListUrl)
-        void globalMutate((key) => typeof key === "string" && key.startsWith(GetEndpointUrl.GoogleCalendarEvents))
+        tellEventsChanged()
     }, [globalMutate])
     const google = useCalendarSync("google", onMoved)
     const googleNext = syncNext("google", google.sync)
@@ -166,6 +174,11 @@ export function CalendarOptionsDrawer({ drawerOpenState, setOpenState }: Calenda
         void ImportExport.warm()
         setDialog("move")
     }
+    // The changes of yours one provider replaced (gcal-8 H3w), over the drawer as the panel's dialogs are.
+    const openConflicts = (provider: SyncProvider) => {
+        void Conflicts.warm()
+        setDialog(`conflicts-${provider}`)
+    }
     const closeDialog = () => {
         setDialog(null)
         closeDrawer()
@@ -226,13 +239,19 @@ export function CalendarOptionsDrawer({ drawerOpenState, setOpenState }: Calenda
 
     return (
         <>
+        {dialog === "conflicts-google" || dialog === "conflicts-microsoft" ? (
+            <Conflicts.View
+                fallback={null}
+                render={(m) => <m.SyncConflictList provider={dialog === "conflicts-google" ? "google" : "microsoft"} onClose={closeDialog} onSettled={(_c, how) => how !== "dismissed" && onMoved()} />}
+            />
+        ) : null}
         {dialog === "move" ? (
             <ImportExport.View
                 fallback={null}
                 render={(m) => (
                     <m.default
                         onClose={closeDialog}
-                        onImported={() => globalMutate((key) => typeof key === "string" && key.startsWith(GetEndpointUrl.GoogleCalendarEvents))}
+                        onImported={() => tellEventsChanged()}
                         onShow={(day, ids) => {
                             rows.show(ids)
                             router.push(calendarRoute({ date: day }))
@@ -300,6 +319,7 @@ export function CalendarOptionsDrawer({ drawerOpenState, setOpenState }: Calenda
                                         description={google.error || (google.sync?.state === "failed" ? google.words : undefined)}
                                         onClick={() => void (googleNext.reconnect ? handleGCalToggle(true) : google.start())} />
                                 ) : null}
+                                <ConflictsItem provider="google" sync={google.sync} onOpen={openConflicts} />
                             </>
                         ) : (
                             <DrawerItem leading={<GoogleMark className="size-5 shrink-0" />} label="Connect Google Calendar" onClick={() => void handleGCalToggle(true)} disabled={isToggling}
@@ -308,7 +328,7 @@ export function CalendarOptionsDrawer({ drawerOpenState, setOpenState }: Calenda
                     </SheetGroup>
                     {outlookShown ? (
                         <SheetGroup label="Outlook Calendar" data-drawer-outlook="">
-                            <OutlookRows outlook={outlook} link={outlookLink} />
+                            <OutlookRows outlook={outlook} link={outlookLink} onConflicts={openConflicts} />
                         </SheetGroup>
                     ) : null}
                     {/* The same calendars as the computer's panel, under the same names (A6): yours, then others'. */}
@@ -366,7 +386,7 @@ export function CalendarOptionsDrawer({ drawerOpenState, setOpenState }: Calenda
  * or connecting it again; a read that failed, in one quiet line (CR-B22 G1). Its group, and its Disconnect in the drawer's last
  * group, are the drawer's.
  */
-function OutlookRows({ outlook, link }: { outlook: ReturnType<typeof useCalendarSync>; link: ReturnType<typeof useConnectorLink> }) {
+function OutlookRows({ outlook, link, onConflicts }: { outlook: ReturnType<typeof useCalendarSync>; link: ReturnType<typeof useConnectorLink>; onConflicts: (provider: SyncProvider) => void }) {
     const off = outlook.sync?.available === false
     const profile = useFetchOnlyOnce<UserProfileInterface>(off ? GetEndpointUrl.SelfProfile : "")
     const next = syncNext("microsoft", outlook.sync)
@@ -411,6 +431,13 @@ function OutlookRows({ outlook, link }: { outlook: ReturnType<typeof useCalendar
                     description={outlook.error || (outlook.sync.state === "failed" ? outlook.words : undefined)}
                     onClick={() => void (next.reconnect ? link.connect() : outlook.start())} />
             ) : null}
+            <ConflictsItem provider="microsoft" sync={outlook.sync} onOpen={onConflicts} />
         </>
     )
+}
+
+/** Changes of yours a provider replaced (gcal-8 H3w): counted while it's kept in step, the list a tap away. */
+function ConflictsItem({ provider, sync, onOpen }: { provider: SyncProvider; sync?: CalendarSync; onOpen: (provider: SyncProvider) => void }) {
+    const n = useSyncConflicts(!!sync && sync.state !== "none").byProvider(provider).length
+    return n ? <DrawerItem icon={ArrowDownToLine} label={conflictCount(provider, n)} onClick={() => onOpen(provider)} /> : null
 }

@@ -41,9 +41,14 @@ function Select({ value, defaultValue, onValueChange, open, defaultOpen, onOpenC
   const trigger = React.useRef<HTMLButtonElement>(null)
   const current = value ?? ownValue
   const shown = open ?? ownOpen
+  // "" is never a pick. Radix throws on a row whose value is "", and its own picks are a row's value (a
+  // press, or the trigger's typeahead), as the phone sheet's are. The one "" comes from a <form>: Radix
+  // draws a hidden native select in one, sets it to each new value and passes on what it answers, and a
+  // value whose row isn't drawn yet (one drawn with it, as Repeat's rule is after Custom repeat's Done,
+  // or none) answers "": the caller's value was cleared (REPEATSEL-1, 9 Dec).
   const pick = React.useCallback(
     (next: string) => {
-      if (next === current) return
+      if (next === current || next === "") return
       if (value === undefined) setOwnValue(next)
       onValueChange?.(next)
     },

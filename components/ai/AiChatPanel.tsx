@@ -22,6 +22,7 @@ import { useAskAIStream, type StreamStep } from "@/services/aiService";
 import MarkdownMessage from "@/components/ai/MarkdownMessage";
 import ActionConfirmation from "@/components/ai/ActionConfirmation";
 import AiModelPicker from "@/components/ai/AiModelPicker";
+import { aiModelClient } from "@/components/ai/aiModelClient";
 import AiUsageIndicator from "@/components/ai/AiUsageIndicator";
 import ReleaseNotesDialog from "@/components/ai/ReleaseNotesDialog";
 import AiInstructionsDialog from "@/components/ai/AiInstructionsDialog";
@@ -710,13 +711,9 @@ const AiChatPanel: React.FC<{ variant?: "panel" | "page"; initialAsk?: string }>
         inputRef.current?.focus();
     }, []);
 
-    const handleClose = useCallback(() => {
-        if (isMobile) {
-            router.back();
-        } else {
-            dispatch(closeRightPanel());
-        }
-    }, [dispatch, isMobile, router]);
+    // The side panel's Close (a page has none). On a phone the panel is a sheet over the page, not a screen in the
+    // history: router.back() there left the page under it instead of closing the sheet.
+    const handleClose = useCallback(() => dispatch(closeRightPanel()), [dispatch]);
 
     const openSource = useCallback((href: string) => router.push(href), [router]);
 
@@ -802,7 +799,7 @@ const AiChatPanel: React.FC<{ variant?: "panel" | "page"; initialAsk?: string }>
                 <AiMark />
                 <h2 className="min-w-0 truncate text-heading font-semibold text-foreground">OneCamp AI</h2>
                 <span className="ml-1 min-w-0 shrink" data-ai-model="">
-                    <AiModelPicker />
+                    <AiModelPicker client={aiModelClient} />
                 </span>
                 <span className="flex-1" />
                 {/* 16px apart on a touch screen (44 less their 28). */}
@@ -913,7 +910,7 @@ const AiChatPanel: React.FC<{ variant?: "panel" | "page"; initialAsk?: string }>
                             the model (QA DSA-35): it sits over the box. */}
                         {phonePage ? (
                             <div data-ai-model="" className="mb-1 flex empty:hidden">
-                                <AiModelPicker />
+                                <AiModelPicker client={aiModelClient} />
                             </div>
                         ) : null}
                         <div className={column}>{composer}</div>

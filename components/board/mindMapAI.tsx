@@ -8,8 +8,10 @@ import axiosInstance from "@/lib/axiosInstance"
 import { useToast } from "@/hooks/use-toast"
 import { provideAddOns, type AddOnAction, type MindMapNodeOffer } from "@/lib/addOns/core"
 import { AI_NO_RESULT } from "@/lib/board/boardAI"
+import { showAICursor } from "@/lib/board/presenceFields"
+import { plural } from "@/lib/board/plural"
 import { Spark } from "@/components/ui/graphics/motifs"
-import { apiErrorMessage } from "@/lib/utils/apiError"
+import { saidHere } from "@/lib/http/saidHere"
 import { BoardsPost } from "@/services/endpoints/boards"
 
 const TITLE = "Expand with AI"
@@ -28,9 +30,11 @@ function useExpandWithAI(offer: MindMapNodeOffer): AddOnAction[] {
       const res = await axiosInstance.post(BoardsPost.GenerateBoardDiagram, { board_uuid: offer.boardId, prompt, type: "mindmap" })
       const made = await offer.grow(res.data?.data, node)
       if (made === null) return offer.refuse(TITLE, AI_NO_RESULT)
-      toast({ title: `Added ${made} ideas`, description: `Under "${node}".` })
+      // Everyone on the board sees the AI's cursor go to the ideas it added (miro-20 4).
+      showAICursor(offer.presence, made)
+      toast({ title: `Added ${plural(made.length, "idea")}`, description: `Under "${node}".` })
     } catch (e) {
-      offer.refuse(TITLE, apiErrorMessage(e, AI_NO_RESULT))
+      offer.refuse(TITLE, saidHere(e, AI_NO_RESULT))
     } finally {
       setBusy(false)
       offer.working(false)

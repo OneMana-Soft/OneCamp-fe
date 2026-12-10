@@ -5,7 +5,8 @@ import { useRef } from "react"
 const same = (a: unknown, b: unknown) =>
   Object.is(a, b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => Object.is(x, b[i])))
 
-const sameFields = (row: object, old: object) =>
+/** A row's fields are the same objects as an old one's (an array's items, one by one). */
+export const sameFields = (row: object, old: object) =>
   Object.keys(row).length === Object.keys(old).length && Object.entries(row).every(([k, v]) => same(v, (old as Record<string, unknown>)[k]))
 
 // Rows rebuilt every render keep last render's objects while their fields

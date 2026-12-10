@@ -74,12 +74,8 @@ export async function unifiedSearch(query: string, signal?: AbortSignal): Promis
 
 // isAbortedRequest reports whether a rejection is "we cancelled it", so a caller
 // can stay silent instead of showing an error for something the user asked to
-// stop. Covers both axios' own cancellation and a raw DOMException abort.
-export function isAbortedRequest(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false
-  const e = err as { code?: string; name?: string; message?: string }
-  return e.code === "ERR_CANCELED" || e.name === "AbortError" || e.name === "CanceledError"
-}
+// stop: one copy, in lib/http/aborted, which the search boxes read too.
+export { isAbortedRequest } from "@/lib/http/aborted"
 
 /**
  * A grounded, cited AI answer synthesized over the same unified-search corpus.

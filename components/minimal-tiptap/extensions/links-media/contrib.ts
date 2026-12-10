@@ -79,7 +79,7 @@ action("toLink", "Turn into link", Link2, ["bookmark", "webEmbed"])
 action("open", "Open in a new tab", ExternalLink, ["bookmark", "webEmbed"], true)
 action("download", "Download", Download, ["image", "fileBlock"], true)
 
-registerDialog({ id: "media.crop", edition: "both", load: () => import("./CropDialog") })
-registerDialog({ id: "media.text", edition: "both", load: () => import("./ImageTextDialog") })
+registerDialog({ id: "media.crop", what: "the crop", edition: "both", load: () => import("./CropDialog") })
+registerDialog({ id: "media.text", what: "the image text", edition: "both", load: () => import("./ImageTextDialog") })
 
 registerSlot({ slot: "editorOverlay", id: "linksMedia", edition: "both", load: () => import("./Overlay") })

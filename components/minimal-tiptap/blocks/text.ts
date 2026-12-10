@@ -11,10 +11,20 @@ import { Bold, Code, Heading1, Heading2, Heading3, Heading4, Italic, List, ListO
 import { registerBlock } from "@/components/docEditor/registry/registry"
 import type { ShortcutRow } from "@/components/docEditor/registry/types"
 import { isDesktopApp } from "@/lib/desktopApp"
+import type { LinkSelectionEvent } from "../components/link/linkSelection"
 import { EVERY_EDITOR, ORDER, SLASH_ORDER, TYPING_EDITORS } from "./kinds"
 
 const chain = (editor: Editor) => editor.chain().focus()
 const plain = (editor: Editor) => (editor.commands.leaveToggleSummary?.(), chain(editor))
+/** ⌘⇧U asks the editor's link bar for its form (link/linkSelection); true when a bar took it. */
+const linkSelection = (editor: Editor) =>
+  editor.isEditable && !editor.view.dom.dispatchEvent(new CustomEvent("onecamp:link-selection" satisfies LinkSelectionEvent, { cancelable: true }))
+// ⌘⇧F's converter loads on the press: a message box is on a conversation's first screen. An empty box lets it go on.
+const applyMarkdown = (editor: Editor) => {
+  if (!editor.isEditable || editor.isEmpty) return false
+  void import("../extensions/smart-paste/applyMarkdown").then((m) => m.applyMarkdown(editor))
+  return true
+}
 
 // The doc itself, its text, a line break, and the drop and gap carets.
 registerBlock({
@@ -224,12 +234,20 @@ mark("code", "code", "Inline code", "Format text as inline code", ["code", "mono
  * for code only in the desktop app: a browser opens its inspector on it
  * (D-SD2). Never in a doc, where ⌘⇧9 is the to-do list and Notion's keys
  * stand. The shortcut table binds them (behaviour.ts).
+ * slack-11 adds the rest of Slack's (its published list, 7 Dec 2026): ⌘⇧U
+ * links the chosen text (the link bar's form; the underline extension's own
+ * ⌘⇧U, a side door to ⌘U, gives way), ⌘⇧F applies Markdown formatting, and
+ * ⌘⇧⏎, Slack's "Create a new snippet", makes a code block: OneCamp has no
+ * snippets, and a code block is the nearest. The app's key list says so
+ * (lib/keys/chatKeys, Composer).
  */
 const slackKeys: ShortcutRow[] = [
   { keys: "Mod-Shift-x", label: "Strikethrough", group: "Text", order: 40, run: (e) => as(chain(e)).toggleStrike().run() },
   ...(isDesktopApp() ? [{ keys: "Mod-Shift-c", label: "Inline code", group: "Text", order: 50, run: (e: Editor) => as(chain(e)).toggleCode().run() }] : []),
   { keys: "Mod-Shift-9", label: "Quote", group: "Blocks", order: 90, run: (e) => chain(e).toggleBlockquote().run() },
-  { keys: "Mod-Alt-Shift-c", alt: ["Mod-Alt-8"], label: "Code block", group: "Blocks", order: 100, run: (e) => chain(e).toggleCodeBlock().run() },
+  { keys: "Mod-Alt-Shift-c", alt: ["Mod-Alt-8", "Mod-Shift-Enter"], label: "Code block", group: "Blocks", order: 100, run: (e) => chain(e).toggleCodeBlock().run() },
+  { keys: "Mod-Shift-u", label: "Link the selected text", group: "Text", order: 60, run: (e) => linkSelection(e) },
+  { keys: "Mod-Shift-f", label: "Apply Markdown formatting", group: "Text", order: 65, run: (e) => applyMarkdown(e) },
 ]
 
 registerBlock({

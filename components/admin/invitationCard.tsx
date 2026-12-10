@@ -21,7 +21,7 @@ import { openUI } from "@/store/slice/uiSlice"
 import { toast } from "@/hooks/use-toast"
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard"
 import { resendInvitation } from "@/services/invitationService"
-import { couldntEmail } from "@/components/invite/InvitationOutcome"
+import { couldntEmail } from "@/components/invite/invitationWords"
 import { apiErrorMessage } from "@/lib/utils/apiError"
 import type { Invitation } from "@/types/user"
 

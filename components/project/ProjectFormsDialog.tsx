@@ -33,6 +33,7 @@ import { projectFormsKey, tableFormsKey, useFormTables, useFormsAt, useTableColu
 import { useToast } from "@/hooks/use-toast"
 import { deletedTitle, offerUndo, restore } from "@/services/restoreService"
 import { useConfirm } from "@/hooks/useConfirm"
+import { useUnsavedClose } from "@/components/ui/unsavedClose"
 import { useProjectFields } from "@/hooks/useProjectFields"
 import { apiErrorMessage } from "@/lib/utils/apiError"
 import type { CampHue } from "@/lib/campHue"
@@ -105,8 +106,15 @@ function FormsDialog({ home, onClose }: { home: Home; onClose: () => void }) {
   // and only the form it was for (by id; "" for a new one).
   const patchDraft = (patch: Partial<ProjectForm>, forId: string) =>
     setView((v) => (v.kind === "edit" && (v.draft.id ?? "") === forId ? { ...v, draft: { ...v.draft, ...patch }, problem: null } : v))
-  const edit = (form: ProjectForm) =>
-    setView({ kind: "edit", draft: { ...form, confirmation: form.confirmation ?? "" }, target: own || form.target_table ? "table" : "task", open: null, problem: null, pane: "questions" })
+  // The draft as the editor opened on it: closing, or Back, with a draft that
+  // differs asks first, since nothing keeps it (UX review A19).
+  const opened = React.useRef("")
+  const edit = (form: ProjectForm) => {
+    const draft = { ...form, confirmation: form.confirmation ?? "" }
+    opened.current = JSON.stringify(draft)
+    setView({ kind: "edit", draft, target: own || form.target_table ? "table" : "task", open: null, problem: null, pane: "questions" })
+  }
+  const guard = useUnsavedClose(view.kind === "edit" && JSON.stringify(view.draft) !== opened.current ? "changes to this form" : null)
   /** A new form: a table's own asks for each of its columns from the start. */
   const blank = (): ProjectForm => (own ? { ...blankForm(), fields: columns ? columnsAsQuestions([], columns) : [], title_field: "", target_table: own.id } : blankForm())
 
@@ -171,7 +179,7 @@ function FormsDialog({ home, onClose }: { home: Home; onClose: () => void }) {
     footer = (
       <>
         {view.problem && <p role="alert" className="text-xs text-danger-ink sm:mr-auto sm:self-center">{view.problem.message}</p>}
-        <Button type="button" variant="ghost" onClick={() => setView({ kind: "list" })} disabled={saving}>Back</Button>
+        <Button type="button" variant="ghost" onClick={() => guard(() => setView({ kind: "list" }))} disabled={saving}>Back</Button>
         <Button type="button" onClick={() => void save()} busy={saving}>{saving ? "Saving…" : view.draft.id ? "Save" : "Create form"}</Button>
       </>
     )
@@ -253,7 +261,7 @@ function FormsDialog({ home, onClose }: { home: Home; onClose: () => void }) {
   }
 
   return (
-    <ResponsiveDialog title={title} description={description} onClose={onClose} xl={view.kind === "edit"} wide focusSelf footer={footer}>
+    <ResponsiveDialog title={title} description={description} onClose={() => guard(onClose)} xl={view.kind === "edit"} wide focusSelf footer={footer}>
       <div data-project-forms="" data-table-forms={own ? "" : undefined}>{body}</div>
     </ResponsiveDialog>
   )

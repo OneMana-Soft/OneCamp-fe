@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { pinTestClock } from "@/lib/testing/testClock"
 
 // A milestone's target day reads against today.
@@ -10,17 +10,19 @@ type Row = { current: { id: string; label: string } | null; options: { id: strin
 const s = vi.hoisted(() => ({
   milestones: undefined as unknown,
   current: undefined as unknown,
+  error: undefined as unknown,
   mutate: vi.fn(),
   listMutate: vi.fn(),
   set: vi.fn(),
   toast: vi.fn(),
   row: undefined as unknown,
 }))
-vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: s.current, mutate: s.mutate }) }))
+vi.mock("@/hooks/useFetch", () => ({ useFetch: () => ({ data: s.current, isError: s.error, mutate: s.mutate }) }))
 vi.mock("@/hooks/useProjectMilestones", () => ({ useProjectMilestones: () => ({ read: { mutate: s.listMutate }, milestones: s.milestones }) }))
 vi.mock("@/hooks/use-toast", () => ({ toast: s.toast }))
 vi.mock("@/lib/work/milestones", async (original) => ({ ...(await original<typeof import("@/lib/work/milestones")>()), setTaskMilestone: s.set }))
-vi.mock("@/components/task/taskPickRow", () => ({
+vi.mock("@/components/task/taskPickRow", async (original) => ({
+  ...(await original<typeof import("@/components/task/taskPickRow")>()),
   TaskPickRow: (props: unknown) => {
     s.row = props
     return <div data-row="" />
@@ -48,6 +50,7 @@ afterEach(() => {
   cleanup()
   s.milestones = undefined
   s.current = undefined
+  s.error = undefined
   s.row = undefined
   vi.clearAllMocks()
 })
@@ -111,5 +114,27 @@ describe("a task's milestone", () => {
     await row().onPick("m-1")
     await waitFor(() => expect(s.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "The milestone didn't change", tone: "error" })))
     expect(s.mutate).not.toHaveBeenCalled()
+  })
+
+  // UX review A27 (MAIN, CR 4923): the task's own milestone is read quietly (OWN_ERRORS), so when that read alone
+  // failed the row said "No milestone" as the task's value. It says the failure in the row's place, with Try again.
+  it("says a failed read of the task's milestone in its row, with Try again, never 'No milestone'", () => {
+    s.milestones = [milestone("m-1", "Beta", null)]
+    s.error = new Error("Request failed with status code 500")
+    const { container } = render(<TaskMilestoneField taskUUID="t-1" projectId="p-1" canEdit />)
+    expect(s.row).toBeUndefined()
+    expect(container.querySelector('[data-property="milestone"]')?.textContent).toContain("Milestone")
+    fireEvent.click(screen.getByRole("button", { name: /Couldn't load this task's milestone\. Try again/ }))
+    expect(s.mutate).toHaveBeenCalledTimes(1)
+    expect(s.mutate).toHaveBeenCalledWith()
+  })
+
+  it("draws its pick row again once the task's milestone is read", () => {
+    s.milestones = [milestone("m-1", "Beta", null)]
+    s.error = new Error("Request failed with status code 500")
+    s.current = { data: { id: "m-1", project_uuid: "p-1", name: "Beta", description: "", target_date: null } }
+    render(<TaskMilestoneField taskUUID="t-1" projectId="p-1" canEdit />)
+    expect(row().current).toEqual({ id: "m-1", label: "Beta" })
+    expect(screen.queryByRole("button", { name: /Couldn't load/ })).toBeNull()
   })
 })

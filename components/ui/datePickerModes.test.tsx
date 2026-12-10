@@ -84,6 +84,8 @@ const FORMS: Array<{ file: string; host: Host; field: Field; via?: string }> = [
   { file: "components/project/ProjectPlanPickers.tsx", host: "popover", field: "DateField" },
   { file: "components/table/fields/FieldSettings.tsx", host: "popover", field: "DateField" },
   { file: "components/table/rules/RuleMenus.tsx", via: "components/table/ViewRulesBar.tsx", host: "popover", field: "DateField" },
+  // Putting a whole table back to a time, from its trash.
+  { file: "components/table/trash/RestoreToTime.tsx", host: "dialog", field: "DateTimeField" },
   { file: "components/task/cyclesSwitcher.tsx", host: "page", field: "DateField" },
   { file: "components/task/taskDateField.tsx", host: "page", field: "DatePicker" },
   { file: "components/task/taskTimeSection.tsx", host: "page", field: "DateField" },
