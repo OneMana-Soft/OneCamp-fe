@@ -31,12 +31,12 @@ export function PersonTag({ kind, mark = false }: { kind: Kind; mark?: boolean }
       data-person-tag={kind}
       className={cn(
         "inline-flex h-4 shrink-0 items-center justify-center rounded-[5px] px-1.5 text-micro",
-        "@max-[128px]:pointer-events-auto @max-[128px]:size-3.5 @max-[128px]:rounded-[4px] @max-[128px]:px-0",
+        "@max-[8rem]:pointer-events-auto @max-[8rem]:size-3.5 @max-[8rem]:rounded-[4px] @max-[8rem]:px-0",
         INK[kind],
       )}
     >
-      <Glyph strokeWidth={2.5} className="hidden size-2.5 @max-[128px]:block" />
-      <span className="@max-[128px]:hidden">{kind}</span>
+      <Glyph strokeWidth={2.5} className="hidden size-2.5 @max-[8rem]:block" />
+      <span className="@max-[8rem]:hidden">{kind}</span>
     </span>
   )
 }

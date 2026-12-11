@@ -155,13 +155,13 @@ export const ProjectTaskDesktop = ({ projectId }: { projectId: string }) => {
                 {/* The sheet's header bar: where you are, who is here, and the project's tools. */}
                 <div className="flex h-[52px] items-center gap-3 px-6">
                     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm text-ink-2">
-                        <Link href={app_project_path} className="shrink-0 rounded-sm hover:text-foreground @max-[560px]:hidden">Projects</Link>
-                        <ChevronRight className="size-3.5 shrink-0 text-ink-3 @max-[560px]:hidden" aria-hidden="true" />
+                        <Link href={app_project_path} className="shrink-0 rounded-sm hover:text-foreground @max-[35rem]:hidden">Projects</Link>
+                        <ChevronRight className="size-3.5 shrink-0 text-ink-3 @max-[35rem]:hidden" aria-hidden="true" />
                         <ProjectTile id={projectId} size={16} />
                         <span className="truncate font-[590] text-foreground">{project?.project_name || "\u00a0"}</span>
                     </nav>
                     <span className="flex-1" />
-                    {members.length > 0 && <span className="shrink-0 @max-[640px]:hidden"><MemberStack members={members} /></span>}
+                    {members.length > 0 && <span className="shrink-0 @max-[40rem]:hidden"><MemberStack members={members} /></span>}
                     {(isMember || isAdmin) && (
                         <div className="flex items-center gap-0.5">
                             <LazyConnected kind="project" id={projectId || ""} title={project?.project_name} />

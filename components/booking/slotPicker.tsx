@@ -217,7 +217,7 @@ export function DayAndTimes({
   next?: string
 }) {
   return (
-    <div className="flex min-w-0 flex-1 flex-col min-[1048px]:flex-row" data-day-and-times="">
+    <div className="flex min-w-0 flex-1 flex-col min-[65.5rem]:flex-row" data-day-and-times="">
       <MonthGrid
         y={p.shown.y}
         m={p.shown.m}
@@ -345,7 +345,7 @@ function MonthGrid({
   }
 
   return (
-    <section className="min-w-0 px-5 pb-5 pt-2 sm:px-6 sm:pb-7 sm:pt-7 min-[1048px]:w-[480px] min-[1048px]:shrink-0" aria-label="Pick a day">
+    <section className="min-w-0 px-5 pb-5 pt-2 sm:px-6 sm:pb-7 sm:pt-7 min-[65.5rem]:w-[30rem] min-[65.5rem]:shrink-0" aria-label="Pick a day">
       <div className="flex items-center justify-between">
         <h2 className="text-heading font-semibold text-ink tabular-nums" aria-live="polite">
           {monthName(y, m)} {y}
@@ -488,10 +488,10 @@ function SlotColumn({
   let lastGroup = ""
   const takenSlot = taken ? slots.find((s) => s.start === taken) : undefined
   return (
-    <section className="content-slide-in flex min-w-0 flex-col border-line px-5 pb-6 pt-2 sm:max-[1048px]:border-t sm:px-6 sm:pb-7 sm:pt-6 min-[1048px]:w-[260px] min-[1048px]:shrink-0 min-[1048px]:border-l min-[1048px]:px-5 min-[1048px]:pt-7" aria-label="Pick a time" data-slot-column="">
+    <section className="content-slide-in flex min-w-0 flex-col border-line px-5 pb-6 pt-2 sm:max-[65.5rem]:border-t sm:px-6 sm:pb-7 sm:pt-6 min-[65.5rem]:w-[16.25rem] min-[65.5rem]:shrink-0 min-[65.5rem]:border-l min-[65.5rem]:px-5 min-[65.5rem]:pt-8" aria-label="Pick a time" data-slot-column="">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-heading font-semibold text-ink">
-          {weekday} {Number(key.slice(8))} <span className="text-ui-sm font-normal text-ink-3">{monthWord}</span>
+          {weekday} {Number(key.slice(8))} <span className="text-ui-sm font-normal text-ink-3 min-[65.5rem]:block">{monthWord}</span>
         </h2>
         <div role="radiogroup" aria-label="Clock" className="inline-flex h-6 shrink-0 items-center rounded-md bg-sunken p-0.5 text-micro font-medium">
           {(["12h", "24h"] as const).map((v) => {
@@ -517,9 +517,13 @@ function SlotColumn({
           Someone just booked {slotTime(takenSlot.start, tz, h24)}. Pick another time.
         </p>
       ) : null}
+      {/* Beside the month the list fills what the column has left and
+          scrolls inside it, so the month sets the card's height and a busy
+          day or a quiet one moves nothing under it. Under the month it grows
+          with the page. */}
       <div className="relative mt-4 min-h-0 flex-1">
-        <div className="max-h-[380px] overflow-y-auto pb-6 pt-1 [mask-image:linear-gradient(to_bottom,transparent,black_12px,black_calc(100%-24px),transparent)] max-[1047px]:max-h-none max-[1047px]:[mask-image:none]">
-          <ul className="grid gap-2 max-[1047px]:grid-cols-3">
+        <div className="overflow-y-auto px-px pb-6 pt-1 [mask-image:linear-gradient(to_bottom,transparent,black_12px,black_calc(100%-24px),transparent)] max-[65.5rem]:[mask-image:none] min-[65.5rem]:absolute min-[65.5rem]:inset-0">
+          <ul className="grid gap-2 max-[65.5rem]:grid-cols-3">
             {slots.map((s, i) => {
               const group = grouped ? partOfDay(s.start, tz) : ""
               const header = group && group !== lastGroup
@@ -529,9 +533,9 @@ function SlotColumn({
               const time = slotTime(s.start, tz, h24)
               return (
                 <React.Fragment key={s.start}>
-                  {header ? <li className="pt-1 text-micro font-medium text-ink-3 max-[1047px]:col-span-3">{group}</li> : null}
+                  {header ? <li className="pt-1 text-micro font-medium text-ink-3 max-[65.5rem]:col-span-3">{group}</li> : null}
                   <li
-                    className={cn("content-rise flex h-10 gap-1.5 max-sm:h-11", isSplit && "max-[1047px]:col-span-3")}
+                    className={cn("content-rise flex h-10 gap-1.5 max-sm:h-11", isSplit && "max-[65.5rem]:col-span-3")}
                     style={{ animationDelay: `${Math.min(i * 12, 150)}ms` }}
                     data-slot={s.start}
                   >

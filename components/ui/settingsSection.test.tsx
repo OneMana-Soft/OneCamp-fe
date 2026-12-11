@@ -95,8 +95,8 @@ describe("a setting's row", () => {
     // A grid of the words and an auto control column from 520px of ROW width.
     const inner = row.firstElementChild as HTMLElement
     expect(inner.className).toContain("grid")
-    expect(inner.className).toContain("@min-[520px]:grid-cols-[minmax(0,1fr)_auto]")
-    expect(inner.className).toContain("@min-[520px]:items-center")
+    expect(inner.className).toContain("@min-[32.5rem]:grid-cols-[minmax(0,1fr)_auto]")
+    expect(inner.className).toContain("@min-[32.5rem]:items-center")
     const control = inner.lastElementChild as HTMLElement
     expect(control.className).toContain("shrink-0")
     expect(control.querySelector("select")).toBeTruthy()

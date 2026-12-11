@@ -14,6 +14,8 @@ const require = createRequire(join(process.cwd(), "package.json"))
 type DesignSystem = {
   parseCandidate(candidate: string): unknown[]
   candidatesToCss(candidates: string[]): (string | null)[]
+  /** Where each class's rules sit in the CSS Tailwind writes for these classes together (null: not a class). */
+  getClassOrder(classes: string[]): [string, bigint | null][]
   theme: { get(names: string[]): string | null | undefined }
 }
 
@@ -37,6 +39,148 @@ export function designSystem(): Promise<DesignSystem> {
     })
   })()
   return loaded
+}
+
+/** A band of widths in px, from `lo` up to but not including `hi`. */
+export type Band = { lo: number; hi: number }
+
+/** What a class does at its widths: the band per axis (the window, or a container by name), and each property it sets, by the selectors and at-rules around it. */
+export type Shape = { bands: Map<string, Band>; sets: Map<string, string> }
+
+/** A length in px; a rem or em counts `root` px, the browser's default font (16 px unless its reader changed it). Null for anything else: calc(), min(), %. */
+export const px = (length: string, root = 16): number | null => {
+  const m = /^(-?\d*\.?\d+)(px|rem|em)$/.exec(length.trim())
+  return m ? Number(m[1]) * (m[2] === "px" ? 1 : root) : null
+}
+
+const WIDTH = /^\((?:width\s*(>=|>|<=|<)\s*([^)]+)|(min|max)-width\s*:\s*([^)]+))\)$/
+
+/**
+ * A header's width band and its axis; undefined when it isn't a width query,
+ * null when it is one this can't measure. A feature beside the width, such as
+ * (hover: hover), is taken to hold: the band is where the class applies on a
+ * device it's written for. Read as "no width", `[@media(min-width:40rem)_and_
+ * (hover:hover)]` put the booking card's bug back unseen (CODE-REVIEWER-916).
+ */
+export function widthOf(header: string, root = 16): { axis: string; band: Band } | null | undefined {
+  const m = /^@(media|container)\s+(?:([\w-]+)\s+)?(\(.*\))$/.exec(header.trim())
+  if (!m) return undefined
+  const band: Band = { lo: 0, hi: Infinity }
+  let widths = 0
+  for (const part of m[3].split(/\s+and\s+/)) {
+    const w = WIDTH.exec(part.trim())
+    if (!w) {
+      // A width this can't read, such as (width >= calc(65rem + 8px)), is a width all the same: not "no width".
+      if (/\bwidth\b/.test(part)) return null
+      continue
+    }
+    widths++
+    const op = w[1] ?? (w[3] === "min" ? ">=" : "<=")
+    const at = px(w[2] ?? w[4], root)
+    if (at === null) return null
+    if (op === ">=") band.lo = Math.max(band.lo, at)
+    else if (op === ">") band.lo = Math.max(band.lo, at + 0.01)
+    else if (op === "<") band.hi = Math.min(band.hi, at)
+    else band.hi = Math.min(band.hi, at + 0.01)
+  }
+  return widths ? { axis: m[1] === "media" ? "window" : `container ${m[2] ?? ""}`.trim(), band } : undefined
+}
+
+/** A class's CSS, as Tailwind writes it, read into its shape (rem at `root` px); null when a width in it can't be measured. */
+export function shapeOf(css: string, root = 16): Shape | null {
+  const bands = new Map<string, Band>()
+  const sets = new Map<string, string>()
+  // Per open block: the header it adds to a property's place, "" for none, null for a block to pass over (@property).
+  const open: (string | null)[] = []
+  let text = ""
+  const set = () => {
+    const decl = text.trim()
+    text = ""
+    const colon = decl.indexOf(":")
+    if (colon < 1 || open.length === 0 || open.includes(null)) return
+    sets.set(`${open.filter(Boolean).join(" > ")} | ${decl.slice(0, colon).trim()}`, decl.slice(colon + 1).trim())
+  }
+  let self = false
+  for (const ch of css) {
+    if (ch === "{") {
+      const header = text.trim()
+      text = ""
+      if (open.length === 0 && /^@(property|keyframes|font-face)\b/.test(header)) {
+        open.push(null)
+        continue
+      }
+      // The class's own selector, wherever its at-rules put it.
+      if (!self && header.startsWith(".")) {
+        self = true
+        open.push("")
+        continue
+      }
+      const w = widthOf(header, root)
+      if (w === null) return null
+      if (w) {
+        const was = bands.get(w.axis) ?? { lo: 0, hi: Infinity }
+        bands.set(w.axis, { lo: Math.max(was.lo, w.band.lo), hi: Math.min(was.hi, w.band.hi) })
+      }
+      open.push(w ? "" : header)
+    } else if (ch === "}") {
+      set()
+      open.pop()
+    } else if (ch === ";") set()
+    else text += ch
+  }
+  return { bands, sets }
+}
+
+/** Whether `inner`'s rule must come after `outer`'s: they set one property to two values, and `inner`'s band lies inside `outer`'s on one axis (the same on any other). */
+export function mustFollow(inner: Shape, outer: Shape): boolean {
+  if (inner.bands.size === 0 || inner.bands.size !== outer.bands.size) return false
+  let narrower = 0
+  for (const [axis, a] of inner.bands) {
+    const b = outer.bands.get(axis)
+    if (!b) return false
+    if (a.lo === b.lo && a.hi === b.hi) continue
+    if (a.lo < b.lo || a.hi > b.hi) return false
+    narrower++
+  }
+  if (narrower !== 1) return false
+  for (const [where, value] of inner.sets) {
+    const other = outer.sets.get(where)
+    if (other !== undefined && other !== value && value.endsWith("!important") === other.endsWith("!important")) return true
+  }
+  return false
+}
+
+/**
+ * What an element with these classes gets for one CSS property in a window
+ * `width` px wide, with a default font of `root` px, as the browser would
+ * pick it from Tailwind's CSS: of the classes that set the property on the
+ * element itself at that width, the one written last (an !important one over
+ * the rest). Null when none sets it. A test asks this, not the class text:
+ * `sm:max-w-[740px] min-[1048px]:max-w-[1000px]` read right and gave the
+ * booking card 740px at 1,280 (app/breakpointOrderGuard.test.ts). A class
+ * under a container width, or one whose width can't be read, throws. A
+ * feature beside a width, (hover: hover), holds (widthOf): the answer is a
+ * mouse computer's. Its own tests: lib/testing/tailwindClasses.test.ts.
+ */
+export async function winsAt(classes: string, property: string, width: number, root = 16): Promise<string | null> {
+  const ds = await designSystem()
+  const tokens = [...new Set(classes.split(/\s+/).filter(Boolean))]
+  const css = ds.candidatesToCss(tokens)
+  const order = new Map(ds.getClassOrder(tokens))
+  let best: { value: string; important: number; at: bigint } | null = null
+  for (const [i, token] of tokens.entries()) {
+    if (!css[i]) continue
+    const shape = shapeOf(css[i]!, root)
+    if (!shape) throw new Error(`winsAt can't read the width in ${token}`)
+    if ([...shape.bands.keys()].some((axis) => axis !== "window")) throw new Error(`winsAt reads window widths only: ${token}`)
+    const value = shape.sets.get(` | ${property}`)
+    const at = order.get(token)
+    const band = shape.bands.get("window") ?? { lo: 0, hi: Infinity }
+    if (value === undefined || at == null || width < band.lo || width >= band.hi) continue
+    const important = Number(value.endsWith("!important"))
+    if (!best || important > best.important || (important === best.important && at > best.at)) best = { value: value.replace(/\s*!important$/, ""), important, at }
+  }
+  return best ? best.value : null
 }
 
 /** Calls whose string arguments are classes. */

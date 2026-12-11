@@ -170,13 +170,14 @@ describe("the projects strip (H14)", () => {
     const STRIP_COLUMNS = /export const STRIP_COLUMNS = "([^"]+)"/.exec(read("components/home/ProjectsStrip.tsx"))![1]
     const CHROME = 14 * 2 + 32 + 28 + 12 * 2
     const GAP = 10
-    const steps = [...STRIP_COLUMNS.matchAll(/@min-\[(\d+)px\]:grid-cols-(\d)/g)].map((m) => [Number(m[1]), Number(m[2])])
+    // Container widths are rem, as the theme's are (app/breakpointOrderGuard.test.ts): 16px each.
+    const steps = [...STRIP_COLUMNS.matchAll(/@min-\[([\d.]+)rem\]:grid-cols-(\d)/g)].map((m) => [Number(m[1]) * 16, Number(m[2])])
     expect(steps.map(([, n]) => n)).toEqual([2, 3])
     for (const [width, cols] of steps) {
       const words = (width - GAP * (cols - 1)) / cols - CHROME
       expect(words, `${cols} across from ${width}px`).toBeGreaterThanOrEqual(150)
     }
     // Alone on its row in two columns, the last card spans both.
-    expect(STRIP_COLUMNS).toMatch(/@min-\[560px\]:@max-\[860px\]:\[&>:last-child:nth-child\(odd\)\]:col-span-2/)
+    expect(STRIP_COLUMNS).toMatch(/@min-\[35rem\]:@max-\[53\.75rem\]:\[&>:last-child:nth-child\(odd\)\]:col-span-2/)
   })
 })

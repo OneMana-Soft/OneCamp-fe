@@ -84,8 +84,8 @@
      fixed box inside it (a side menu was clipped away whole). Backwards fills
      the delay with the first frame instead. overlayRest.spec.ts measures it. */
   --animate-in: enter var(--tw-animation-duration,var(--tw-duration,.15s)) var(--tw-ease,ease) var(--tw-animation-delay,0s) var(--tw-animation-iteration-count,1) var(--tw-animation-direction,normal) backwards;
-  --breakpoint-3xl: 1600px;
-  --breakpoint-4xl: 2000px;
+  --breakpoint-3xl: 100rem;
+  --breakpoint-4xl: 125rem;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   /* ONE FACE (design v3, "Type"): Inter, variable, with its optical-size axis
      (opsz 14 to 32). font-optical-sizing: auto gives every size its own cut,
@@ -1691,7 +1691,7 @@ body {
 
   @supports (font: -apple-system-body) and (-webkit-appearance: none) {
     [data-wrapper] {
-      @apply min-[1800px]:border-t;
+      @apply min-[112.5rem]:border-t;
     }
   }
 

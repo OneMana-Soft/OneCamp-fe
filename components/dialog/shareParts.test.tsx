@@ -103,11 +103,11 @@ describe("the invite row on a narrow dialog", () => {
   it("puts the level under the field in a narrow container, for every share dialog", () => {
     render(<ShareTokenInvite search={vi.fn()} roles={ROLES} defaultRole="editor" existing={new Set()} onInvite={vi.fn()} />)
     expect(container().className).toMatch(/(^|\s)@container(\s|$)/)
-    expect(field().className).toMatch(/@max-\[420px\]:basis-full/)
+    expect(field().className).toMatch(/@max-\[26\.25rem\]:basis-full/)
     cleanup()
     render(<ShareTokenInvite search={vi.fn()} teams={[]} roles={levelRoles(["edit", "view"])} defaultRole="view" until existing={new Set()} onInvite={vi.fn()} />)
     expect(container().className).toMatch(/(^|\s)@container(\s|$)/)
-    expect(field().className).toMatch(/@max-\[420px\]:basis-full/)
+    expect(field().className).toMatch(/@max-\[26\.25rem\]:basis-full/)
   })
 })
 

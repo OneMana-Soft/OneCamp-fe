@@ -174,7 +174,7 @@ const PushNotificationsCard: React.FC = () => {
         body = (
             <SettingsCard>
                 <div data-push-status="" className="set-row @container">
-                    <div className="grid gap-3 @min-[520px]:grid-cols-[minmax(0,1fr)_auto] @min-[520px]:items-center @min-[520px]:gap-6">
+                    <div className="grid gap-3 @min-[32.5rem]:grid-cols-[minmax(0,1fr)_auto] @min-[32.5rem]:items-center @min-[32.5rem]:gap-6">
                         <div className="min-w-0 space-y-1">
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                                 <StatusWord tone={status.tone} className="font-medium">

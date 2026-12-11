@@ -384,13 +384,13 @@ export function SettingRow({
   }
   return (
     <div data-setting-row="" {...shared} className={cn("set-row @container", className)}>
-      <div className="grid gap-2 @min-[520px]:grid-cols-[minmax(0,1fr)_auto] @min-[520px]:items-center @min-[520px]:gap-6">
+      <div className="grid gap-2 @min-[32.5rem]:grid-cols-[minmax(0,1fr)_auto] @min-[32.5rem]:items-center @min-[32.5rem]:gap-6">
         {words}
         <div
           data-control={control}
           className={cn(
-            "flex shrink-0 items-center gap-2 @min-[520px]:justify-end",
-            control === "field" && "w-full @min-[520px]:w-60 [&>*]:min-w-0 [&>*]:flex-1",
+            "flex shrink-0 items-center gap-2 @min-[32.5rem]:justify-end",
+            control === "field" && "w-full @min-[32.5rem]:w-60 [&>*]:min-w-0 [&>*]:flex-1",
             (disabled || locked) && "opacity-50",
           )}
         >

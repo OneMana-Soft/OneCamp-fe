@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test"
 
+import { computerOnly } from "./devices"
 import { stubBackend } from "./stubbedApp"
 import { overlapping, reachesIn } from "./touchReach"
 
@@ -167,8 +168,198 @@ test("on the 1st, the page opens on its month and the first free day", async ({ 
   await expect(month.getByText(/^No free times/)).toHaveCount(0)
 })
 
+// BOOKFIX-1 (11 Dec 2026): on a computer a picked day showed no times. The
+// card said `sm:max-w-[740px] min-[1048px]:max-w-[1000px]`, Tailwind wrote the
+// 1,048 px rule before sm's, and the card stayed 740 px wide with the times
+// column clipped past its right edge (app/breakpointOrderGuard.test.ts). A
+// unit test read the class and passed; these find the first time where the
+// page draws it. With SHOTS_DIR set, the picked day is saved as
+// booking-times-<width>.png: 1000, 1280 and 1440 light, 1920 and 390 dark,
+// 900-font12 light, 1440-font20 dark, 1280-busy and 1280-quiet light.
+
+/** Lets the card widen and the times slide in: every animation and transition that ends, ended. */
+async function settled(page: Page) {
+  await page.evaluate(() =>
+    Promise.race([
+      Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+      new Promise((done) => setTimeout(done, 3_000)),
+    ]),
+  )
+}
+
+/**
+ * The picked day's times, its first time and the host beside them lie inside
+ * the card and the window, nothing in the card runs past its edge, and a press
+ * on the first time lands on it. Measured before anything scrolls: a scroll
+ * into view slides a clipped card's content along (overflow: hidden still
+ * scrolls), shows the times and hides the host, and the released card passed.
+ */
+async function timesShow(page: Page) {
+  const card = page.locator("[data-booking-card]")
+  const times = page.getByRole("region", { name: "Pick a time" })
+  const first = times.locator("[data-slot] button").first()
+  await expect(first).toBeVisible({ timeout: 30_000 })
+  await settled(page)
+  const view = page.viewportSize()!
+  const c = (await card.boundingBox())!
+  const parts = [["the host", page.locator("[data-host-aside]")], ["the times", times], ["the first time", first]] as const
+  for (const [what, part] of parts) {
+    const box = (await part.boundingBox())!
+    expect(box.x, `${what} start inside the card`).toBeGreaterThanOrEqual(c.x - 0.5)
+    expect(box.x + box.width, `${what} end inside the card, at ${c.x + c.width}px`).toBeLessThanOrEqual(c.x + c.width + 0.5)
+    expect(box.x + box.width, `${what} end inside the window`).toBeLessThanOrEqual(view.width + 0.5)
+  }
+  expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth), "nothing in the card runs past its edge").toBeLessThanOrEqual(1)
+  // Down to the first time (under the month on a phone), and the card never slid sideways to show it.
+  await first.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }))
+  expect(await card.evaluate((el) => el.scrollLeft), "the card's content never slid sideways").toBe(0)
+  // Clipped by the card, a point on the time lands on whatever is behind it.
+  const b = (await first.boundingBox())!
+  const lands = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("[data-slot]"), [b.x + b.width / 2, b.y + b.height / 2])
+  expect(lands, "a press on the first time lands on it").toBe(true)
+  // A time's edge is a 1 px ring outside its box, and the list clips sideways too: with no room at its sides the outer
+  // times looked open there (DESIGN-REVIEWER-19).
+  const room = await times.locator("ul").evaluate((ul) => {
+    const list = ul.parentElement!
+    const left = list.getBoundingClientRect().left + list.clientLeft
+    const edges = [...ul.querySelectorAll("[data-slot] button")].map((b) => b.getBoundingClientRect())
+    return Math.min(...edges.map((b) => Math.min(b.left - left, left + list.clientWidth - b.right)))
+  })
+  expect(room, "each time's 1px edge inside the list").toBeGreaterThanOrEqual(0.99)
+  return { times: (await times.boundingBox())!, month: (await page.getByRole("region", { name: "Pick a day" }).boundingBox())! }
+}
+
+async function timesShot(page: Page, name: string) {
+  const dir = process.env.SHOTS_DIR
+  if (!dir) return
+  await page.screenshot({ path: `${dir}/booking-times-${name}.png`, fullPage: true })
+}
+
+/** The browser's default font in px (its reader's setting; 16 unless changed): rem widths follow it, px ones don't. Before the page loads. */
+async function defaultFont(page: Page, font: number) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Page.setFontSizes", { fontSizes: { standard: font, fixed: Math.round((font * 13) / 16) } })
+}
+
+/**
+ * Beside the month, the day's heading lines up with the month's, and its
+ * weekday stays on its date's line ("Thursday 22", then "October"). In px
+ * the card's 260 px column under a 20 px font cut "Thursday" from "22", and
+ * pt-7 put the heading 4 px over the month's (DESIGN-REVIEWER-17).
+ */
+async function headingsLevel(page: Page) {
+  const title = (name: string) => page.getByRole("region", { name }).locator("h2").first()
+  const [month, day] = [(await title("Pick a day").boundingBox())!, (await title("Pick a time").boundingBox())!]
+  expect(Math.abs(day.y - month.y), "the day's heading level with the month's").toBeLessThan(1.5)
+  const { lines, middle, monthTop } = await title("Pick a time").evaluate((h2) => {
+    const range = document.createRange()
+    range.setStartBefore(h2.firstChild!)
+    range.setEndBefore(h2.querySelector("span")!)
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+    const tops = new Set(rects.map((r) => Math.round(r.top)))
+    return { lines: tops.size, middle: (rects[0].top + rects[0].bottom) / 2, monthTop: h2.querySelector("span")!.getBoundingClientRect().top }
+  })
+  expect(lines, "the weekday on its date's line").toBe(1)
+  // Two lines on every day (DESIGN-REVIEWER-19): "Friday 23 October" fit one, and its list started 16 px higher. On the
+  // date's line the smaller month's top sits a few px under the weekday's, so it's measured against that line's middle.
+  expect(monthTop, "the month on a line of its own").toBeGreaterThan(middle)
+}
+
+// 1,000 px stacks (65.5rem is 1,048 px at the default font); a 12 px font
+// puts the three columns side by side from 786 px, and a 20 px one from 1,310.
+for (const [width, font, beside, scheme] of [
+  [1000, 16, false, "light"],
+  [1280, 16, true, "light"],
+  [1440, 16, true, "light"],
+  [1920, 16, true, "dark"],
+  [900, 12, true, "light"],
+  [1440, 20, true, "dark"],
+] as const) {
+  const withFont = font === 16 ? "" : ` with a ${font}px default font`
+  test(`on a computer ${width}px wide${withFont}, a picked day's times sit ${beside ? "beside" : "under"} the month, inside the card`, async ({ page }, testInfo) => {
+    computerOnly()
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ colorScheme: scheme })
+    if (font !== 16) await defaultFont(page, font)
+    await stubAt(page, testInfo, NOW)
+    await page.goto(`/book/${SLUG}`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+    await page.locator("[data-available]").first().click({ timeout: 30_000 })
+    const { times, month } = await timesShow(page)
+    if (beside) {
+      expect(times.x, "beside the month").toBeGreaterThanOrEqual(month.x + month.width - 1)
+      expect(Math.abs(times.y - month.y), "level with the month").toBeLessThan(1.5)
+      await headingsLevel(page)
+    } else expect(times.y, "under the month").toBeGreaterThanOrEqual(month.y + month.height - 1)
+    await timesShot(page, font === 16 ? `${width}` : `${width}-font${font}`)
+  })
+}
+
+/** Sixteen times on the first weekday after `today` (09:00 to 16:30), then two on the next. */
+function busyThenQuiet(today: Date) {
+  const days: Date[] = []
+  for (let i = 1; days.length < 2; i++) {
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i)
+    if (day.getDay() !== 0 && day.getDay() !== 6) days.push(day)
+  }
+  const at = (day: Date, minutes: number) => {
+    const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9, minutes)
+    return { start: start.toISOString(), end: new Date(start.getTime() + 30 * 60_000).toISOString() }
+  }
+  return [...Array.from({ length: 16 }, (_, i) => at(days[0], i * 30)), at(days[1], 60), at(days[1], 90)]
+}
+
+// DESIGN-REVIEWER-17: the times list was capped at 380 px and set the card's
+// height, so a busy day made the card 492 px tall and a quiet one 453, and
+// the card's foot jumped between clicks. Beside the month the list fills the
+// column and scrolls inside it.
+test("on a computer, picking a busy day or a quiet one moves nothing under the card, and the busy day's last time scrolls into reach", async ({ page }, testInfo) => {
+  computerOnly()
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.emulateMedia({ colorScheme: "light" })
+  await stubAt(page, testInfo, NOW, { ...PAGE(NOW), slots: busyThenQuiet(NOW) })
+  await page.goto(`/book/${SLUG}`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+  const card = page.locator("[data-booking-card]")
+  const times = page.getByRole("region", { name: "Pick a time" })
+  const days = page.locator("[data-available]")
+  await days.nth(0).click({ timeout: 30_000 })
+  await expect(times.locator("[data-slot]")).toHaveCount(16)
+  await timesShow(page)
+  // The list's top and the 12h/24h switch, before anything scrolls: "Thursday 22 October" takes two lines, "Friday 23 October" one.
+  const tops = () => times.evaluate((column) => [column.querySelector("ul")!.parentElement!, column.querySelector('[aria-label="Clock"]')!].map((el) => el.getBoundingClientRect().top + window.scrollY))
+  const [busyList, busySwitch] = await tops()
+  await headingsLevel(page)
+  const busy = (await card.boundingBox())!
+  const last = times.locator("[data-slot] button").last()
+  await last.evaluate((el) => el.scrollIntoView({ block: "nearest" }))
+  const [b, c] = [(await last.boundingBox())!, (await card.boundingBox())!]
+  expect(b.y + b.height, "the last time ends inside the card").toBeLessThanOrEqual(c.y + c.height + 0.5)
+  const lands = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("[data-slot]"), [b.x + b.width / 2, b.y + b.height / 2])
+  expect(lands, "a press on the last time lands on it").toBe(true)
+  await timesShot(page, "1280-busy")
+  await days.nth(1).click()
+  await expect(times.locator("[data-slot]")).toHaveCount(2)
+  await settled(page)
+  const quiet = (await card.boundingBox())!
+  expect(Math.abs(quiet.height - busy.height), `the card's height: ${busy.height}px busy, ${quiet.height}px quiet`).toBeLessThan(1)
+  const [quietList, quietSwitch] = await tops()
+  expect(Math.abs(quietList - busyList), `the list's top: ${busyList}px busy, ${quietList}px quiet`).toBeLessThan(1)
+  expect(Math.abs(quietSwitch - busySwitch), `the 12h/24h switch: ${busySwitch}px busy, ${quietSwitch}px quiet`).toBeLessThan(1)
+  await headingsLevel(page)
+  await timesShot(page, "1280-quiet")
+})
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test("a picked day's times sit under the month, inside the card", async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: "dark" })
+    await stubAt(page, testInfo, NOW)
+    await page.goto(`/book/${SLUG}`, { waitUntil: "domcontentloaded", timeout: 120_000 })
+    await page.locator("[data-available]").first().tap({ timeout: 30_000 })
+    const { times, month } = await timesShow(page)
+    expect(times.y, "under the month").toBeGreaterThanOrEqual(month.y + month.height - 1)
+    await timesShot(page, "390")
+  })
 
   // REVIEW-FE-SHELL (15 Oct 2026): the month arrows sat 2px apart and each
   // one's reach under a finger (app/phone.css F3) ran over the other's edge,

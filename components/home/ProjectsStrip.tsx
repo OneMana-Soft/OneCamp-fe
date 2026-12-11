@@ -79,7 +79,7 @@ export function ProjectRing({ value, hue, size = 28, draw = false }: { value: nu
 }
 
 /** The strip's columns by its own width: one, then two (the odd card out across both), then three. */
-export const STRIP_COLUMNS = "@min-[560px]:grid-cols-2 @min-[860px]:grid-cols-3 @min-[560px]:@max-[860px]:[&>:last-child:nth-child(odd)]:col-span-2"
+export const STRIP_COLUMNS = "@min-[35rem]:grid-cols-2 @min-[53.75rem]:grid-cols-3 @min-[35rem]:@max-[53.75rem]:[&>:last-child:nth-child(odd)]:col-span-2"
 
 const CARD = "group/card flex items-center gap-3 rounded-lg bg-sheet px-3.5 py-3 shadow-e1 transition-[box-shadow,translate] duration-[140ms] hover:-translate-y-px hover:shadow-e2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:bg-[#18191C]"
 

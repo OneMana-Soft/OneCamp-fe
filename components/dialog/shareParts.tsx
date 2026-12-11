@@ -659,7 +659,7 @@ export function ShareTokenInvite({
             aria-expanded={options.length > 0 || offer}
             aria-controls={listId}
             aria-activedescendant={options[active] ? `${listId}-${options[active].id}` : offer ? `${listId}-invite` : undefined}
-            className="h-6 min-w-24 flex-1 bg-transparent px-1 text-ui text-ink outline-none placeholder:text-ink-3 @max-[420px]:basis-full max-sm:text-base pointer-coarse:h-11"
+            className="h-6 min-w-24 flex-1 bg-transparent px-1 text-ui text-ink outline-none placeholder:text-ink-3 @max-[26.25rem]:basis-full max-sm:text-base pointer-coarse:h-11"
           />
           {roles.length > 1 || ends ? (
             <DropdownMenu>
@@ -667,7 +667,7 @@ export function ShareTokenInvite({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="ml-auto h-6 shrink-0 gap-1 px-1.5 text-ui-sm font-medium text-ink-2 @max-[420px]:ml-0"
+                  className="ml-auto h-6 shrink-0 gap-1 px-1.5 text-ui-sm font-medium text-ink-2 @max-[26.25rem]:ml-0"
                   aria-label={`Role: ${roleLabel}${until ? `, until ${shortDate(new Date(until))}` : ""}`}
                   data-share-invite-level=""
                 >

@@ -34,6 +34,7 @@ vi.mock("@/components/public/MadeWithOneCamp", () => ({ MadeWithOneCamp: () => n
 
 import { BookingFlow } from "./BookingFlow"
 import { bookLabel } from "./bookingTime"
+import { px, winsAt } from "@/lib/testing/tailwindClasses"
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] })
@@ -83,12 +84,16 @@ describe("the month", () => {
     expect(document.activeElement).toBe(day("2026-10-15"))
   })
 
+  // Asked of Tailwind, never read off the class (lib/testing/tailwindClasses
+  // winsAt): the card said `sm:max-w-[740px] min-[1048px]:max-w-[1000px]`,
+  // which reads right, and Tailwind wrote the 1,048 px rule first, so the
+  // card stayed 740 px on every computer.
   it("widens the card to the slot column once a day is picked", async () => {
     await open()
     fireEvent.click(day("2026-10-12"))
     const card = document.querySelector("[data-booking-card]")!
     expect(card.getAttribute("data-step")).toBe("2")
-    expect(card.className).toMatch(/min-\[1048px\]:max-w-\[1000px\]/)
+    for (const width of [1048, 1280, 1920]) expect(px((await winsAt(card.className, "max-width", width))!), `at ${width}px`).toBe(1000)
   })
 
   // At 768 px the times went off the card's right edge: an iPad could pick
@@ -97,14 +102,59 @@ describe("the month", () => {
     await open()
     fireEvent.click(day("2026-10-12"))
     const card = document.querySelector("[data-booking-card]")!
-    expect(card.className).toMatch(/sm:max-w-\[740px\]/)
-    expect(document.querySelector("[data-day-and-times]")?.className).toMatch(/flex-col min-\[1048px\]:flex-row/)
+    const row = document.querySelector("[data-day-and-times]")!
     const times = document.querySelector("[data-slot-column]")!
-    // The line between the month and the times only while they stack: a min-[1048px] reset came after sm:border-t in the
+    const list = times.querySelector("ul")!
+    for (const width of [900, 1047]) {
+      expect(px((await winsAt(card.className, "max-width", width))!), `at ${width}px`).toBe(740)
+      expect(await winsAt(row.className, "flex-direction", width)).toBe("column")
+      expect(await winsAt(times.className, "border-top-width", width)).toBe("1px")
+      expect(await winsAt(list.className, "grid-template-columns", width)).toBe("repeat(3, minmax(0, 1fr))")
+    }
+    expect(await winsAt(row.className, "flex-direction", 1280)).toBe("row")
+    // The line between the month and the times only while they stack: a min-[1048px] reset came before sm:border-t in the
     // built CSS and never applied, so the column carried a stray top line beside the month.
-    expect(times.className).toMatch(/sm:max-\[1048px\]:border-t/)
-    expect(times.className).not.toMatch(/border-t-0/)
-    expect(times.querySelector("ul")?.className).toMatch(/max-\[1047px\]:grid-cols-3/)
+    expect(await winsAt(times.className, "border-top-width", 1280)).toBe(null)
+    expect(await winsAt(list.className, "grid-template-columns", 1280)).toBe(null)
+  })
+
+  // The columns are rem like the breakpoint, so they fit wherever they sit
+  // side by side, at any default font. In px, a 12 px font put them side by
+  // side at 786 px in a 750 px card, and the times were clipped again
+  // (CODE-REVIEWER-914).
+  it("fits the host, the month and the times in the card wherever they sit side by side, at any default font", async () => {
+    await open()
+    fireEvent.click(day("2026-10-12"))
+    const card = document.querySelector("[data-booking-card]")!
+    const row = document.querySelector("[data-day-and-times]")!
+    const columns = [document.querySelector("[data-host-aside]")!, screen.getByRole("region", { name: "Pick a day" }), document.querySelector("[data-slot-column]")!]
+    for (const root of [12, 14, 16, 20]) {
+      // The narrowest window that puts them side by side.
+      let [lo, hi] = [320, 4000]
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2)
+        if ((await winsAt(row.className, "flex-direction", mid, root)) === "row") hi = mid
+        else lo = mid
+      }
+      // The card there: its max-width, or the window less the page's 1.5rem gutters (PublicFrame's sm:px-6).
+      const cardWidth = Math.min(px((await winsAt(card.className, "max-width", hi, root))!, root)!, hi - 2 * 1.5 * root)
+      let sum = 0
+      for (const column of columns) sum += px((await winsAt(column.className, "width", hi, root))!, root)!
+      expect(sum, `a ${root}px font: side by side from ${hi}px, in a ${cardWidth}px card`).toBeLessThanOrEqual(cardWidth)
+    }
+  })
+
+  // Beside the month the day's heading is always two lines, its weekday and
+  // date over the month: "Friday 23 October" fit one line and "Thursday 22
+  // October" took two, so the list's top moved 16 px between two clicks
+  // (DESIGN-REVIEWER-19). Under the month it reads on one line.
+  it("puts the day's month on a line of its own beside the month, and on the date's line under it", async () => {
+    await open()
+    fireEvent.click(day("2026-10-12"))
+    const month = document.querySelector("[data-slot-column] h2 span")!
+    expect(month.textContent).toBe("October")
+    for (const width of [1048, 1280, 1920]) expect(await winsAt(month.className, "display", width), `at ${width}px`).toBe("block")
+    for (const width of [390, 900, 1047]) expect(await winsAt(month.className, "display", width), `at ${width}px`).toBe(null)
   })
 
   // Under a finger every button reaches 8px past its 28px box (app/phone.css
@@ -136,6 +186,34 @@ describe("a time", () => {
 })
 
 describe("the form", () => {
+  // Step 3's columns are rem like the card, so the host and the form fit it
+  // once it has its full width, at any default font. The form at 440 px put
+  // 635 px of columns in a 525 px card at a 12 px font, and a 700 px card
+  // held 875 px at 20 px (CODE-REVIEWER-916). From sm up to that width both
+  // columns keep their widths in a narrower card: DESIGN-REVIEWER-17's band,
+  // seen and left for its own fix.
+  it("fits the host and the form in the card once it has its full width, at any default font", async () => {
+    await toForm()
+    const card = document.querySelector("[data-booking-card]")!
+    expect(card.getAttribute("data-step")).toBe("3")
+    const form = document.querySelector("[data-guest-form]")!
+    const row = form.parentElement!
+    const columns = [document.querySelector("[data-host-aside]")!, form]
+    expect(await winsAt(row.className, "flex-direction", 1280)).toBe(null)
+    for (const root of [12, 14, 16, 20]) {
+      const full = px((await winsAt(card.className, "max-width", 4000, root))!, root)!
+      // The narrowest window that gives the card its full width, past the page's 1.5rem gutters (PublicFrame's sm:px-6), then two computers.
+      for (const width of [Math.ceil(full + 2 * 1.5 * root), 1280, 1920].filter((w) => w >= full + 2 * 1.5 * root)) {
+        // Stacked (under sm), each column takes the card's width.
+        if ((await winsAt(row.className, "flex-direction", width, root)) === "column") continue
+        const cardWidth = Math.min(px((await winsAt(card.className, "max-width", width, root))!, root)!, width - 2 * 1.5 * root)
+        let sum = 0
+        for (const column of columns) sum += px((await winsAt(column.className, "width", width, root))!, root)!
+        expect(sum, `a ${root}px font at ${width}px, in a ${cardWidth}px card`).toBeLessThanOrEqual(cardWidth)
+      }
+    }
+  })
+
   it("names the day and time on its button", async () => {
     await toForm()
     expect(screen.getByRole("button", { name: /^Book Mon 12 Oct, / })).toBeTruthy()
