@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, render, screen } from "@testing-library/react"
 import { Suspense } from "react"
 import { hueFor } from "@/lib/campHue"
+import { px, winsAt } from "@/lib/testing/tailwindClasses"
 
 let answer: (v: unknown) => void = () => {}
 vi.mock("@/services/bookingService", () => ({
@@ -59,6 +60,7 @@ describe("a public booking page", () => {
     expect(document.querySelector("[data-public-frame]")).toBeTruthy()
     const card = document.querySelector("[data-booking-card]")!
     expect(card.getAttribute("data-step")).toBe("1")
-    expect(card.className).toMatch(/sm:max-w-\[740px\]/)
+    // Asked of Tailwind, not read off the class (the card's widths are rem): 740 px at the default font on a computer.
+    for (const width of [900, 1280]) expect(px((await winsAt(card.className, "max-width", width))!), `at ${width}px`).toBe(740)
   })
 })

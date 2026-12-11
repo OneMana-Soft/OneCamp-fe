@@ -34,13 +34,19 @@ import { Confirmation } from "@/components/booking/bookingConfirmation"
  * Picking a time needs 1,000 px side by side; below 1,048 px of window (a
  * tablet, a small laptop) the times go under the month instead and the card
  * keeps the month's width. They went off the card's right edge, so an iPad
- * could pick a day and never see a time.
+ * could pick a day and never see a time. 1,048 px is written 65.5rem, in
+ * the theme's own unit: as `min-[1048px]` Tailwind wrote it before `sm`
+ * (rem), sm's 740 px won, and every desktop lost its times the same way
+ * (app/breakpointOrderGuard.test.ts). The card and its columns are rem too
+ * (62.5rem = host 16.25 + month 30 + times 16.25; 65.5rem adds the page's
+ * 1.5rem gutters), so at any default font they grow with the breakpoint and
+ * fit wherever they sit side by side.
  */
 export const STEP_WIDTH: Record<1 | 2 | 3 | 4, string> = {
-  1: "sm:max-w-[740px]",
-  2: "sm:max-w-[740px] min-[1048px]:max-w-[1000px]",
-  3: "sm:max-w-[700px]",
-  4: "sm:max-w-[560px]",
+  1: "sm:max-w-[46.25rem]",
+  2: "sm:max-w-[46.25rem] min-[65.5rem]:max-w-[62.5rem]",
+  3: "sm:max-w-[43.75rem]",
+  4: "sm:max-w-[35rem]",
 }
 
 
@@ -245,7 +251,7 @@ function HostAside({
 }) {
   const [more, setMore] = React.useState(false)
   return (
-    <aside className="flex shrink-0 flex-col gap-3 border-line px-5 pb-4 pt-6 sm:w-[260px] sm:border-r sm:px-6 sm:pb-7 sm:pt-7" data-host-aside="">
+    <aside className="flex shrink-0 flex-col gap-3 border-line px-5 pb-4 pt-6 sm:w-[16.25rem] sm:border-r sm:px-6 sm:pb-7 sm:pt-7" data-host-aside="">
       <div className="flex items-center gap-3 sm:flex-col sm:items-start sm:gap-2">
         <span className="relative inline-flex shrink-0">
           <IdentityMark variant="avatar" size={40} id={avatarSeed(page.owner_name)} label={page.owner_name} className="max-sm:size-8!" />
@@ -359,7 +365,7 @@ function GuestForm({
   const field = "h-9 w-full rounded-lg bg-raised px-3 text-ui text-ink shadow-e1 outline-none placeholder:text-ink-3 focus-visible:focus-halo aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-destructive max-sm:h-11 max-sm:text-base"
   const area = cn(field, "h-[88px] resize-none py-2 max-sm:h-[88px]")
   return (
-    <form onSubmit={submit} noValidate className="content-slide-in flex min-w-0 flex-col gap-4 px-5 pb-0 pt-2 sm:w-[440px] sm:shrink-0 sm:px-7 sm:pb-7 sm:pt-6" data-guest-form="">
+    <form onSubmit={submit} noValidate className="content-slide-in flex min-w-0 flex-col gap-4 px-5 pb-0 pt-2 sm:w-[27.5rem] sm:shrink-0 sm:px-7 sm:pb-7 sm:pt-6" data-guest-form="">
       <Button type="button" variant="ghost" size="sm" className="-ml-2 h-7 gap-1 self-start px-2" onClick={onBack}>
         <ArrowLeft className="size-3.5" aria-hidden="true" /> Back
       </Button>
@@ -428,7 +434,7 @@ function BookingSkeleton({ label }: { label?: string }) {
       ) : null}
       <PaperCard className={cn("overflow-hidden", STEP_WIDTH[1])} role="status" aria-label="Loading booking page">
         <div aria-hidden="true" className="flex max-sm:flex-col">
-          <div className="flex flex-col gap-3 border-line p-6 sm:w-[260px] sm:border-r sm:p-7">
+          <div className="flex flex-col gap-3 border-line p-6 sm:w-[16.25rem] sm:border-r sm:p-7">
             <Skeleton variant="circle" className="size-10" />
             <Skeleton className="h-3.5 w-24" />
             <Skeleton className="h-6 w-44" />

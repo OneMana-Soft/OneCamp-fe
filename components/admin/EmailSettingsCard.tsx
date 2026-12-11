@@ -262,7 +262,7 @@ const EmailSettingsCard = () => {
   if (isLoading && !configData) {
     body = (
       <div aria-busy="true" aria-label="Loading the invitation email" className="@container">
-        <div className="grid gap-6 @min-[820px]:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid gap-6 @min-[51.25rem]:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-3" aria-hidden="true">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="h-24 w-full rounded-lg" />
@@ -280,7 +280,7 @@ const EmailSettingsCard = () => {
   } else {
     body = (
       <div className="@container">
-        <div className="grid gap-6 @min-[820px]:grid-cols-[minmax(0,1fr)_340px] @min-[820px]:items-start">
+        <div className="grid gap-6 @min-[51.25rem]:grid-cols-[minmax(0,1fr)_340px] @min-[51.25rem]:items-start">
           <div className="min-w-0 space-y-6">
             <SettingsSection level={3} title="Logo">
               <SettingsCard>
@@ -401,21 +401,21 @@ const EmailSettingsCard = () => {
           </div>
 
           {/* The email as it is sent, in a frame of its own: raised, r12, e2. */}
-          <section aria-labelledby="email-preview-title" className="min-w-0 space-y-3 @min-[820px]:sticky @min-[820px]:top-4">
+          <section aria-labelledby="email-preview-title" className="min-w-0 space-y-3 @min-[51.25rem]:sticky @min-[51.25rem]:top-4">
             <button
               type="button"
               aria-expanded={previewOpen}
               aria-controls="email-preview"
               onClick={() => setPreviewOpen((o) => !o)}
-              className="inline-flex items-center gap-1 rounded-sm text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring @min-[820px]:hidden"
+              className="inline-flex items-center gap-1 rounded-sm text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring @min-[51.25rem]:hidden"
             >
               Preview
               <ChevronDown className={cn("size-4 text-ink-3 transition-transform duration-150", previewOpen && "rotate-180")} aria-hidden="true" />
             </button>
-            <h3 id="email-preview-title" className="hidden text-sm font-medium text-foreground @min-[820px]:block">
+            <h3 id="email-preview-title" className="hidden text-sm font-medium text-foreground @min-[51.25rem]:block">
               Preview
             </h3>
-            <div id="email-preview" data-email-frame="" className={cn("cfg-mail", previewOpen ? "block" : "hidden @min-[820px]:block")}>
+            <div id="email-preview" data-email-frame="" className={cn("cfg-mail", previewOpen ? "block" : "hidden @min-[51.25rem]:block")}>
               <dl className="cfg-mail-head text-2xs">
                 <dt className="text-ink-3">From</dt>
                 <dd className="truncate font-medium text-foreground">

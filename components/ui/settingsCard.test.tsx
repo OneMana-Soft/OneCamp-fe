@@ -55,7 +55,7 @@ describe("the settings card", () => {
     for (const id of ["u", "s"]) {
       const col = document.getElementById(id)!.parentElement as HTMLElement
       expect(col.getAttribute("data-control")).toBe("field")
-      expect(col.className).toContain("@min-[520px]:w-60")
+      expect(col.className).toContain("@min-[32.5rem]:w-60")
     }
   })
 

@@ -218,14 +218,14 @@ const AdminPage = () => {
             different meanings on one screen is the bug this replaced. */}
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar">
           <AdminScrollContext.Provider value={scrollRef}>
-          <div className="flex justify-center gap-10 min-[1280px]:pr-6">
-            <PageFrame key={shownTab} wide={place.wide} className="min-w-0 flex-1 min-[1280px]:mx-0">
+          <div className="flex justify-center gap-10 xl:pr-6">
+            <PageFrame key={shownTab} wide={place.wide} className="min-w-0 flex-1 xl:mx-0">
               <PageFrameHeader
                 hue={place.hue}
                 icon={place.icon}
                 title={place.label}
                 description={place.description}
-                actions={jumps ? <SectionJumpMenu jumps={jumps} className="min-[1280px]:hidden" /> : undefined}
+                actions={jumps ? <SectionJumpMenu jumps={jumps} className="xl:hidden" /> : undefined}
               />
               <div className="min-w-0">
               {waitingOnRequestedTab ? (
@@ -378,7 +378,7 @@ const AdminPage = () => {
               </div>
             </PageFrame>
             {jumps && (
-              <aside className="hidden w-[180px] shrink-0 pt-10 min-[1280px]:block">
+              <aside className="hidden w-[180px] shrink-0 pt-10 xl:block">
                 <OnThisPageRail items={jumps} scrollRoot={scrollRef} />
               </aside>
             )}

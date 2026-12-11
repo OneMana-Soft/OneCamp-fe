@@ -235,12 +235,12 @@ describe("the call stage", () => {
     expect(plate.querySelector("[data-plate-rest]")!.textContent).toBe(" Lin")
     expect(plate.querySelector("[data-plate-first]")!.className.split(/\s+/), "the first word never shrinks before the rest").toContain("shrink-0")
     const rules = plate.className.split(/\s+/)
-    for (const rule of ["@max-[128px]:bottom-1", "@max-[128px]:left-1", "@max-[128px]:max-w-[calc(100%-8px)]", "@max-[128px]:px-1.5", "@max-[128px]:gap-1"])
+    for (const rule of ["@max-[8rem]:bottom-1", "@max-[8rem]:left-1", "@max-[8rem]:max-w-[calc(100%-8px)]", "@max-[8rem]:px-1.5", "@max-[8rem]:gap-1"])
       expect(rules, "a narrow tile's plate tightens").toContain(rule)
     const tag = plate.querySelector<HTMLElement>("[data-person-tag=Guest]")!
     expect(tag.getAttribute("aria-hidden"), "the plate says the tag in words").toBe("true")
     expect(tag.title).toBe("Guest")
-    expect(tag.className.split(/\s+/), "narrow, a 14 px mark").toContain("@max-[128px]:size-3.5")
+    expect(tag.className.split(/\s+/), "narrow, a 14 px mark").toContain("@max-[8rem]:size-3.5")
     expect(tag.querySelector("svg"), "of its own glyph").toBeTruthy()
     expect(heardIn(plate)).toBe("Kai Lin, guest")
   })
@@ -259,7 +259,7 @@ describe("the call stage", () => {
     expect(plate.querySelector("[data-plate-first]")!.textContent).toBe("Priya")
     const rest = plate.querySelector<HTMLElement>("[data-plate-rest]")!
     expect(rest.textContent).toBe(" Shah is presenting")
-    expect(rest.className.split(/\s+/), "a narrow tile keeps her first name alone").toContain("@max-[128px]:hidden")
+    expect(rest.className.split(/\s+/), "a narrow tile keeps her first name alone").toContain("@max-[8rem]:hidden")
     expect(heardIn(plate)).toBe("Priya Shah's screen")
   })
 

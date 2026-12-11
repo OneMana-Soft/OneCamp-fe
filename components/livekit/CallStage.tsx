@@ -159,7 +159,7 @@ export function NamePlate({
       className={cn(
         "pointer-events-none absolute bottom-2 left-2 z-[2] flex h-6 max-w-[calc(100%-16px)] items-center gap-1.5 rounded-[12px] bg-[rgb(11_12_14/0.72)] px-2 text-meta font-medium text-[#EEEEF0]",
         // Under 128 px, as the row under a phone's share draws its places, the plate tightens (DESIGN-BUILD-76, 1 Nov).
-        "@max-[128px]:bottom-1 @max-[128px]:left-1 @max-[128px]:max-w-[calc(100%-8px)] @max-[128px]:gap-1 @max-[128px]:px-1.5",
+        "@max-[8rem]:bottom-1 @max-[8rem]:left-1 @max-[8rem]:max-w-[calc(100%-8px)] @max-[8rem]:gap-1 @max-[8rem]:px-1.5",
         className,
       )}
     >
@@ -170,7 +170,7 @@ export function NamePlate({
           {first}
         </span>
         {rest ? (
-          <span data-plate-rest="" className={cn("min-w-0 overflow-hidden text-ellipsis whitespace-pre", screen && "@max-[128px]:hidden")}>
+          <span data-plate-rest="" className={cn("min-w-0 overflow-hidden text-ellipsis whitespace-pre", screen && "@max-[8rem]:hidden")}>
             {rest}
           </span>
         ) : null}

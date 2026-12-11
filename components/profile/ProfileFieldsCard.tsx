@@ -219,7 +219,7 @@ const ProfileFieldRows = memo(function ProfileFieldRowsBody({
         className="you-fields @container set-row"
         aria-label="Your name and details"
       >
-        <div className="grid grid-cols-1 gap-x-4 gap-y-4 @min-[640px]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-4 @min-[40rem]:grid-cols-2">
           {nameField("displayName", "nickname")}
           {nameField("fullName", "name")}
           <FormField

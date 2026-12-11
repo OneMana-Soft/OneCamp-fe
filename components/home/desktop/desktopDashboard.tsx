@@ -162,7 +162,7 @@ export function DesktopDashboard() {
                         data-home-answers=""
                         className={cn(
                             "mt-8 grid grid-cols-1 gap-8",
-                            !today.unavailable && "min-[1100px]:grid-cols-[1.35fr_1fr]",
+                            !today.unavailable && "min-[68.75rem]:grid-cols-[1.35fr_1fr]",
                             r(4).className,
                         )}
                     >

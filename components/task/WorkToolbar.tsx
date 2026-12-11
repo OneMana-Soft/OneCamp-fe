@@ -371,8 +371,8 @@ export function WorkToolbar<TData>(toolbar: WorkToolbarProps<TData>) {
         {canCreate && (
           <Button size="sm" className="ml-1 text-ui-sm" onClick={newTask} aria-label="New task">
             <Plus className="size-3.5" />
-            <span className="@max-[520px]:hidden">New task</span>
-            <span className="kbd @max-[520px]:hidden" aria-hidden="true">C</span>
+            <span className="@max-[32.5rem]:hidden">New task</span>
+            <span className="kbd @max-[32.5rem]:hidden" aria-hidden="true">C</span>
           </Button>
         )}
       </div>
@@ -441,7 +441,7 @@ function DisplayMenu<TData>({ saving = 0, ...display }: { projectId?: string; ta
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="text-ui-sm" onPointerEnter={() => void warmDisplay()} onFocus={() => void warmDisplay()}>
           <SlidersHorizontal className="size-3.5" />
-          <span className="@max-[520px]:sr-only">Display</span>
+          <span className="@max-[32.5rem]:sr-only">Display</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-3" data-display-menu="">
